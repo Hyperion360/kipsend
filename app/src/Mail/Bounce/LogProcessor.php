@@ -34,8 +34,7 @@ final class LogProcessor
     public function process(array $events, ?array $offset = null): array
     {
         $r = ['events' => 0, 'duplicates' => 0, 'unlinked' => 0, 'ignored' => 0, 'suppressed' => 0];
-        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
-        try {
+        \App\Support\Tx::run($this->db, function () use ($events, $offset, &$r) {
             [$msgs, $byPid, $byQid] = $this->preload($events);
             /** @var array<string, array<string,int>> $stats day|domain => counters */
             $stats = [];
@@ -75,11 +74,7 @@ final class LogProcessor
                     [$offset['path'], $offset['inode'], $offset['offset'], gmdate('Y-m-d H:i:s')]
                 );
             }
-            $this->db->commit();
-        } catch (\Throwable $t) {
-            $this->db->rollBack();
-            throw $t;
-        }
+        });
         return $r;
     }
 
