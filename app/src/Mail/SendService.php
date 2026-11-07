@@ -124,8 +124,7 @@ final class SendService
         $stamp = gmdate('Y-m-d H:i:s', $now);
         $queued = [];
         $out = [];
-        \App\Support\Tx::beginWrite($this->db);
-        try {
+        \App\Support\Tx::run($this->db, function () use ($key, $recipients, $sendable, $suppressed, $invalid, $unsubscribe, $domain, $domainName, $fromEmail, $fromName, $subject, $text, $html, $replyTo, $extra, $now, $stamp, $content, &$queued, &$out) {
             // Checked again now that we hold the write lock: two requests that both passed the early
             // check cannot both fit under the limit.
             $this->assertUnderDailyLimit($key, count($sendable));
@@ -166,11 +165,7 @@ final class SendService
                 if ($detail !== null) $row['reason'] = $detail;
                 $out[$pid] = $row;
             }
-            $this->db->commit();
-        } catch (\Throwable $e) {
-            $this->db->rollBack();
-            throw $e;
-        }
+        });
 
         // Last look before each handoff: one cheap read, no write lock held while sendmail runs (a lock
         // here would serialize every send on a process spawn). A suppression that lands in the few
@@ -191,8 +186,7 @@ final class SendService
             }
         }
         if ($suppressedNow !== [] || $failed !== []) {
-            \App\Support\Tx::beginWrite($this->db);
-            try {
+            \App\Support\Tx::run($this->db, function () use ($suppressedNow, $failed, $domain, &$out) {
                 $at = gmdate('Y-m-d H:i:s');
                 foreach ($suppressedNow as $pid => $reason) {
                     $this->db->query("UPDATE messages SET status = 'suppressed', detail = ?, updated_at = ? WHERE public_id = ?", [$reason, $at, $pid]);
@@ -204,11 +198,7 @@ final class SendService
                     $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE public_id = ?", [$detail, $at, $pid]);
                     $out[$pid]['status'] = 'failed';
                 }
-                $this->db->commit();
-            } catch (\Throwable $e) {
-                $this->db->rollBack();
-                throw $e;
-            }
+            });
         }
         if ($invalid !== [] && count($invalid) === count($recipients)) {
             throw new ApiError(422, 'recipient_domain_invalid', 'No recipient domain can receive mail (no MX or address records, or a null MX).');
