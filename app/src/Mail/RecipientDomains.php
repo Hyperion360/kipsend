@@ -10,7 +10,8 @@ use Kip\Database;
  * Only a definite answer blocks a send. A timeout or SERVFAIL is 'unknown' and
  * the send goes ahead, because a flaky resolver must not stop real mail.
  * Verdicts are cached: an hour when valid, ten minutes when not, so a domain
- * that was just fixed is retried soon.
+ * that was just fixed is retried soon. One request looks up at most ten uncached
+ * domains; the rest come back unknown, so a key cannot make the server wait on 50 lookups.
  */
 final class RecipientDomains
 {
@@ -21,6 +22,8 @@ final class RecipientDomains
     private const TTL_VALID = 3600;
     private const TTL_INVALID = 600;
     private const EFFORT_SECONDS = 3;
+    /** Uncached domains looked up in one request; a send holds at most 50 recipients. */
+    private const MAX_LOOKUPS = 10;
 
     /** @var \Closure(string, string): (list<string>|null) */
     private \Closure $resolver;
@@ -45,20 +48,29 @@ final class RecipientDomains
     public function check(array $domains): array
     {
         $out = [];
+        $lookups = 0;
         foreach (array_unique($domains) as $domain) {
             if ($this->skip) { $out[$domain] = self::VALID; continue; }
-            $out[$domain] = $this->checkOne($domain);
+            $out[$domain] = $this->cached($domain) ?? (
+                // Past the cap a name is left unchecked rather than slowing the request down: only a definite answer blocks.
+                $lookups++ < self::MAX_LOOKUPS ? $this->lookupAndCache($domain) : self::UNKNOWN
+            );
         }
         return $out;
     }
 
-    private function checkOne(string $domain): string
+    private function cached(string $domain): ?string
     {
         $cached = $this->db->one('SELECT result, checked_at FROM dns_cache WHERE name = ?', [$domain]);
         if ($cached !== null) {
             $ttl = $cached['result'] === self::VALID ? self::TTL_VALID : self::TTL_INVALID;
             if (strtotime($cached['checked_at'] . ' UTC') + $ttl > time()) return $cached['result'];
         }
+        return null;
+    }
+
+    private function lookupAndCache(string $domain): string
+    {
         $verdict = $this->lookup($domain);
         if ($verdict !== self::UNKNOWN) {
             $this->db->query(

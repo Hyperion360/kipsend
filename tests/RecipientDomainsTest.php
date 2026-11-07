@@ -25,6 +25,27 @@ final class RecipientDomainsTest extends TestCase
         });
     }
 
+    public function test_uncached_lookups_are_capped_per_request_and_the_rest_are_unknown(): void
+    {
+        $names = array_map(fn($i) => "d$i.test", range(1, 15));
+        $zone = array_fill_keys($names, ['MX' => ['mx.test']]);
+        $out = $this->domains($zone)->check($names);
+        $this->assertSame(10, $this->lookups);
+        $this->assertSame(10, count(array_filter($out, fn($v) => $v === 'valid')));
+        $this->assertSame(5, count(array_filter($out, fn($v) => $v === 'unknown')));
+    }
+
+    public function test_cached_domains_do_not_use_up_the_lookup_cap(): void
+    {
+        $names = array_map(fn($i) => "d$i.test", range(1, 12));
+        $svc = $this->domains(array_fill_keys($names, ['MX' => ['mx.test']]));
+        $svc->check(array_slice($names, 0, 10));
+        $this->lookups = 0;
+        $out = $svc->check($names);
+        $this->assertSame(2, $this->lookups);
+        $this->assertSame([], array_filter($out, fn($v) => $v !== 'valid'));
+    }
+
     public function test_domain_with_mx_is_valid(): void
     {
         $this->assertSame(['ok.test' => 'valid'], $this->domains(['ok.test' => ['MX' => ['mx.ok.test']]])->check(['ok.test']));

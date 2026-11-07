@@ -130,6 +130,23 @@ final class SendTest extends TestCase
         $this->assertSame(0, (int) $this->db->one("SELECT COUNT(*) AS n FROM messages WHERE to_email LIKE 'm%@dest.test'")['n']);
     }
 
+    public function test_an_over_limit_key_is_refused_before_any_dns_lookup(): void
+    {
+        for ($i = 0; $i < 5; $i++) $this->send(['to' => "u$i@dest.test"]);
+        $lookups = 0;
+        $this->dns = [];
+        $svc = new \App\Mail\SendService($this->db, $this->suppress, new Sendmail(dirname(__DIR__) . '/bin/fake-sendmail'),
+            new RecipientDomains($this->db, function () use (&$lookups): array { $lookups++; return ['mx.test']; }));
+        $key = $this->db->one('SELECT * FROM api_keys LIMIT 1');
+        try {
+            $svc->send($key, ['from' => 'hi@example.com', 'to' => array_map(fn($i) => "x@fresh$i.test", range(1, 20)), 'subject' => 's', 'text' => 't']);
+            $this->fail('expected a 429');
+        } catch (\App\Mail\ApiError $e) {
+            $this->assertSame('daily_limit', $e->errorCode);
+        }
+        $this->assertSame(0, $lookups);
+    }
+
     public function test_header_injection_is_refused(): void
     {
         $res = $this->client->postJson('/v1/send', ['from' => 'hi@example.com', 'to' => 'a@dest.test', 'subject' => "Hi\r\nBcc: x@evil.test", 'text' => 't'], $this->auth());

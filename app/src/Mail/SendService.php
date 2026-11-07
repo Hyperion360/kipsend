@@ -105,6 +105,10 @@ final class SendService
 
         $suppressed = $this->suppressions->among($recipients);
         $live = array_values(array_filter($recipients, fn($r) => !isset($suppressed[$r])));
+        // Cheap refusals first: a key already at its limits must not cost the server any DNS lookups.
+        // One more sendable address is assumed when anyone is live; the exact check follows the lookups.
+        $this->assertUnderDailyLimit($key, $live === [] ? 0 : 1);
+        $this->assertUnderRowCeiling($key, count($recipients));
         // Only addresses that could actually be sent to are looked up or counted.
         $verdicts = $this->recipientDomains->check(array_map(self::domainOf(...), $live));
         $invalid = array_flip(array_filter($live, fn($r) => $verdicts[self::domainOf($r)] === RecipientDomains::INVALID));
