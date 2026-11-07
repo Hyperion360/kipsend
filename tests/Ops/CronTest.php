@@ -96,6 +96,17 @@ final class CronTest extends OpsTestCase
         $this->assertSame('skipped, no database file', $job());
     }
 
+    public function test_database_maintenance_runs_pragma_optimize_every_day_not_only_on_sunday(): void
+    {
+        $job = $this->services()->tasks()['daily']['database_maintenance'];
+        $seen = [];
+        $this->db->onQuery(function (string $q) use (&$seen): void { $seen[] = $q; });
+        $this->now = strtotime('2026-11-07 12:00:00 UTC'); // Saturday
+        $this->assertSame('skipped, runs on Sundays', $job());
+        $this->db->onQuery(static fn () => null);
+        $this->assertContains('PRAGMA optimize', $seen);
+    }
+
     public function test_the_hourly_task_runs_all_seven_jobs_even_when_one_table_is_gone(): void
     {
         $this->db->query('DROP TABLE dns_cache');

@@ -230,9 +230,14 @@ final class Services
         return "{$r['messages']} messages, {$r['events']} events, {$r['webhook_events']} webhook events and {$r['webhook_deliveries']} deliveries deleted";
     }
 
-    /** Runs on Sundays only (UTC): the daily task is the only schedule, so the weekday check lives here. */
+    /** The daily task is the only schedule: the planner refresh runs every day, the file upkeep on Sundays only (UTC). */
     private function databaseMaintenance(): string
     {
+        // Daily, cheap, and advisory: lets the planner refresh statistics for the indexes it relies on.
+        try {
+            $this->db->all('PRAGMA optimize');
+        } catch (\PDOException) {
+        }
         if (gmdate('w', ($this->clock())()) !== '0') return 'skipped, runs on Sundays';
         $file = $this->dbFile !== null && $this->dbFile !== ':memory:' && $this->dbFile !== '' ? $this->dbFile : null;
         return (new Maintenance($this->db, $file, (int) ($this->k['maintenance_min_bytes'] ?? 67_108_864)))->run();
