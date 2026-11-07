@@ -54,6 +54,8 @@ curl -sS https://mail.example.com/v1/send \
 
 Addresses must be plain `name@domain` forms. Quoted local parts and bracketed IP domains are refused.
 
+The whole request body can be at most 2 MB; a larger one is refused with `413` before it reaches Kipsend. There are no attachments. One client address can hold at most 10 connections to `/v1` open at once; more get a `429`.
+
 ### Response
 
 A successful request returns `202 Accepted`. Accepted means queued, not delivered. Follow the message to learn the outcome.

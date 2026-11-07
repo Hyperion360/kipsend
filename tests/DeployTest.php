@@ -257,4 +257,20 @@ final class DeployTest extends TestCase
         $this->assertStringContainsString('abc:{X}2', $out, 'a.c must not drop abc');
         $this->assertStringContainsString('alice:{X}1', $out);
     }
+
+    public function testTheSendApiBodyLimitIsSmallAndCappedPerClientAddress(): void
+    {
+        $nginx = $this->read('deploy/nginx/kipsend.conf');
+        preg_match('#location \^~ /v1/ \{(.*?)\n    \}#s', $nginx, $loc);
+        $this->assertNotEmpty($loc, 'no /v1/ location');
+        preg_match('/client_max_body_size\s+(\d+)m;/', $loc[1], $m);
+        $this->assertNotEmpty($m, '/v1/ must set client_max_body_size in megabytes');
+        $this->assertLessThanOrEqual(2, (int) $m[1], 'unauthenticated bodies must stay small');
+        $this->assertMatchesRegularExpression('/limit_conn\s+kipsend_conn\s+\d+;/', $loc[1]);
+        $this->assertMatchesRegularExpression('/^limit_conn_zone \$binary_remote_addr zone=kipsend_conn:/m', $nginx);
+        // php-fpm must not accept more than nginx lets through.
+        preg_match('/post_max_size\]\s*=\s*(\d+)M/', $this->read('deploy/php-fpm/kipsend.conf'), $p);
+        $this->assertSame((int) $m[1], (int) ($p[1] ?? -1));
+        $this->assertStringContainsString($m[1] . ' MB', $this->read('docs/api.md'));
+    }
 }
