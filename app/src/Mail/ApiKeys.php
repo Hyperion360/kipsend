@@ -1,0 +1,36 @@
+<?php // app/src/Mail/ApiKeys.php
+namespace App\Mail;
+use Kip\Database;
+
+/** API keys. The database holds only a SHA-256 of each key. */
+final class ApiKeys
+{
+    public function __construct(private Database $db) {}
+
+    /** Creates a key and returns the plaintext, which is never stored. */
+    public function create(string $name, ?int $domainId = null, int $dailyLimit = 200): string
+    {
+        $plain = 'ks_' . bin2hex(random_bytes(20));
+        $this->db->query(
+            'INSERT INTO api_keys (name, key_prefix, key_hash, domain_id, daily_limit, created_at) VALUES (?,?,?,?,?,?)',
+            [$name, substr($plain, 0, 9), hash('sha256', $plain), $domainId, $dailyLimit, gmdate('Y-m-d H:i:s')]
+        );
+        return $plain;
+    }
+
+    /** The active key row for an Authorization header value, or null. */
+    public function authenticate(?string $header): ?array
+    {
+        if ($header === null || !preg_match('/^Bearer\s+(ks_[0-9a-f]{40})$/i', trim($header), $m)) return null;
+        $row = $this->db->one('SELECT * FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL', [hash('sha256', $m[1])]);
+        if ($row !== null) {
+            $this->db->query('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [gmdate('Y-m-d H:i:s'), $row['id']]);
+        }
+        return $row;
+    }
+
+    public function revoke(int $id): void
+    {
+        $this->db->query('UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [gmdate('Y-m-d H:i:s'), $id]);
+    }
+}

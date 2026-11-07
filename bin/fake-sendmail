@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stand-in for sendmail on a dev machine: writes each message to $KIPSEND_SPOOL
+# (default ./spool) as an .eml file with the envelope sender and recipients on top.
+dir="${KIPSEND_SPOOL:-./spool}"
+mkdir -p "$dir"
+f="$dir/$(date +%s)-$$-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n').eml"
+{ echo "X-Envelope: $*"; cat; } > "$f"

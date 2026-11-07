@@ -1,0 +1,36 @@
+#!/usr/bin/env php
+<?php
+// bin/kipsend: operator commands. Usage:
+//   kipsend domain:add <domain> [bounce-domain]
+//   kipsend key:create <name> [domain] [daily-limit]
+declare(strict_types=1);
+require __DIR__ . '/../vendor/autoload.php';
+
+$config = require __DIR__ . '/../config.php';
+$app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
+$db = $app->container->make(Kip\Database::class);
+(new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+
+[, $cmd, $a, $b, $c] = $argv + [null, null, null, null, null];
+switch ($cmd) {
+    case 'domain:add':
+        if ($a === null) { fwrite(STDERR, "usage: kipsend domain:add <domain> [bounce-domain]\n"); exit(2); }
+        $name = strtolower($a);
+        $db->query('INSERT INTO domains (name, bounce_domain, created_at) VALUES (?,?,?)', [$name, strtolower($b ?? "bounces.$name"), gmdate('Y-m-d H:i:s')]);
+        echo "added $name\n";
+        break;
+    case 'key:create':
+        if ($a === null) { fwrite(STDERR, "usage: kipsend key:create <name> [domain] [daily-limit]\n"); exit(2); }
+        $domainId = null;
+        if ($b !== null && $b !== '') {
+            $d = $db->one('SELECT id FROM domains WHERE name = ?', [strtolower($b)]);
+            if ($d === null) { fwrite(STDERR, "no such domain: $b\n"); exit(1); }
+            $domainId = (int) $d['id'];
+        }
+        echo (new App\Mail\ApiKeys($db))->create($a, $domainId, $c !== null ? (int) $c : 200), "\n";
+        echo "(shown once; only a hash is stored)\n";
+        break;
+    default:
+        fwrite(STDERR, "commands: domain:add, key:create\n");
+        exit(2);
+}
