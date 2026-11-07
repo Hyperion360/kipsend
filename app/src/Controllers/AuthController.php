@@ -1,5 +1,6 @@
 <?php
 namespace App\Controllers;
+use App\Ops\LoginGuard;
 use Kip\{App, Auth, Mailer, Http\Request, Http\Response, Session, View};
 use Kip\Routing\{Auth as AuthAttr, Post};
 
@@ -19,6 +20,7 @@ final class AuthController
         private Mailer $mailer,
         private App $app,
         private OauthController $oauth,
+        private LoginGuard $guard,
     ) {}
 
     public function login(): string
@@ -31,13 +33,15 @@ final class AuthController
     public function attempt(): Response|string
     {
         $email = $this->request->postStr('email');
-        if ($this->auth->throttled($email, $this->request->ip)) {
+        if ($this->guard->blocked($email, $this->request->ip)) {
             return new Response(
                 $this->loginView('Too many attempts, try again in 15 minutes.'),
                 429
             );
         }
-        if ($this->auth->attempt($email, $this->request->postStr('password'), $this->request->ip)) {
+        $ok = $this->auth->attempt($email, $this->request->postStr('password'), $this->request->ip);
+        $this->guard->settle($email, $this->request->ip, $ok);
+        if ($ok) {
             return Response::redirect('/');
         }
         return $this->loginView('Wrong email or password');
