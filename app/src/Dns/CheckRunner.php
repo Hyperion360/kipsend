@@ -47,8 +47,7 @@ final class CheckRunner
     private function store(?int $domainId, array $results): void
     {
         $now = gmdate('Y-m-d H:i:s');
-        \App\Support\Tx::beginWrite($this->db);
-        try {
+        \App\Support\Tx::run($this->db, function () use ($results, $domainId, $now) {
             foreach ($results as $r) {
                 $this->db->query(
                     'INSERT INTO dns_checks (domain_id, "check", status, message, expected, checked_at) VALUES (?,?,?,?,?,?)
@@ -57,10 +56,6 @@ final class CheckRunner
                     [$domainId, $r->name, $r->status, $r->message, $r->expected, $now]
                 );
             }
-            $this->db->commit();
-        } catch (\Throwable $e) {
-            $this->db->rollBack();
-            throw $e;
-        }
+        });
     }
 }
