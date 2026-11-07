@@ -114,7 +114,7 @@ final class Suppressions
     {
         $now = gmdate('Y-m-d H:i:s');
         $events = new Emitter($this->db);
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
         try {
             $rows = $this->db->all('SELECT email, reason FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [$now]);
             $n = $this->db->query('DELETE FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [$now])->rowCount();

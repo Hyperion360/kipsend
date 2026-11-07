@@ -11,6 +11,7 @@
   <script type="speculationrules">{"prerender": [{"where": {"href_matches": "/*"}, "eagerness": "conservative"}]}</script>
 </head>
 <body>
+  <a class="ks-skip" href="#main">Skip to content</a>
   <header>
     <nav aria-label="Main">
       <a href="/">Home</a>
@@ -30,7 +31,7 @@
       <?php endif; ?>
     </nav>
   </header>
-  <main<?= ($wide ?? false) ? ' class="wide"' : '' ?>>
+  <main id="main"<?= ($wide ?? false) ? ' class="wide"' : '' ?>>
     <?php if (!empty($flash)): ?>
     <p class="ks-flash ks-flash--<?= $this->e($flash['kind']) ?>" role="<?= $flash['kind'] === 'error' ? 'alert' : 'status' ?>"><?= $this->e($flash['text']) ?></p>
     <?php endif; ?>

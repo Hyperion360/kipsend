@@ -1,0 +1,75 @@
+# Kipsend
+
+Kipsend is a self-hosted sender for transactional email: order receipts, password resets, sign-in codes. You run it on your own server. Your apps send mail through a small JSON API, and Postfix delivers it, signed with your domain's DKIM key.
+
+It is for operators who want to own their sending reputation and see exactly what happened to every message.
+
+## What It Does
+
+- **Sends through an API.** `POST /v1/send` takes a message and queues one copy per recipient. See [docs/api.md](docs/api.md).
+- **Tracks every outcome.** It reads the Postfix log and records delivered, deferred, bounced and expired, with the receiving server's own reply.
+- **Keeps a do-not-send list.** Hard bounces, complaints and one-click unsubscribes add an address to the list. Listed addresses are skipped at the API and again by Postfix.
+- **Protects your reputation.** Per-key daily limits, a per-address hourly cap, IP warm-up limits, slow lanes for big providers that say "slow down", and an automatic pause when bounce or complaint rates climb.
+- **Checks your setup.** Dashboard checks for SPF, DKIM, DMARC, reverse DNS and public blocklists, with alerts when something changes.
+- **Reports outcomes by webhook.** Signed events for delivered, bounced, suppressed and more. See [docs/webhooks.md](docs/webhooks.md).
+- **Rates your wording.** An optional content check warns about, or blocks, copy that reads like spam. See [docs/content-scoring.md](docs/content-scoring.md).
+- **Gives you a dashboard.** Overview, messages, suppressions, API keys, domains, webhooks and settings. Admins only. It works with scripting turned off.
+
+## What You Need
+
+A server with a clean public IP address, port 25 open both ways, and DNS you control. Kipsend is built for a small Debian or Ubuntu server. PHP 8.3 or newer with SQLite is the only runtime requirement for the app itself.
+
+## Put It on a Server
+
+Follow [docs/deploy.md](docs/deploy.md). It covers buying the server, DNS, installing, warming up the IP and a go-live checklist. If your mail starts landing in spam or a provider blocks you, use [docs/blocklist-runbook.md](docs/blocklist-runbook.md).
+
+## Try It on Your Own Machine
+
+This runs the app and the dashboard with a stand-in for sendmail, so nothing is delivered. It needs PHP 8.3 or newer.
+
+```bash
+composer install
+export KIPSEND_SENDMAIL="$PWD/bin/fake-sendmail"     # saves each message as a file in ./spool
+export KIPSEND_SECRET="$(openssl rand -hex 32)"       # lets "unsubscribe": true work
+
+php bin/kipsend domain:add example.test
+php bin/kipsend domain:activate example.test
+php bin/kipsend key:create "local test" example.test   # prints the key once
+php bin/kip user:create you@example.test 'a-long-password' --admin
+php bin/kip serve                                      # http://localhost:8080
+```
+
+Log in at `http://localhost:8080/auth/login`, then send a message:
+
+```bash
+curl -sS http://localhost:8080/v1/send \
+  -H "Authorization: Bearer ks_..." \
+  -H "Content-Type: application/json" \
+  -d '{"from":"hi@example.test","to":"you@example.net","subject":"Hello","text":"It works."}'
+```
+
+The message appears in the dashboard and as a file under `spool/`. Delivery outcomes, bounces and the real DNS checks need a real server.
+
+## Run the Tests
+
+```bash
+vendor/bin/phpunit
+```
+
+## Daily Operator Commands
+
+`php bin/kipsend` runs these: `domain:add`, `domain:activate`, `domain:check`, `key:create`, `dkim:generate`, `dkim:activate`, `server:check`, `suppress:sync`, `resume domain|key <name>`, `warmup:status`, and `blocklist:status`. Key names are unique among live keys, so `resume key <name>` always means one key.
+
+## Documents
+
+| Read this | When you want to |
+| --- | --- |
+| [docs/deploy.md](docs/deploy.md) | set up a server from nothing |
+| [docs/api.md](docs/api.md) | send mail or read back a message's status |
+| [docs/webhooks.md](docs/webhooks.md) | get delivery events pushed to your app |
+| [docs/content-scoring.md](docs/content-scoring.md) | turn on the wording check |
+| [docs/blocklist-runbook.md](docs/blocklist-runbook.md) | handle a blocklist listing or a reputation drop |
+
+## License
+
+MIT.

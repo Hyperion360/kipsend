@@ -40,7 +40,11 @@ final class KeysController
             $domain = $this->db->one('SELECT id, name FROM domains WHERE id = ?', [(int) $domainId]);
             if ($domain === null) return $this->page->back('/keys', 'error', 'That domain no longer exists.');
         }
-        $plain = $this->keys->create($name, $domain === null ? null : (int) $domain['id'], $limit, $policy, $minScore);
+        try {
+            $plain = $this->keys->create($name, $domain === null ? null : (int) $domain['id'], $limit, $policy, $minScore);
+        } catch (\InvalidArgumentException $e) {
+            return $this->page->back('/keys', 'error', $e->getMessage());
+        }
         // Rendered straight from this POST, never redirected: the key is not in a URL,
         // the session or the database, so a reload cannot show it again.
         $html = $this->page->render('keys/created', 'keys', 'New API Key', [

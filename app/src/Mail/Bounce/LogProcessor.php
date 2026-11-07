@@ -34,7 +34,7 @@ final class LogProcessor
     public function process(array $events, ?array $offset = null): array
     {
         $r = ['events' => 0, 'duplicates' => 0, 'unlinked' => 0, 'ignored' => 0, 'suppressed' => 0];
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
         try {
             [$msgs, $byPid, $byQid] = $this->preload($events);
             /** @var array<string, array<string,int>> $stats day|domain => counters */

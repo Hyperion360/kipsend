@@ -60,4 +60,46 @@ final class KeysTest extends DashboardTestCase
         $this->assertSame(500, (int) $this->db->one('SELECT daily_limit FROM api_keys')['daily_limit']);
         $this->assertStringNotContainsString('Near limit', $this->ok($this->admin->get('/keys')));
     }
+
+    public function test_a_second_live_key_with_the_same_name_is_refused_with_a_clear_message(): void
+    {
+        $this->admin->postWithToken('/keys/create', ['name' => 'Website', 'daily_limit' => '50']);
+        $r = $this->admin->postWithToken('/keys/create', ['name' => 'website', 'daily_limit' => '50']);
+        $this->assertSame(302, $r->status);
+        $this->assertStringContainsString('already exists', $this->ok($this->admin->get('/keys')));
+        $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) AS n FROM api_keys')['n']);
+    }
+
+    public function test_a_revoked_keys_name_can_be_used_again_and_resume_finds_only_the_live_key(): void
+    {
+        $keys = new \App\Mail\ApiKeys($this->db);
+        $keys->create('Website');
+        $keys->revoke(1);
+        $keys->create('Website');
+        $this->db->query("UPDATE api_keys SET paused_at = '2026-11-01 00:00:00', paused_reason = 'x'");
+        $breaker = new \App\Ops\CircuitBreaker($this->db, new \App\Ops\Alerts($this->db, new \App\Ops\Notifier(new \App\Mail\Sendmail('/bin/false'), '', '', '')));
+        $this->assertSame(1, $breaker->resume('key', 'WEBSITE'), 'one live key matches, whatever the case');
+        $this->assertNull($this->db->one('SELECT paused_at FROM api_keys WHERE id = 2')['paused_at']);
+        $this->assertNotNull($this->db->one('SELECT paused_at FROM api_keys WHERE id = 1')['paused_at'], 'the revoked key is left alone');
+    }
+
+    public function test_the_unique_index_rejects_duplicates_even_if_the_check_is_skipped(): void
+    {
+        (new \App\Mail\ApiKeys($this->db))->create('Site');
+        $this->expectException(\PDOException::class);
+        $this->db->query("INSERT INTO api_keys (name, key_prefix, key_hash, daily_limit, created_at) VALUES ('SITE','ks_x','h2',1,'2026-01-01 00:00:00')");
+    }
+
+    public function test_the_migration_renames_existing_duplicates_instead_of_failing(): void
+    {
+        $db = (new \Kip\App(['env' => 'dev', 'db' => ['dsn' => 'sqlite::memory:']]))->container->make(\Kip\Database::class);
+        $root = dirname(__DIR__, 2) . '/app/migrations/';
+        foreach (glob($root . '*.php') as $f) if (basename($f) < '100') (require $f)->up($db);
+        foreach (['a', 'b', 'c'] as $i => $h) {
+            $db->query("INSERT INTO api_keys (name, key_prefix, key_hash, daily_limit, created_at) VALUES ('Site','ks_x',?,1,'2026-01-01 00:00:00')", [$h]);
+        }
+        (require $root . '100_unique_api_key_names.php')->up($db);
+        $names = array_column($db->all('SELECT name FROM api_keys ORDER BY id'), 'name');
+        $this->assertSame(['Site', 'Site #2', 'Site #3'], $names);
+    }
 }

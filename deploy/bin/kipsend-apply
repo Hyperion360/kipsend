@@ -12,6 +12,14 @@ set -euo pipefail
 
 DATA=/var/lib/kipsend
 FRAG=$DATA/postfix
+
+# The app user owns these files, so a symlink could point us at a root-only file and
+# the "unexpected line" log would then print its contents. Refuse links, and never log more than 60 characters.
+safe_cat() { # safe_cat <file>
+    if [[ -L $1 || -L $(dirname "$1") ]]; then log "refusing $1: it is a symbolic link"; return 1; fi
+    cat "$1"
+}
+short() { printf '%.60s' "${1%%$'\n'*}"; }
 DKIM=$DATA/dkim
 STATE=/var/lib/kipsend-apply
 GROUPS_RE='(google|microsoft|yahoo)'
@@ -28,14 +36,14 @@ apply_postfix() {
     local conf=$FRAG/kipsend-throttle.cf map=$FRAG/kipsend-transport
     [[ -f $conf && -f $map ]] || { log "no throttle files yet"; return 0; }
     # Copy first, then check the copy: the app could change the original in between.
-    cat "$conf" >"$work/conf"
-    cat "$map" >"$work/map"
+    safe_cat "$conf" >"$work/conf"
+    safe_cat "$map" >"$work/map"
 
     local bad
     bad=$(grep -Ev "^(#.*)?$|^slow${GROUPS_RE} unix - - n - - smtp$|^slow${GROUPS_RE}_destination_(concurrency_limit = [0-9]{1,2}|rate_delay = [0-9]{1,4}s)$" "$work/conf" || true)
-    [[ -z $bad ]] || { log "refusing kipsend-throttle.cf, unexpected line: $bad"; return 1; }
+    [[ -z $bad ]] || { log "refusing kipsend-throttle.cf, unexpected line: $(short "$bad")"; return 1; }
     bad=$(grep -Ev "^(#.*)?$|^[a-z0-9.-]+ slow${GROUPS_RE}:$" "$work/map" || true)
-    [[ -z $bad ]] || { log "refusing kipsend-transport, unexpected line: $bad"; return 1; }
+    [[ -z $bad ]] || { log "refusing kipsend-transport, unexpected line: $(short "$bad")"; return 1; }
 
     local sum
     sum=$(cat "$work/conf" "$work/map" | sha256sum | cut -d' ' -f1)
@@ -84,10 +92,10 @@ apply_dkim() {
 apply_bounce_domains() {
     local src=$FRAG/kipsend-bounce-domains dst=/etc/postfix/bounce_domains
     [[ -f $src ]] || return 0
-    cat "$src" >"$work/bounce"
+    safe_cat "$src" >"$work/bounce"
     local bad
     bad=$(grep -Pv '^(#.*)?$|^(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' "$work/bounce" || true)
-    [[ -z $bad ]] || { log "refusing kipsend-bounce-domains, unexpected line: ${bad%%$'\n'*}"; return 1; }
+    [[ -z $bad ]] || { log "refusing kipsend-bounce-domains, unexpected line: $(short "$bad")"; return 1; }
     {
         echo "# Written by kipsend-apply from kipsend-bounce-domains. Do not edit."
         grep -Ev '^(#.*)?$' "$work/bounce" | LC_ALL=C sort -u | sed 's/$/ kipsend-bounce:/'
@@ -101,11 +109,11 @@ apply_bounce_domains() {
 apply_suppress() {
     local src=$FRAG/kipsend-suppressed dst=/etc/postfix/kipsend-suppressed
     [[ -f $src ]] || return 0
-    cat "$src" >"$work/supp"
+    safe_cat "$src" >"$work/supp"
     # Each line is "address REJECT 5.7.1 Recipient suppressed by policy" (see SuppressMap.php).
     local bad
     bad=$(grep -Pv '^(#.*)?$|^[\x21-\x7e]+@[\x21-\x7e]+ REJECT 5\.7\.1 Recipient suppressed by policy$' "$work/supp" || true)
-    [[ -z $bad ]] || { log "refusing kipsend-suppressed, unexpected line: ${bad%%$'\n'*}"; return 1; }
+    [[ -z $bad ]] || { log "refusing kipsend-suppressed, unexpected line: $(short "$bad")"; return 1; }
     if [[ -f $dst ]] && cmp -s "$work/supp" "$dst" && [[ -f $dst.db ]]; then return 0; fi
     install -m 0644 -o root -g root "$work/supp" "$dst"
     postmap "hash:$dst"

@@ -33,7 +33,7 @@ final class UnsubscribeIngest
         if ($msg === null) return 'ignored: unknown message';
         $email = strtolower($msg['to_email']);
 
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
         try {
             $before = $this->suppressions->among([$email])[$email] ?? null;
             // Permanent, and never downgrades a stronger row such as a complaint. Repeats are harmless.

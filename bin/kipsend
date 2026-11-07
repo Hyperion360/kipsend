@@ -46,7 +46,9 @@ switch ($cmd) {
             if ($d === null) { fwrite(STDERR, "no such domain: $b\n"); exit(1); }
             $domainId = (int) $d['id'];
         }
-        echo (new App\Mail\ApiKeys($db))->create($a, $domainId, $c !== null ? (int) $c : 200), "\n";
+        try { $plain = (new App\Mail\ApiKeys($db))->create($a, $domainId, $c !== null ? (int) $c : 200); }
+        catch (InvalidArgumentException $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
+        echo $plain, "\n";
         echo "(shown once; only a hash is stored)\n";
         break;
     case 'dkim:generate':

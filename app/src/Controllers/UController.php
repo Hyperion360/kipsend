@@ -48,7 +48,7 @@ final class UController
      */
     private function unsubscribe(string $email, int $domainId): void
     {
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
         try {
             $before = $this->suppressions->among([$email])[$email] ?? null;
             $this->suppressions->addPermanent($email, 'unsubscribe', 'one_click');

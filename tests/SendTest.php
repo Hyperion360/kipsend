@@ -226,4 +226,44 @@ final class SendTest extends TestCase
         $this->assertMatchesRegularExpression('/^[A-Za-z0-9._-]+$/', $d);
         $this->assertSame(['transactional', 'kipsend'], [$c, $s]);
     }
+
+    public function test_quoted_and_bracketed_addresses_are_refused_everywhere(): void
+    {
+        foreach (['"a\\\\"@dest.test', 'a@[192.0.2.1]', '"a b"@dest.test'] as $bad) {
+            $res = $this->send(['to' => $bad]);
+            $this->assertSame(422, $res->status, $bad);
+            $this->assertSame('invalid_to', $this->errorCode($res));
+            $this->assertSame('invalid_reply_to', $this->errorCode($this->send(['reply_to' => $bad])));
+            $this->assertSame('invalid_from', $this->errorCode($this->send(['from' => $bad])));
+        }
+        $this->assertSame([], $this->spooled());
+        $this->assertSame(202, $this->send(['to' => 'first.last+tag@dest.test'])->status, 'ordinary plus-addresses still work');
+    }
+
+    public function test_get_message_returns_status_events_with_reply_and_dsn_and_the_content_score(): void
+    {
+        $pid = json_decode($this->send()->body, true)['messages'][0]['id'];
+        $id = (int) $this->db->one('SELECT id FROM messages WHERE public_id = ?', [$pid])['id'];
+        $this->db->query('UPDATE messages SET status = ?, spam_score = 62, spam_rating = ?, spam_categories = ? WHERE id = ?', ['bounced', 'Okay', '{"urgency":2}', $id]);
+        foreach ([['deferred', '4.2.2', '452 mailbox full', 'soft', '2026-11-01 10:00:05'], ['bounced', '5.1.1', '550 no such user', 'hard', '2026-11-01 10:05:00']] as [$kind, $dsn, $reply, $type, $at]) {
+            $this->db->query('INSERT INTO message_events (message_id, queue_id, recipient, kind, dsn, smtp_reply, relay, type, reputation, event_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                [$id, 'Q1', 'a@dest.test', $kind, $dsn, $reply, 'mx.dest.test[192.0.2.9]:25', $type, 0, $at, $at]);
+        }
+        $get = json_decode($this->client->get('/v1/messages/' . $pid, [], $this->auth())->body, true);
+        $this->assertSame(['bounced', $pid], [$get['status'], $get['id']]);
+        $this->assertSame(['deferred', 'bounced'], array_column($get['events'], 'kind'), 'oldest first');
+        $this->assertSame(['recipient' => 'a@dest.test', 'kind' => 'bounced', 'type' => 'hard', 'dsn' => '5.1.1', 'smtp_reply' => '550 no such user', 'relay' => 'mx.dest.test[192.0.2.9]:25', 'event_at' => '2026-11-01 10:05:00'], $get['events'][1]);
+        $this->assertSame(['score' => 62, 'rating' => 'Okay', 'categories' => ['urgency' => 2]], $get['content']);
+    }
+
+    public function test_get_message_without_a_score_has_null_content_and_no_events_and_other_keys_get_404(): void
+    {
+        $pid = json_decode($this->send()->body, true)['messages'][0]['id'];
+        $get = json_decode($this->client->get('/v1/messages/' . $pid, [], $this->auth())->body, true);
+        $this->assertSame([], $get['events']);
+        $this->assertNull($get['content']);
+        $other = (new ApiKeys($this->db))->create('other');
+        $this->assertSame(404, $this->client->get('/v1/messages/' . $pid, [], $this->auth($other))->status);
+        $this->assertSame(401, $this->client->get('/v1/messages/' . $pid)->status);
+    }
 }

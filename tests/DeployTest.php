@@ -145,4 +145,31 @@ final class DeployTest extends TestCase
             $this->assertDoesNotMatchRegularExpression('/\b(claude|anthropic|chatgpt|copilot|codex|sendgrid|mailgun|postmark|mailchimp|laravel|symfony)\b/i', (string) file_get_contents($f), $f);
         }
     }
+
+    public function testTheRootHelperRefusesSymlinksAndNeverEchoesLongLines(): void
+    {
+        $src = $this->read('deploy/bin/kipsend-apply');
+        // Every read of an app-owned file goes through the symlink check.
+        $this->assertSame(0, preg_match('/^\s*cat "\$(conf|map|src)"/m', $src), 'no raw cat of an app-owned file');
+        $this->assertStringContainsString('safe_cat', $src);
+
+        $dir = sys_get_temp_dir() . '/ks-apply-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        file_put_contents($dir . '/secret', "root-only-secret\n");
+        symlink($dir . '/secret', $dir . '/link');
+        file_put_contents($dir . '/plain', "fine\n");
+        preg_match('/^safe_cat\(\).*?^}/ms', $src, $a);
+        preg_match('/^short\(\).*$/m', $src, $b);
+        $script = 'log() { echo "L:$*"; }; ' . $a[0] . "\n" . $b[0] . "\n"
+            . 'safe_cat ' . escapeshellarg($dir . '/link') . '; echo "rc=$?"; safe_cat ' . escapeshellarg($dir . '/plain') . '; short "$(printf "%080d\nnext" 0)"';
+        $out = (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
+        unlink($dir . '/link'); unlink($dir . '/secret'); unlink($dir . '/plain'); rmdir($dir);
+        $this->assertStringContainsString('symbolic link', $out);
+        $this->assertStringContainsString('rc=1', $out);
+        $this->assertStringNotContainsString('root-only-secret', $out);
+        $this->assertStringContainsString("fine\n", $out);
+        $this->assertStringContainsString(str_repeat('0', 60), $out);
+        $this->assertStringNotContainsString(str_repeat('0', 61), $out);
+        $this->assertStringNotContainsString('next', $out);
+    }
 }

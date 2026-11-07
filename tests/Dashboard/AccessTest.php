@@ -73,4 +73,39 @@ final class AccessTest extends DashboardTestCase
         $this->assertStringContainsString('No API keys yet', $this->ok($this->admin->get('/keys')));
         $this->assertStringContainsString('No mail in the last 30 days', $this->ok($this->admin->get('/dashboard')));
     }
+
+    public function test_webhook_and_import_writes_are_closed_to_everyone_but_an_admin_with_a_token(): void
+    {
+        $this->db->query("INSERT INTO webhooks (url, secret, events, active, since_event_id, created_at) VALUES ('https://hooks.example.net/x','whsec_x','message.bounced',1,0,'2026-11-01 00:00:00')");
+        $writes = [['/webhooks/create', ['url' => 'https://hooks.example.net/y', 'events' => ['message.bounced']]], ['/webhooks/enable/1', []], ['/webhooks/disable/1', []],
+            ['/webhooks/delete/1', []], ['/webhooks/test/1', []], ['/webhooks/redeliver/1', []], ['/suppressions/import', ['csv' => "a@x.test,manual\n"]]];
+        foreach ($writes as [$path, $data]) {
+            $this->assertSame(403, $this->member->postWithToken($path, $data)->status, "$path as a member");
+            $this->assertSame(302, $this->guest->post($path, $data)->status, "$path as a guest");
+            $this->assertSame(403, $this->admin->post($path, $data)->status, "$path without a token");
+        }
+        $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) AS n FROM webhooks WHERE active = 1')['n'], 'nothing changed');
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) AS n FROM suppressions')['n']);
+    }
+
+    public function test_the_webhook_screens_are_admin_only(): void
+    {
+        $this->db->query("INSERT INTO webhooks (url, secret, events, active, since_event_id, created_at) VALUES ('https://hooks.example.net/x','whsec_x','message.bounced',1,0,'2026-11-01 00:00:00')");
+        foreach (['/webhooks', '/webhooks/show/1'] as $path) {
+            $this->assertSame(302, $this->guest->get($path)->status, $path);
+            $this->assertSame(403, $this->member->get($path)->status, $path);
+            $body = $this->ok($this->admin->get($path));
+            $this->assertStringNotContainsString('whsec_x', $body, 'the signing secret is never shown again');
+        }
+    }
+
+    public function test_every_page_has_a_skip_link_to_the_main_landmark(): void
+    {
+        foreach (['/dashboard', '/messages', '/keys', '/domains', '/webhooks', '/settings'] as $path) {
+            $body = $this->ok($this->admin->get($path));
+            $this->assertMatchesRegularExpression('/<body>\s*<a class="ks-skip" href="#main">/', $body, $path);
+            $this->assertStringContainsString('<main id="main"', $body, $path);
+        }
+        $this->assertStringContainsString('.ks-skip:focus', (string) file_get_contents(dirname(__DIR__, 2) . '/public/style.css'));
+    }
 }

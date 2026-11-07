@@ -20,8 +20,10 @@ declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
 $recipient = $argv[1] ?? '';
-// The body is never used; drain a bounded amount so the pipe closes cleanly.
-stream_get_contents(STDIN, 1_000_001);
+ini_set('memory_limit', '64M');
+// The body is never used. Read it in small chunks and drop it, so a large message
+// neither fills memory nor leaves Postfix writing into a closed pipe.
+while (!feof(STDIN) && fread(STDIN, 65536) !== false) {}
 
 try {
     $config = require __DIR__ . '/../config.php';

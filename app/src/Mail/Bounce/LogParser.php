@@ -92,9 +92,14 @@ final class LogParser
             $now = $this->now ?? time();
             $year = (int) gmdate('Y', $now);
             $norm = preg_replace('/\s+/', ' ', $raw);
-            $d = \DateTimeImmutable::createFromFormat('M j H:i:s Y', $norm . ' ' . $year, $this->tz);
             // createFromFormat rolls "Nov 99" over instead of failing, so require a round trip.
-            if ($d === false || $d->format('M j H:i:s') !== $norm) return null;
+            // Checked in UTC: in a local zone the round trip fails for a time inside the spring-forward gap,
+            // and that real event would be dropped.
+            $utc = new \DateTimeZone('UTC');
+            $check = \DateTimeImmutable::createFromFormat('M j H:i:s Y', $norm . ' ' . $year, $utc);
+            if ($check === false || $check->format('M j H:i:s') !== $norm) return null;
+            $d = \DateTimeImmutable::createFromFormat('M j H:i:s Y', $norm . ' ' . $year, $this->tz);
+            if ($d === false) return null;
             // Syslog stamps have no year: a date well ahead of now belongs to last year.
             if ($d->getTimestamp() > $now + 86400) $d = $d->modify('-1 year');
             return $d->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');

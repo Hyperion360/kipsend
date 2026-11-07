@@ -1,0 +1,20 @@
+<?php // app/src/Support/Tx.php
+namespace App\Support;
+use Kip\Database;
+
+/**
+ * Starts a transaction that will read first and write later.
+ *
+ * SQLite begins a plain transaction without any lock. If another process commits a write
+ * after our first read, our first write then fails at once with "database is locked", and
+ * the busy timeout is never tried. Taking the write lock up front (a delete that matches
+ * nothing) makes us wait our turn instead. Only the outermost begin takes it.
+ */
+final class Tx
+{
+    public static function beginWrite(Database $db): void
+    {
+        $db->begin();
+        if ($db->transactionDepth() === 1) $db->query('DELETE FROM settings WHERE 0');
+    }
+}

@@ -8,8 +8,12 @@
 declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
+// The CLI default can be unlimited; a hostile message must not be able to take all the memory.
+ini_set('memory_limit', '256M');
 $recipient = $argv[1] ?? '';
 $raw = (string) stream_get_contents(STDIN, 5_000_001);
+// Read the rest and drop it, so Postfix never sees a broken pipe for an oversized message.
+while (!feof(STDIN) && fread(STDIN, 65536) !== false) {}
 
 try {
     $config = require __DIR__ . '/../config.php';

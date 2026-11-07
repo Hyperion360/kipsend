@@ -100,13 +100,7 @@ final class SendService
         $invalid = array_flip(array_filter($live, fn($r) => $verdicts[self::domainOf($r)] === RecipientDomains::INVALID));
         $sendable = array_values(array_filter($live, fn($r) => !isset($invalid[$r])));
 
-        $used = (int) ($this->db->one(
-            "SELECT COUNT(*) AS n FROM messages WHERE api_key_id = ? AND created_at >= ? AND status != 'suppressed' AND COALESCE(detail, '') != 'recipient_domain_invalid'",
-            [$key['id'], gmdate('Y-m-d 00:00:00')]
-        )['n'] ?? 0);
-        if ($used + count($sendable) > (int) $key['daily_limit']) {
-            throw new ApiError(429, 'daily_limit', 'This API key has reached its daily sending limit.');
-        }
+        $this->assertUnderDailyLimit($key, count($sendable));
         // The warm-up cap is global: a new IP earns volume day by day. Null means switched off.
         $cap = WarmUp::currentCap($this->db);
         if ($cap !== null && $sendable !== [] && WarmUp::sentToday($this->db, time()) + count($sendable) > $cap) {
@@ -118,8 +112,11 @@ final class SendService
         $stamp = gmdate('Y-m-d H:i:s', $now);
         $queued = [];
         $out = [];
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db);
         try {
+            // Checked again now that we hold the write lock: two requests that both passed the early
+            // check cannot both fit under the limit.
+            $this->assertUnderDailyLimit($key, count($sendable));
             foreach ($recipients as $to) {
                 $pid = 'msg_' . bin2hex(random_bytes(12));
                 $status = isset($suppressed[$to]) ? 'suppressed' : (isset($invalid[$to]) ? 'failed' : 'queued');
@@ -184,6 +181,17 @@ final class SendService
         return $result;
     }
 
+    private function assertUnderDailyLimit(array $key, int $adding): void
+    {
+        $used = (int) ($this->db->one(
+            "SELECT COUNT(*) AS n FROM messages WHERE api_key_id = ? AND created_at >= ? AND status != 'suppressed' AND COALESCE(detail, '') != 'recipient_domain_invalid'",
+            [$key['id'], gmdate('Y-m-d 00:00:00')]
+        )['n'] ?? 0);
+        if ($used + $adding > (int) $key['daily_limit']) {
+            throw new ApiError(429, 'daily_limit', 'This API key has reached its daily sending limit.');
+        }
+    }
+
     /**
      * Scores the wording once. A failing scorer never stops a send. Under the 'block'
      * policy a score under the key's minimum is refused with the flagged phrases.
@@ -231,7 +239,10 @@ final class SendService
 
     public static function validEmail(string $e): bool
     {
-        return strlen($e) <= 254 && filter_var($e, FILTER_VALIDATE_EMAIL) !== false;
+        // Plain dot-atom addresses only. The built-in check also accepts quoted local parts and
+        // [ip] domains; those are legal but would reach the envelope, headers and maps unquoted.
+        return strlen($e) <= 254 && filter_var($e, FILTER_VALIDATE_EMAIL) !== false
+            && preg_match('/^[A-Za-z0-9.!#$%&\'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/D', $e) === 1;
     }
 
     /** @return array{0:?string,1:string} */

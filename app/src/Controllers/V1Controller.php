@@ -29,12 +29,25 @@ final class V1Controller
     {
         $key = $this->keys->authenticate($this->request->header('authorization'));
         if ($key === null) return self::json(['error' => ['code' => 'unauthorized', 'message' => 'Send a valid API key.']], 401);
+        // Scoped to the calling key, so one key cannot read another key's mail.
         $row = $this->db->one(
-            'SELECT public_id, from_email, to_email, subject, status, detail, created_at, updated_at FROM messages WHERE public_id = ? AND api_key_id = ?',
+            'SELECT id, public_id, from_email, to_email, subject, status, detail, created_at, updated_at, spam_score, spam_rating, spam_categories
+               FROM messages WHERE public_id = ? AND api_key_id = ?',
             [$id, $key['id']]
         );
         if ($row === null) return self::json(['error' => ['code' => 'not_found', 'message' => 'No such message.']], 404);
-        return self::json(['id' => $row['public_id']] + $row);
+        $events = $this->db->all(
+            'SELECT recipient, kind, type, dsn, smtp_reply, relay, event_at FROM message_events WHERE message_id = ? ORDER BY event_at, id LIMIT 200',
+            [$row['id']]
+        );
+        $out = ['id' => $row['public_id']] + array_diff_key($row, ['id' => 1, 'spam_score' => 1, 'spam_rating' => 1, 'spam_categories' => 1]);
+        $out['events'] = $events;
+        // The stored result of the wording check; category counts only, the phrases are never kept.
+        $out['content'] = $row['spam_score'] === null ? null : [
+            'score' => (int) $row['spam_score'], 'rating' => $row['spam_rating'],
+            'categories' => (object) (json_decode((string) $row['spam_categories'], true) ?: []),
+        ];
+        return self::json($out);
     }
 
     /** @param array<array-key,mixed> $data */

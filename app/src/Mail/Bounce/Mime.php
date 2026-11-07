@@ -10,6 +10,8 @@ namespace App\Mail\Bounce;
 final class Mime
 {
     private const MAX_DEPTH = 6;
+    /** Parts read per message, all levels together; a real report has a handful. Stops boundary-line bombs. */
+    private const MAX_PARTS = 100;
 
     /** @return array{headers: array<string,list<string>>, body: string} header names lowercased */
     public static function parse(string $raw): array
@@ -63,11 +65,19 @@ final class Mime
      */
     public static function leaves(array $msg, int $depth = 0): array
     {
+        $budget = self::MAX_PARTS;
+        return self::walk($msg, $depth, $budget);
+    }
+
+    /** @return list<array{type:string, params:array<string,string>, headers:array<string,list<string>>, body:string}> */
+    private static function walk(array $msg, int $depth, int &$budget): array
+    {
         $ct = self::contentType(self::first($msg['headers'], 'content-type'));
         if (str_starts_with($ct['type'], 'multipart/') && isset($ct['params']['boundary']) && $depth < self::MAX_DEPTH) {
             $out = [];
-            foreach (self::split($msg['body'], $ct['params']['boundary']) as $part) {
-                array_push($out, ...self::leaves(self::parse($part), $depth + 1));
+            foreach (self::split($msg['body'], $ct['params']['boundary'], $budget) as $part) {
+                $budget--;
+                array_push($out, ...self::walk(self::parse($part), $depth + 1, $budget));
             }
             return $out;
         }
@@ -75,7 +85,7 @@ final class Mime
     }
 
     /** @return list<string> raw parts between the boundary lines */
-    private static function split(string $body, string $boundary): array
+    private static function split(string $body, string $boundary, int $limit): array
     {
         $parts = [];
         $current = null;
@@ -83,6 +93,7 @@ final class Mime
             $l = rtrim($line);
             if ($l === '--' . $boundary) {
                 if ($current !== null) $parts[] = $current;
+                if (count($parts) >= $limit) { $current = null; break; }
                 $current = '';
             } elseif ($l === '--' . $boundary . '--') {
                 if ($current !== null) $parts[] = $current;

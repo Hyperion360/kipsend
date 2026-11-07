@@ -178,4 +178,20 @@ final class LogParserTest extends TestCase
         $this->assertGreaterThan(10, $types['link']);
         $this->assertSame(1, $types['notice']);
     }
+
+    public function test_a_local_time_inside_the_spring_forward_gap_is_not_dropped(): void
+    {
+        $line = 'Mar  8 02:30:03 mail1 postfix/smtp[820]: 4F3A21B0C1: to=<alice@gmail.com>, relay=mx.test[192.0.2.1]:25, delay=1, delays=0/0/0/1, dsn=2.0.0, status=sent (250 OK)';
+        $p = new LogParser(strtotime('2026-03-09 00:00:00 UTC'), 'America/New_York');
+        $e = $p->parse($line);
+        $this->assertCount(1, $e, '02:30 does not exist on that night, but the event happened');
+        $this->assertSame('2026-03-08 07:30:03', $e[0]['ts'], 'PHP reads the gap time as 03:30 EDT, which is 07:30 UTC');
+    }
+
+    public function test_impossible_syslog_dates_are_still_rejected_in_a_local_zone(): void
+    {
+        $p = new LogParser(strtotime('2026-03-09 00:00:00 UTC'), 'America/New_York');
+        $this->assertSame([], $p->parse('Feb 30 10:00:03 mail1 postfix/smtp[820]: 4F3A21B0C1: to=<a@gmail.com>, relay=mx.test[192.0.2.1]:25, delay=1, dsn=2.0.0, status=sent (250 OK)'));
+        $this->assertSame([], $p->parse('Mar  8 25:00:03 mail1 postfix/smtp[820]: 4F3A21B0C1: to=<a@gmail.com>, relay=mx.test[192.0.2.1]:25, delay=1, dsn=2.0.0, status=sent (250 OK)'));
+    }
 }

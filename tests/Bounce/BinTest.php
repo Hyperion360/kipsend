@@ -87,4 +87,21 @@ final class BinTest extends TestCase
         [$code] = $this->exec('ingest-bounce', [], '');
         $this->assertSame(0, $code);
     }
+
+    public function test_the_pipe_scripts_swallow_an_oversized_message_without_dying(): void
+    {
+        $big = "Subject: x\n\n" . str_repeat('A', 12_000_000);
+        [$code, $out] = $this->exec('ingest-bounce', ['bounce+msg_000000000000000000000001@bounces.example.com'], $big);
+        $this->assertSame(0, $code, $out);
+        [$code, $out] = $this->exec('ingest-unsubscribe', ['unsubscribe+nonsense@bounces.example.com'], $big);
+        $this->assertSame(0, $code, $out);
+    }
+
+    public function test_a_boundary_bomb_is_survived_inside_the_memory_limit(): void
+    {
+        $bomb = "Content-Type: multipart/report; report-type=delivery-status; boundary=b\n\n" . str_repeat("--b\n", 1_200_000);
+        [$code, $out] = $this->exec('ingest-bounce', ['bounce+msg_000000000000000000000001@bounces.example.com'], $bomb);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringNotContainsString('memory', $out);
+    }
 }

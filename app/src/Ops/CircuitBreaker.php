@@ -100,7 +100,7 @@ final class CircuitBreaker
     }
 
     /**
-     * Lifts a pause by name. Returns how many rows were resumed (key names are not unique).
+     * Lifts a pause by name. Returns how many rows were resumed. Live key names are unique (case aside), so a key name picks one key.
      */
     public function resume(string $kind, string $name): int
     {
@@ -109,7 +109,10 @@ final class CircuitBreaker
             'key' => ['api_keys', 'name'],
             default => throw new \InvalidArgumentException("resume what? Use 'domain' or 'key'."),
         };
-        $rows = $this->db->all("SELECT id, name FROM $table WHERE $col = ? AND paused_at IS NOT NULL", [$kind === 'domain' ? strtolower($name) : $name]);
+        // A revoked key keeps its name, so it must not shadow the live key that reuses it.
+        $live = $kind === 'key' ? ' AND revoked_at IS NULL' : '';
+        $nocase = $kind === 'key' ? ' COLLATE NOCASE' : '';
+        $rows = $this->db->all("SELECT id, name FROM $table WHERE $col = ?$nocase AND paused_at IS NOT NULL$live", [$kind === 'domain' ? strtolower($name) : $name]);
         foreach ($rows as $r) {
             $this->db->query("UPDATE $table SET paused_at = NULL, paused_reason = NULL WHERE id = ?", [$r['id']]);
             $this->settings->set("breaker_resumed:$kind:{$r['id']}", gmdate('Y-m-d H:i:s', ($this->clock)()), ($this->clock)());

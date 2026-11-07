@@ -7,14 +7,30 @@ final class ApiKeys
 {
     public function __construct(private Database $db) {}
 
-    /** Creates a key and returns the plaintext, which is never stored. */
+    /**
+     * Creates a key and returns the plaintext, which is never stored.
+     *
+     * @throws \InvalidArgumentException when a live key already has that name (case aside)
+     */
     public function create(string $name, ?int $domainId = null, int $dailyLimit = 200, string $spamPolicy = 'off', int $spamMinScore = 40): string
     {
+        $name = trim($name);
+        if ($name === '') throw new \InvalidArgumentException('Give the key a name.');
+        // The unique index is the real guard; this check only gives a readable message.
+        if ($this->db->one('SELECT id FROM api_keys WHERE name = ? COLLATE NOCASE AND revoked_at IS NULL', [$name]) !== null) {
+            throw new \InvalidArgumentException("A key named '$name' already exists. Pick another name, or revoke the old key first.");
+        }
         $plain = 'ks_' . bin2hex(random_bytes(20));
-        $this->db->query(
-            'INSERT INTO api_keys (name, key_prefix, key_hash, domain_id, daily_limit, created_at, spam_policy, spam_min_score) VALUES (?,?,?,?,?,?,?,?)',
-            [$name, substr($plain, 0, 9), hash('sha256', $plain), $domainId, $dailyLimit, gmdate('Y-m-d H:i:s'), $spamPolicy, $spamMinScore]
-        );
+        try {
+            $this->db->query(
+                'INSERT INTO api_keys (name, key_prefix, key_hash, domain_id, daily_limit, created_at, spam_policy, spam_min_score) VALUES (?,?,?,?,?,?,?,?)',
+                [$name, substr($plain, 0, 9), hash('sha256', $plain), $domainId, $dailyLimit, gmdate('Y-m-d H:i:s'), $spamPolicy, $spamMinScore]
+            );
+        } catch (\PDOException $e) {
+            // Two creates raced past the check above; the index refused the second.
+            if (str_contains($e->getMessage(), 'UNIQUE')) throw new \InvalidArgumentException("A key named '$name' already exists. Pick another name, or revoke the old key first.");
+            throw $e;
+        }
         return $plain;
     }
 
