@@ -28,7 +28,7 @@ final class SuppressMapTest extends OpsTestCase
 
     private function add(string $email, ?string $expires = null): void
     {
-        $this->db->query("INSERT INTO suppressions (email, reason, source, created_at, expires_at) VALUES (?, 'hard_bounce', 't', ?, ?)", [$email, $this->stamp(), $expires]);
+        $this->db->query("INSERT INTO suppressions (email, reason, source, created_at, expires_at) VALUES (?, 'hard_bounce', 't', ?, ?)", [strtolower($email), $this->stamp(), $expires]); // stored lowercased, as Suppressions does
     }
 
     public function test_it_writes_one_reject_line_per_active_address_sorted(): void
@@ -165,7 +165,18 @@ final class SuppressMapTest extends OpsTestCase
         $this->assertSame(2, (int) $this->db->one('SELECT COUNT(*) n FROM messages')['n']);
     }
 
-    public function test_case_variants_of_one_address_are_written_once_and_in_sorted_order(): void
+    public function test_the_export_reads_the_primary_key_in_order_without_a_sort_step(): void
+    {
+        $sql = [];
+        $this->db->onQuery(function (string $q) use (&$sql): void { $sql[] = $q; });
+        $this->map()->write($this->stamp());
+        $this->db->onQuery(static fn () => null);
+        $q = array_values(array_filter($sql, fn ($s) => str_contains($s, 'FROM suppressions')));
+        $plan = implode("\n", array_column($this->db->all('EXPLAIN QUERY PLAN ' . $q[0], [$this->stamp()]), 'detail'));
+        $this->assertStringNotContainsString('TEMP B-TREE', $plan);
+    }
+
+    public function test_addresses_are_written_once_and_in_sorted_order(): void
     {
         $this->add('B@x.test');
         $this->add('b@x.test ', null); // trailing space: unsafe, skipped

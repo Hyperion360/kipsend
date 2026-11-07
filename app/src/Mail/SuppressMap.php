@@ -24,9 +24,9 @@ final class SuppressMap
 
     /**
      * Streams the rows from the database cursor straight into a temp file, so memory stays flat
-     * whatever the list size. lower(email) orders them exactly as sorting the lowercased keys would
-     * (only ASCII survives escape(), and SQLite lowercases ASCII only), so repeats of one address in
-     * different cases are neighbours and are written once. The result is compared to the current
+     * whatever the list size. email is stored lowercased (every writer in Suppressions does it), so
+     * the primary key index already yields them in sorted order with no sort step, and repeats of one
+     * address are neighbours and are written once. The result is compared to the current
      * file by hash and only moved into place when it differs.
      *
      * @return array{path:string,count:int,skipped:int,changed:bool}
@@ -45,7 +45,7 @@ final class SuppressMap
             $fh = fopen($body, 'wb');
             if ($fh === false) throw new \RuntimeException("Cannot write $path.");
             $stmt = $this->db->query(
-                'SELECT email FROM suppressions WHERE expires_at IS NULL OR expires_at > ? ORDER BY lower(email)',
+                'SELECT email FROM suppressions WHERE expires_at IS NULL OR expires_at > ? ORDER BY email',
                 [$now ?? gmdate('Y-m-d H:i:s')]
             );
             $last = null;
