@@ -53,8 +53,10 @@ final class Dispatcher
                     if ($h['domain_id'] !== null && (int) $h['domain_id'] !== (int) $e['domain_id']) continue;
                     $this->queue((int) $h['id'], (int) $e['id'], 1, $stamp);
                 }
-                $this->db->query('UPDATE webhook_events SET fanned_out_at = ? WHERE id = ?', [$stamp, $e['id']]);
             }
+            $ids = array_column($events, 'id');
+            $in = implode(',', array_fill(0, count($ids), '?'));
+            $this->db->query("UPDATE webhook_events SET fanned_out_at = ? WHERE id IN ($in)", [$stamp, ...$ids]);
             $this->db->commit();
         } catch (\Throwable $t) {
             $this->db->rollBack();

@@ -257,4 +257,23 @@ final class DispatcherTest extends WebhookTestCase
         $this->assertSame(0, $this->rowCount('webhook_deliveries'));
         $this->assertSame(1, $this->rowCount('webhook_events'), 'the recent event stays');
     }
+
+    public function test_fan_out_marks_a_whole_batch_of_events_in_one_update(): void
+    {
+        $this->hook();
+        $this->emitDelivered();
+        $this->emitDelivered();
+        $this->emitDelivered();
+        $updates = [];
+        $this->db->onQuery(function (string $q) use (&$updates): void {
+            if (str_contains($q, 'UPDATE webhook_events')) $updates[] = $q;
+        });
+        $this->assertSame(3, $this->dispatcher->fanOut(self::NOW));
+        $this->db->onQuery(static fn () => null);
+
+        $this->assertCount(1, $updates);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) AS n FROM webhook_events WHERE fanned_out_at IS NULL')['n']);
+        $this->assertSame(3, (int) $this->db->one('SELECT COUNT(*) AS n FROM webhook_deliveries')['n']);
+        $this->assertSame(0, $this->dispatcher->fanOut(self::NOW), 'nothing is fanned out twice');
+    }
 }
