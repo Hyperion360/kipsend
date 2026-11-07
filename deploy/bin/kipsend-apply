@@ -66,7 +66,7 @@ apply_postfix() {
     done
     local line
     while IFS= read -r line; do
-        [[ $line == slow*_destination_* ]] && postconf -e "$line"
+        if [[ $line == slow*_destination_* ]]; then postconf -e "$line"; fi
     done <"$work/conf"
 
     install -m 0644 -o root -g root "$work/map" /etc/postfix/kipsend-transport
@@ -120,9 +120,21 @@ apply_suppress() {
     log "suppression list updated"
 }
 
+# Each apply_* runs in its own subshell with errexit on. Calling a function as
+# "apply_x || rc=1" would switch errexit off inside it, so a failed postmap or install
+# would be ignored and the applied-hash recorded. With errexit on here, the first failed
+# step ends that apply_* before its hash is written or its service reloaded.
 rc=0
-apply_bounce_domains || rc=1
-apply_suppress || rc=1
-apply_postfix || rc=1
-apply_dkim || rc=1
+run_apply() { # run_apply <function>
+    local r
+    set +e
+    ( set -e; "$1" )
+    r=$?
+    set -e
+    [[ $r -eq 0 ]] || { log "$1 failed (status $r)"; rc=1; }
+}
+run_apply apply_bounce_domains
+run_apply apply_suppress
+run_apply apply_postfix
+run_apply apply_dkim
 exit "$rc"

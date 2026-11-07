@@ -72,4 +72,20 @@ final class AlertsTest extends OpsTestCase
         $this->now += 3600;
         $this->assertTrue($alerts->report('x', Alerts::FAIL, 'T', 'd'));
     }
+
+    public function test_a_recovery_that_cannot_be_sent_stays_pending_and_goes_out_next_run(): void
+    {
+        $this->alerts->report('x', Alerts::FAIL, 'T', 'd');
+        $this->webhookFails = true;
+        $broken = new Alerts($this->db, $this->makeNotifier(new Sendmail('/nonexistent/sendmail')), fn() => $this->now);
+        $this->now += 600;
+        $this->assertFalse($broken->report('x', Alerts::OK, 'T'));
+        $this->assertSame('fail', $this->db->one('SELECT state FROM alerts')['state'], 'still failing on record until the recovery is told');
+        $this->webhookFails = false;
+        $this->now += 600;
+        $this->assertTrue($this->alerts->report('x', Alerts::OK, 'T'));
+        $this->assertStringContainsString('Recovered', $this->emails()[1]);
+        $this->assertSame([], $this->alerts->open());
+        $this->assertFalse($this->alerts->report('x', Alerts::OK, 'T'));
+    }
 }

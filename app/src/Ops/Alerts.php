@@ -41,6 +41,14 @@ final class Alerts
         }
 
         $changed = $row['state'] !== $state;
+        if ($changed && $state === self::OK && $row['last_notified_at'] !== null) {
+            // A recovery the operator was never told about is not recorded as done: the stored state
+            // stays bad until the note goes out, so the next run tries again.
+            $this->db->query('UPDATE alerts SET detail = ? WHERE "key" = ?', [$detail, $key]);
+            $sent = $this->notify($key, $state, $title, $detail, false);
+            if ($sent) $this->db->query('UPDATE alerts SET state = ?, since = ? WHERE "key" = ?', [$state, $stamp, $key]);
+            return $sent;
+        }
         if ($changed) {
             $this->db->query('UPDATE alerts SET state = ?, since = ?, detail = ? WHERE "key" = ?', [$state, $stamp, $detail, $key]);
         } else {

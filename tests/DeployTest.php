@@ -181,4 +181,21 @@ final class DeployTest extends TestCase
         $this->assertStringNotContainsString(str_repeat('0', 61), $out);
         $this->assertStringNotContainsString('next', $out);
     }
+
+    public function testAFailedStepInAnApplyFunctionStopsItBeforeTheHashIsRecorded(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $src = $this->read('deploy/bin/kipsend-apply');
+        $this->assertDoesNotMatchRegularExpression('/^apply_\w+ \|\| rc=1$/m', $src, 'errexit is off inside a function called before ||');
+        preg_match('/^run_apply\(\).*?^}/ms', $src, $m);
+        $this->assertNotEmpty($m, 'run_apply helper not found');
+        // A stand-in for apply_postfix: the install step fails, then the hash would be written.
+        $script = 'set -euo pipefail; log() { echo "L:$*"; }; rc=0; ' . $m[0] . "\n"
+            . 'bad() { false; echo HASH_WRITTEN; }; good() { echo GOOD_RAN; }' . "\n"
+            . 'run_apply bad; run_apply good; echo "rc=$rc"';
+        $out = (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
+        $this->assertStringNotContainsString('HASH_WRITTEN', $out);
+        $this->assertStringContainsString('GOOD_RAN', $out, 'one failure must not stop the other applies');
+        $this->assertStringContainsString('rc=1', $out);
+    }
 }
