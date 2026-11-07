@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Root-run bridge between what the app writes and what Postfix and OpenDKIM read.
+# Installed as /usr/local/libexec/kipsend/apply; started by kipsend-apply.path
+# (when the app rewrites its files) and kipsend-apply.timer (hourly safety net).
+#
+# Why it exists: the app runs as an unprivileged user and must never edit /etc/postfix
+# or reload services. So this script, owned by root, takes the app's files, checks
+# every line against a strict pattern, and only then uses them.
+set -euo pipefail
+
+DATA=/var/lib/kipsend
+FRAG=$DATA/postfix
+DKIM=$DATA/dkim
+STATE=/var/lib/kipsend-apply
+GROUPS_RE='(google|microsoft|yahoo)'
+
+log() { echo "kipsend-apply: $*"; }
+mkdir -p "$STATE"
+chmod 0700 "$STATE"
+work=$(mktemp -d "$STATE/work.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+service_active() { systemctl is-active --quiet "$1"; }
+
+apply_postfix() {
+    local conf=$FRAG/kipsend-throttle.cf map=$FRAG/kipsend-transport
+    [[ -f $conf && -f $map ]] || { log "no throttle files yet"; return 0; }
+    # Copy first, then check the copy: the app could change the original in between.
+    cat "$conf" >"$work/conf"
+    cat "$map" >"$work/map"
+
+    local bad
+    bad=$(grep -Ev "^(#.*)?$|^slow${GROUPS_RE} unix - - n - - smtp$|^slow${GROUPS_RE}_destination_(concurrency_limit = [0-9]{1,2}|rate_delay = [0-9]{1,4}s)$" "$work/conf" || true)
+    [[ -z $bad ]] || { log "refusing kipsend-throttle.cf, unexpected line: $bad"; return 1; }
+    bad=$(grep -Ev "^(#.*)?$|^[a-z0-9.-]+ slow${GROUPS_RE}:$" "$work/map" || true)
+    [[ -z $bad ]] || { log "refusing kipsend-transport, unexpected line: $bad"; return 1; }
+
+    local sum
+    sum=$(cat "$work/conf" "$work/map" | sha256sum | cut -d' ' -f1)
+    if [[ -f $STATE/postfix.sha && $(cat "$STATE/postfix.sha") == "$sum" ]]; then
+        return 0
+    fi
+
+    # The slow lanes themselves are defined in master.cf. A missing one means the file
+    # drifted from the app's names.
+    local lane
+    while read -r lane _; do
+        postconf -M "$lane/unix" >/dev/null 2>&1 || { log "master.cf has no $lane lane; refusing"; return 1; }
+    done < <(grep -E '^slow[a-z]+ unix' "$work/conf" || true)
+
+    # A group back at full speed is absent from the file, so its old limits would
+    # linger. Reset every lane first, then apply what the file says.
+    local g
+    for g in google microsoft yahoo; do
+        postconf -X "slow${g}_destination_concurrency_limit" "slow${g}_destination_rate_delay"
+    done
+    local line
+    while IFS= read -r line; do
+        [[ $line == slow*_destination_* ]] && postconf -e "$line"
+    done <"$work/conf"
+
+    install -m 0644 -o root -g root "$work/map" /etc/postfix/kipsend-transport
+    postmap hash:/etc/postfix/kipsend-transport
+    if service_active postfix; then postfix reload >/dev/null; log "postfix reloaded"; else log "postfix not running; settings saved"; fi
+    echo "$sum" >"$STATE/postfix.sha"
+}
+
+apply_dkim() {
+    [[ -d $DKIM ]] || return 0
+    # The app writes keys 0600 and tables with its own umask. Give the signer's user
+    # read access to exactly those regular files (never symlinks, never the directory).
+    find "$DKIM" -maxdepth 1 -type f \( -name '*.private' -o -name KeyTable -o -name SigningTable \) \
+        -exec setfacl -m u:opendkim:r {} +
+    local sum
+    sum=$(cat "$DKIM/KeyTable" "$DKIM/SigningTable" 2>/dev/null | sha256sum | cut -d' ' -f1)
+    if [[ -f $STATE/dkim.sha && $(cat "$STATE/dkim.sha") == "$sum" ]]; then
+        return 0
+    fi
+    if service_active opendkim; then systemctl reload opendkim; log "opendkim reloaded"; else log "opendkim not running; permissions set"; fi
+    echo "$sum" >"$STATE/dkim.sha"
+}
+
+apply_suppress() {
+    local src=$FRAG/kipsend-suppressed dst=/etc/postfix/kipsend-suppressed
+    [[ -f $src ]] || return 0
+    cat "$src" >"$work/supp"
+    # Each line is "address REJECT 5.7.1 Recipient suppressed by policy" (see SuppressMap.php).
+    local bad
+    bad=$(grep -Pv '^(#.*)?$|^[\x21-\x7e]+@[\x21-\x7e]+ REJECT 5\.7\.1 Recipient suppressed by policy$' "$work/supp" || true)
+    [[ -z $bad ]] || { log "refusing kipsend-suppressed, unexpected line: ${bad%%$'\n'*}"; return 1; }
+    if [[ -f $dst ]] && cmp -s "$work/supp" "$dst" && [[ -f $dst.db ]]; then return 0; fi
+    install -m 0644 -o root -g root "$work/supp" "$dst"
+    postmap "hash:$dst"
+    log "suppression list updated"
+}
+
+rc=0
+apply_suppress || rc=1
+apply_postfix || rc=1
+apply_dkim || rc=1
+exit "$rc"

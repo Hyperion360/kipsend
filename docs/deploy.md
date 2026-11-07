@@ -1,0 +1,290 @@
+# Deploying Kipsend on a Single Server
+
+This guide takes you from "I have no server" to "my first real message was delivered and
+signed". It is written for one person doing it once, carefully. Plan an afternoon for the
+install and about four weeks for warm-up.
+
+Think of the setup as running your own small post office. The post office needs a street
+address that people trust (the IP address and its reverse name), a stamp that proves
+letters are yours (DKIM), a published list of who may send for you (SPF), and a return box
+for letters that bounce (the bounce domain). Most of this guide is getting those four
+things right. The install script does the rest.
+
+## What You Are Buying
+
+You need a small virtual private server (VPS) with:
+
+- Ubuntu 24.04 (recommended) or Debian 12. Ubuntu ships PHP 8.3 in its own repository.
+  Debian 12 ships 8.2, so you would have to add a third-party PHP source by hand.
+- 1 CPU, 2 GB RAM, 20 GB disk is plenty to start.
+- A dedicated public IPv4 address that has never sent spam.
+- Outbound port 25 open. Many providers block it by default.
+- The ability to set reverse DNS (a PTR record) for the address.
+
+Ask the provider before you pay. Providers that sell "no port 25" servers cannot work.
+Here is a ticket you can paste:
+
+> Hello. I plan to run a low-volume transactional mail server on a new VPS (about 1,000
+> messages a day to start, opted-in recipients, with unsubscribe links). Before I order,
+> please confirm: (1) outbound TCP port 25 is open on this plan, or tell me how to have it
+> opened; (2) I can set reverse DNS (PTR) for the server's IPv4 address to
+> mail.example.com; (3) the IPv4 address is dedicated, and you can tell me whether it
+> appears on any public blocklist. Thank you.
+
+Do not buy anything until you have an answer. Nothing in this repository buys or starts
+anything for you.
+
+## Names You Need Before You Start
+
+Pick these and write them down. The examples below use `example.com`.
+
+- **Mail name**: `mail.example.com`. What the server calls itself. Its PTR must equal this.
+- **Panel name**: `send.example.com`. Where you open the dashboard and where the API lives.
+  It can be the same as the mail name.
+- **Sending domain**: `example.com`. The domain in the From address.
+- **Bounce domain**: `bounces.example.com`. Where bounce reports return. One per sending domain.
+
+## DNS Records
+
+Create these at your DNS host. Replace `203.0.113.10` with your server's IPv4 address.
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `mail.example.com` | A | `203.0.113.10` |
+| `send.example.com` | A | `203.0.113.10` |
+| `10.113.0.203.in-addr.arpa` | PTR | `mail.example.com.` (set at your VPS provider) |
+| `example.com` | TXT | `v=spf1 ip4:203.0.113.10 -all` |
+| `bounces.example.com` | TXT | `v=spf1 ip4:203.0.113.10 -all` |
+| `bounces.example.com` | MX | `10 mail.example.com.` |
+| `_dmarc.example.com` | TXT | `v=DMARC1; p=none; rua=mailto:postmaster@example.com` |
+| `<selector>._domainkey.example.com` | TXT | `v=DKIM1; k=rsa; p=...` (printed by the app) |
+
+Notes:
+
+- The PTR is set in your provider's control panel, not at your DNS host. Check it with
+  `dig -x 203.0.113.10 +short`. It must return `mail.example.com.`, and the A record must
+  point back to the same address.
+- The DKIM record is long. Many DNS hosts want it split in pieces of 255 characters; the
+  app prints it that way. The selector defaults to `ks` plus the year and month, for
+  example `ks202611`.
+- Start DMARC at `p=none`. Move to `quarantine` only after weeks of clean reports.
+- You can ask the app for the exact values at any time:
+  `kipsend domain:check example.com`. It also gates activation: a domain cannot go live
+  until DKIM, SPF, bounce SPF and the bounce MX all pass.
+
+## Install
+
+1. Get the code onto the server (a clone of this repository works), and become root.
+2. Prepare the settings file:
+
+   ```
+   cp deploy/env.example deploy/env
+   chmod 600 deploy/env
+   openssl rand -hex 32        # paste the result as KIPSEND_SECRET
+   nano deploy/env
+   ```
+
+   Fill in the host names, the server IP, `KIPSEND_SECRET`, and `KIPSEND_ALERT_EMAIL`
+   (use an address on a different provider than this server, or alerts die with it).
+   Leave `KIP_TRUSTED_PROXY` and `KIPSEND_WEBHOOKS_ALLOW_HTTP` commented out. The app turns
+   them on for any text at all, even "0".
+3. Read `deploy/install.sh`. Then run it. It refuses to run unless you confirm:
+
+   ```
+   sudo KIPSEND_CONFIRM=yes ./deploy/install.sh
+   ```
+
+   It installs packages, creates the `kipsend` user and folders, writes the configs, and
+   runs the database migrations. It starts nothing. Running it again is safe; changed files
+   are saved next to the originals with a `.kipsend-bak-` suffix first.
+   If it stops because PHP 8.3 is missing, you are on Debian 12. Use Ubuntu 24.04, or add a
+   PHP 8.3 package source you trust and run it again.
+4. Wait for the DNS records to spread, then get a certificate. Start only the web server:
+
+   ```
+   systemctl start nginx
+   certbot certonly --webroot -w /var/www/certbot --cert-name kipsend \
+       -d send.example.com -d mail.example.com --email you@example.net --agree-tos
+   ```
+
+   Let's Encrypt is free. Renewal is automatic. Run `install.sh` once more so nginx gets
+   the full HTTPS site.
+5. Create a login for the site that will send through port 587 (only needed if an older
+   site sends by SMTP instead of the API):
+
+   ```
+   kipsend-smtp-user add legacy-site
+   ```
+6. Create your first domain and key, following the app's own help (`kipsend domain:add`,
+   `kipsend key:create`, `kipsend dkim:generate`). Publish the DNS it prints. Check it:
+
+   ```
+   kipsend domain:check example.com
+   kipsend dkim:activate example.com
+   kipsend domain:activate example.com
+   ```
+7. Add the bounce domain to `KIPSEND_BOUNCE_DOMAINS` in `deploy/env` and run `install.sh`
+   again. Postfix has to know each bounce domain ahead of time, and the app cannot tell it.
+   Do this for every new domain.
+8. Turn everything on, then check:
+
+   ```
+   sudo KIPSEND_CONFIRM=yes ./deploy/install.sh --start
+   sudo ./deploy/verify.sh
+   sudo ./deploy/verify.sh --send-test hello@example.com
+   ```
+
+   `--start` refuses to run without a certificate. The test message goes to the local
+   mailbox of root and proves signing works. A line starting FAIL tells you what to fix.
+
+Open ports 25, 80, 443 and 587 in the provider's firewall. Allow nothing else inbound
+except SSH.
+
+## Warm-Up
+
+A brand-new address has no reputation. Mailbox providers watch it closely. Start small.
+
+- The app caps daily sending on its own. It starts at 50 and doubles after each healthy day
+  that used 80 percent of the cap. See it with `kipsend warmup:status`.
+- Send only to people who asked for the mail. Start with your own addresses at each big
+  provider (Gmail, Outlook, Yahoo) and reply to them, so they are marked as wanted.
+- A first-week routine: day one, 20 messages to people you know. Look at each inbox and the
+  spam folder. If anything lands in spam, stop and look at the headers before sending more.
+- Never import a purchased or old list. A few bounces or complaints in week one can burn
+  the address for months.
+- If the app pauses a domain or key, it is protecting you. Find out why before running
+  `kipsend resume`.
+
+## First-Send Checklist
+
+- [ ] `kipsend domain:check` passes for the domain, `kipsend server:check` passes.
+- [ ] `dig -x <ip> +short` returns the mail name. The A record returns the same IP.
+- [ ] `verify.sh` prints no FAIL.
+- [ ] A test to a personal inbox shows `dkim=pass`, `spf=pass`, `dmarc=pass` in "Show original".
+- [ ] The message has a visible unsubscribe link and a working `List-Unsubscribe` header.
+- [ ] `kipsend blocklist:check` shows the address clear.
+- [ ] Alerts reach you: temporarily set a wrong value and confirm an alert arrives, or run
+      the daily task by hand.
+- [ ] The daily cap is on (`kipsend warmup:status`).
+
+## Backups
+
+Three things matter: the databases, the DKIM private keys, and the env file. Without the
+keys you must publish new DNS records; without the databases you lose history and
+suppressions (and could mail people who unsubscribed, which is the worst failure).
+
+Copy a consistent snapshot of each database. Never copy a live SQLite file with plain `cp`.
+
+```
+sudo -u kipsend sqlite3 /var/lib/kipsend/data.sqlite ".backup '/var/backups/kipsend/data.sqlite'"
+```
+
+Repeat for every `.sqlite` file in `/var/lib/kipsend` (list them with `ls /var/lib/kipsend`).
+Also copy `/var/lib/kipsend/dkim` and `/etc/kipsend/env`.
+
+Then push the folder to another machine, nightly, with a restricted key:
+
+```
+rsync -a --delete /var/backups/kipsend/ backup@other-host:kipsend/
+```
+
+Put both steps in a script and run it from a timer. Test a restore once, on a spare
+machine, before you need it. Encrypt the copy or keep it somewhere only you can read: the
+folder holds your private signing keys and secrets.
+
+## Updates and Rollbacks
+
+Update:
+
+```
+git pull                                   # in your checkout
+sudo KIPSEND_CONFIRM=yes ./deploy/install.sh
+```
+
+The script copies the new code over `/opt/kipsend`, refreshes the PHP libraries, and runs
+migrations when the app next starts. Restart the long-running services after:
+
+```
+systemctl restart kipsend-logd kipsend-webhooks
+systemctl reload php8.3-fpm
+```
+
+Before any update, take a backup (above). Migrations only move forward. To roll back, stop
+the services, restore the databases from the backup, check out the previous version, and run
+the install script again.
+
+## Log Rotation
+
+`deploy/logrotate/kipsend` rotates the app's logs in `/var/log/kipsend` and the panel's own
+mail file in the data folder. The system rotates `/var/log/mail.log`. Leave its naming
+alone: the log reader looks for the rotated file as `mail.log.1`, so keep the default
+numbering and keep `delaycompress`.
+
+Note that `config.php` sends the panel's own mail (such as password resets) to a log file
+instead of delivering it, until you change the mail transport. Do not expect those emails
+to arrive.
+
+## Monitoring
+
+The cron tasks do the watching. They check blocklists, the circuit breaker, DNS records,
+and server health, and they send a daily digest. Alerts go to `KIPSEND_ALERT_EMAIL` and to
+`KIPSEND_ALERT_WEBHOOK_URL` if you set one. A phone push service that accepts a plain-text
+POST works well, because it does not depend on your mail server being up.
+
+Also look at these yourself in the first weeks:
+
+- `mailq` should be empty or near empty. A growing queue means a provider is deferring you.
+- `systemctl status kipsend-logd kipsend-webhooks`.
+- `tail -f /var/log/mail.log`.
+- `fail2ban-client status kipsend-submission`.
+
+## Postmaster Tools
+
+These free dashboards show how the big providers see you. Sign up once the domain has real
+volume.
+
+- **Google Postmaster Tools** (postmaster.google.com): add the sending domain and verify it
+  with the TXT record Google gives you. Data appears after a few hundred messages a day.
+  The app can read it through the API if you set `KIPSEND_GPT_*` values (optional).
+- **Microsoft SNDS and JMRP** (sendersupport.olc.protection.outlook.com/snds): register
+  the server IP. SNDS shows what Outlook sees; JMRP forwards spam complaints. The data key
+  goes in `KIPSEND_SNDS_KEY` (optional).
+- **Yahoo Sender Hub** (senders.yahooinc.com): register the domain for the complaint feedback
+  loop. Yahoo requires a working one-click unsubscribe.
+
+## Troubleshooting
+
+**The queue is growing.** Run `postqueue -p | head`. The reason sits in brackets. "Connection
+timed out" on port 25 means the provider blocks outbound mail. A 4xx deferral from one
+provider means you are being slowed; the app's throttle handles that, give it a few hours.
+
+**Mail lands in spam.** Open the message headers. Check `dkim`, `spf` and `dmarc` results.
+Then check `kipsend blocklist:check`, and that the PTR matches the mail name.
+
+**`opendkim` cannot read a key.** Run `/usr/local/libexec/kipsend/apply`. It grants the
+signer read access to the app's key files. Then `opendkim-testkey -d example.com -s <selector> -x /etc/opendkim.conf`.
+
+**Mail is stuck with "milter" errors.** The signer is down. Postfix defers mail on purpose
+instead of sending it unsigned. `systemctl restart opendkim`; the queue then flushes itself.
+
+**`server:check` says the resolver is blocked.** The blocklists refuse lookups from big
+shared resolvers. Make sure the server uses its own Unbound (`cat /etc/resolv.conf` shows
+`127.0.0.1`).
+
+**Bounces never register.** Check the bounce domain is in `KIPSEND_BOUNCE_DOMAINS` and
+that `postmap -q bounces.example.com /etc/postfix/bounce_domains` prints a line.
+Then send a message to `bounce+msg_000000000000000000000000@bounces.example.com` and look
+in `/var/log/mail.log`.
+
+**Login on port 587 fails.** `doveadm auth test NAME` checks the password file. The Dovecot
+socket at `/var/spool/postfix/private/auth` must exist.
+
+## Known Gaps
+
+Say these out loud to yourself before relying on the setup:
+
+- Every new bounce domain needs a manual line (step 7). The app does not do it.
+- DKIM read access depends on filesystem ACLs set by the root helper. Test it on the real
+  server with `verify.sh`.
+- None of these files were run against a real server before you read this. Treat the first
+  install as a rehearsal: use a throwaway server, read each failure, and fix the template.

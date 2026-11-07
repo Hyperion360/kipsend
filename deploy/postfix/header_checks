@@ -1,0 +1,8 @@
+# Strips headers that leak internal names or user ids. Applied while the message is
+# accepted, before the signer sees it, so the DKIM signature stays valid.
+# regexp table: no postmap needed.
+/^Received:.*\(Postfix, from userid [0-9]+\)/ IGNORE
+/^Received:.*\bwith ESMTPSA\b/ IGNORE
+/^X-Originating-IP:/ IGNORE
+/^X-PHP-Originating-Script:/ IGNORE
+/^X-Mailer:.*PHP/ IGNORE

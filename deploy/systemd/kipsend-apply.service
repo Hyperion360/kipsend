@@ -1,0 +1,14 @@
+# Applies the app's Postfix throttle files and DKIM tables (as root, with strict checks).
+# Sample unit; started by kipsend-apply.path and kipsend-apply.timer.
+[Unit]
+Description=Kipsend apply generated Postfix and OpenDKIM files
+# The path unit can fire several times in a burst while the app writes its files.
+StartLimitIntervalSec=60
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/kipsend/apply
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes

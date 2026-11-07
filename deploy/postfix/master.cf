@@ -1,0 +1,70 @@
+# Kipsend send-only Postfix service table. install.sh copies this to /etc/postfix/master.cf.
+# chroot is "n" everywhere that matters: the Dovecot socket, the suppression map and the
+# pipe command all live outside Postfix's chroot jail.
+# ==========================================================================
+# service type  private unpriv  chroot  wakeup  maxproc command + args
+# ==========================================================================
+
+# Port 25: receives bounce reports only (relay_recipient_maps refuses everything else).
+# No milter here: inbound reports are not signed.
+smtp      inet  n       -       n       -       -       smtpd
+  -o smtpd_milters=
+  -o smtpd_sasl_auth_enable=no
+
+# Port 587: the legacy site's door. STARTTLS is required before AUTH, and only
+# authenticated clients may relay. The suppression map is checked first.
+submission inet n       -       n       -       -       smtpd
+  -o syslog_name=postfix/submission
+  -o smtpd_tls_security_level=encrypt
+  -o smtpd_tls_auth_only=yes
+  -o smtpd_sasl_auth_enable=yes
+  -o smtpd_reject_unlisted_recipient=no
+  -o smtpd_client_message_rate_limit=600
+  -o smtpd_client_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_recipient_restrictions=reject_non_fqdn_recipient,check_recipient_access hash:/etc/postfix/kipsend-suppressed,permit_sasl_authenticated,reject
+  -o milter_macro_daemon_name=ORIGINATING
+# Optional (add to the submission lines above, indented): tie each login to the sender
+# addresses it may use. Needs a map you maintain.
+#   -o smtpd_sender_login_maps=hash:/etc/postfix/sender_login
+#   -o smtpd_sender_restrictions=reject_sender_login_mismatch
+
+pickup    unix  n       -       n       60      1       pickup
+cleanup   unix  n       -       n       -       0       cleanup
+qmgr      unix  n       -       n       300     1       qmgr
+tlsmgr    unix  -       -       n       1000?   1       tlsmgr
+rewrite   unix  -       -       n       -       -       trivial-rewrite
+bounce    unix  -       -       n       -       0       bounce
+defer     unix  -       -       n       -       0       bounce
+trace     unix  -       -       n       -       0       bounce
+verify    unix  -       -       n       -       1       verify
+flush     unix  n       -       n       1000?   0       flush
+proxymap  unix  -       -       n       -       -       proxymap
+proxywrite unix -       -       n       -       1       proxymap
+smtp      unix  -       -       n       -       -       smtp
+relay     unix  -       -       n       -       -       smtp
+        -o syslog_name=postfix/$service_name
+showq     unix  n       -       n       -       -       showq
+error     unix  -       -       n       -       -       error
+retry     unix  -       -       n       -       -       error
+discard   unix  -       -       n       -       -       discard
+local     unix  -       n       n       -       -       local
+virtual   unix  -       n       n       -       -       virtual
+lmtp      unix  -       -       n       -       -       lmtp
+anvil     unix  -       -       n       -       1       anvil
+scache    unix  -       -       n       -       1       scache
+postlog   unix-dgram n  -       n       -       1       postlogd
+
+# Slow lanes for big providers. The app moves a provider's domains into its lane
+# (through transport_maps) when that provider starts answering "slow down".
+# The names and the "smtp" command must match what the app generates; kipsend-apply
+# checks them. The speed limits for each lane are set from the app's file.
+slowgoogle    unix - - n - - smtp
+slowmicrosoft unix - - n - - smtp
+slowyahoo     unix - - n - - smtp
+
+# Bounce reports from receiving servers. One call per recipient (see main.cf).
+# The wrapper loads /etc/kipsend/env first, because Postfix starts pipes with an empty
+# environment. Exit 75 (tempfail) makes Postfix keep the report and try again.
+kipsend-bounce unix - n n - 2 pipe
+  flags=R user=kipsend argv=/usr/local/libexec/kipsend/ingest-bounce ${original_recipient}

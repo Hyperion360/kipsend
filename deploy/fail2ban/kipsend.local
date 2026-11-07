@@ -1,0 +1,14 @@
+# Installed as /etc/fail2ban/jail.d/kipsend.local
+# Bans an address after repeated failed logins on the submission port.
+# The "postfix" filter understands lines from postfix/submission/smtpd.
+[kipsend-submission]
+enabled  = true
+port     = submission
+filter   = postfix[mode=aggressive]
+logpath  = /var/log/mail.log
+backend  = auto
+maxretry = 5
+findtime = 10m
+bantime  = 1h
+ignoreip = 127.0.0.1/8
+# Add the legacy site's IP to ignoreip so one wrong password cannot lock out your own app.

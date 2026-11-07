@@ -1,0 +1,15 @@
+# Runs kipsend-apply the moment the app rewrites one of its generated files.
+# If a rename into place is missed, kipsend-apply.timer catches up within the hour.
+[Unit]
+Description=Watch Kipsend generated files
+
+[Path]
+PathChanged=/var/lib/kipsend/postfix/kipsend-throttle.cf
+PathChanged=/var/lib/kipsend/postfix/kipsend-transport
+PathChanged=/var/lib/kipsend/postfix/kipsend-suppressed
+PathChanged=/var/lib/kipsend/dkim/KeyTable
+PathChanged=/var/lib/kipsend/dkim/SigningTable
+Unit=kipsend-apply.service
+
+[Install]
+WantedBy=multi-user.target

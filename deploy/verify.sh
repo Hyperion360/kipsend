@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Read-only checks after install.sh --start. Prints PASS, WARN or FAIL per line; exits 1 on any FAIL.
+#
+#   sudo ./deploy/verify.sh
+#   sudo ./deploy/verify.sh --send-test sender@yourdomain.com
+#
+# --send-test is the one thing that is not read-only: it hands one message to the local
+# mailbox of root through the app's own sender, then checks it was signed. Run it only
+# after a domain and key are active.
+# A && pass || fail is deliberate below: pass and fail only print.
+# shellcheck disable=SC2015
+set -uo pipefail
+
+ENV_FILE=/etc/kipsend/env
+APP_DIR=/opt/kipsend
+PHP_VER=8.3
+SEND_FROM=""
+fails=0
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --send-test) SEND_FROM=${2:-}; [[ -n $SEND_FROM ]] || { echo "--send-test needs a from address" >&2; exit 2; }; shift 2 ;;
+        -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        *) echo "unknown option: $1" >&2; exit 2 ;;
+    esac
+done
+[[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 2; }
+
+pass() { printf 'PASS  %s\n' "$*"; }
+warn() { printf 'WARN  %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*"; fails=$((fails + 1)); }
+check() { # description, command...
+    local d=$1; shift
+    if "$@" >/dev/null 2>&1; then pass "$d"; else fail "$d"; fi
+}
+listening() { ss -H -ltn "sport = :$1" 2>/dev/null | grep -q "$2"; }
+pc() { postconf -h "$1" 2>/dev/null; }
+as_app() { runuser -u kipsend -- bash -c "set -a; . $ENV_FILE; set +a; cd $APP_DIR && $*"; }
+
+echo "== Listening ports"
+listening 25 ':25' && pass "port 25 (inbound bounces)" || fail "port 25 is not listening"
+listening 587 ':587' && pass "port 587 (submission)" || fail "port 587 is not listening"
+listening 80 ':80' && pass "port 80" || fail "port 80 is not listening"
+listening 443 ':443' && pass "port 443" || fail "port 443 is not listening"
+listening 8891 '127.0.0.1:8891' && pass "signer on 127.0.0.1:8891" || fail "OpenDKIM is not listening on 127.0.0.1:8891"
+listening 53 '127.0.0.1:53' && pass "resolver on 127.0.0.1:53" || fail "Unbound is not listening on 127.0.0.1:53"
+[[ -S /var/spool/postfix/private/auth ]] && pass "Dovecot login socket exists" || fail "no /var/spool/postfix/private/auth"
+
+echo "== Services"
+for u in postfix opendkim dovecot unbound nginx "php$PHP_VER-fpm" kipsend-logd kipsend-webhooks fail2ban \
+    kipsend-apply.path kipsend-apply.timer kipsend-cron-hourly.timer kipsend-cron-sixhourly.timer kipsend-cron-daily.timer; do
+    check "$u is active" systemctl is-active --quiet "$u"
+done
+
+echo "== Postfix settings"
+postfix check 2>&1 | grep -q . && fail "postfix check printed warnings" || pass "postfix check is clean"
+[[ $(pc smtpd_milters) == inet:127.0.0.1:8891 ]] && pass "milter is the local signer" || fail "smtpd_milters is not inet:127.0.0.1:8891"
+[[ $(pc milter_default_action) == tempfail ]] && pass "milter failure defers mail (tempfail)" || fail "milter_default_action is not tempfail"
+[[ $(pc disable_vrfy_command) == yes ]] && pass "VRFY is off" || fail "VRFY is on"
+[[ $(pc maximal_queue_lifetime) == 12h ]] && pass "queue lifetime 12h" || fail "maximal_queue_lifetime is not 12h"
+[[ $(pc mynetworks) =~ ^127\.0\.0\.0/8(,?\ ?\[::1\]/128)?$ ]] && pass "mynetworks is loopback only" || fail "mynetworks is not loopback only: $(pc mynetworks)"
+case "$(pc smtpd_banner)" in *[0-9]*.[0-9]*|*Postfix*) fail "banner shows a version or product: $(pc smtpd_banner)" ;; *) pass "banner has no version" ;; esac
+[[ $(pc myhostname) == "$(grep -E '^KIPSEND_HELO_NAME=' "$ENV_FILE" | cut -d= -f2-)" ]] && pass "myhostname matches KIPSEND_HELO_NAME" || fail "myhostname differs from KIPSEND_HELO_NAME"
+[[ -f /etc/postfix/kipsend-suppressed.db ]] && pass "suppression map built" || fail "no /etc/postfix/kipsend-suppressed.db"
+postconf -M kipsend-bounce/unix >/dev/null 2>&1 && pass "bounce pipe is defined" || fail "kipsend-bounce is missing from master.cf"
+for lane in slowgoogle slowmicrosoft slowyahoo; do check "$lane transport is defined" postconf -M "$lane/unix"; done
+
+echo "== Submission requires TLS first"
+if command -v openssl >/dev/null; then
+    out=$(printf 'EHLO verify.local\r\nQUIT\r\n' | timeout 8 nc -q1 127.0.0.1 587 2>/dev/null || true)
+    if grep -qi 'AUTH' <<<"$out"; then fail "587 offers AUTH before STARTTLS"; elif grep -qi 'STARTTLS' <<<"$out"; then pass "587 offers STARTTLS and hides AUTH until then"; else fail "587 did not answer EHLO as expected"; fi
+fi
+
+echo "== OpenDKIM"
+check "signer config parses" opendkim -n
+kt=/var/lib/kipsend/dkim/KeyTable
+if [[ -s $kt ]]; then
+    while read -r name rest; do
+        [[ -n $name ]] || continue
+        domain=${rest%%:*}; selector=$(cut -d: -f2 <<<"$rest")
+        if opendkim-testkey -d "$domain" -s "$selector" -k "$(cut -d: -f3 <<<"$rest")" -x /etc/opendkim.conf >/dev/null 2>&1; then
+            pass "DKIM key for $domain ($selector) matches DNS"
+        else
+            fail "DKIM key for $domain ($selector) does not match DNS yet (DNS can take time)"
+        fi
+        key=$(cut -d: -f3 <<<"$rest")
+        runuser -u opendkim -- test -r "$key" 2>/dev/null && pass "signer can read $key" || fail "opendkim cannot read $key (run /usr/local/libexec/kipsend/apply)"
+    done <"$kt"
+else
+    warn "no DKIM keys yet (create the first with kipsend dkim:generate)"
+fi
+
+echo "== The app"
+if as_app "php bin/kipsend server:check"; then pass "server:check passed"; else fail "server:check reported a problem (output above)"; fi
+q=$(mailq 2>/dev/null | tail -n1)
+[[ $q == *"queue is empty"* ]] && pass "mail queue is empty" || warn "mail queue: $q"
+
+echo "== Web"
+host=$(grep -E '^KIPSEND_PUBLIC_HOST=' /etc/kipsend/env 2>/dev/null | cut -d= -f2-)
+[[ -n $host ]] || host=$(grep -E '^KIP_BASE_URL=' "$ENV_FILE" | sed 's|.*://||; s|/.*||')
+code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/" || true)
+[[ $code =~ ^(200|302|303)$ ]] && pass "https://$host/ answers $code" || fail "https://$host/ answered '$code'"
+code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/.env" || true)
+[[ $code == 404 ]] && pass "dotfiles are refused" || fail "/.env answered $code, expected 404"
+code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/vendor/autoload.php" || true)
+[[ $code == 404 ]] && pass "vendor folder is refused" || fail "/vendor/autoload.php answered $code, expected 404"
+curl -sk -D- -o /dev/null --resolve "$host:443:127.0.0.1" "https://$host/" | grep -qi '^strict-transport-security' && pass "HSTS header present" || fail "no Strict-Transport-Security header"
+
+echo "== DNS and blocklist lookups"
+dig +short +time=3 +tries=1 @127.0.0.1 example.com A | grep -q . && pass "local resolver answers" || fail "local resolver gave no answer"
+# 127.0.0.2 is the list's own test entry. If this fails, the lists refuse our resolver
+# and every blocklist check would silently read "clear".
+if dig +short +time=3 +tries=1 @127.0.0.1 2.0.0.127.bl.spamcop.net A | grep -q '^127\.'; then pass "SpamCop test entry resolves (blocklist lookups work)"; else warn "SpamCop test entry did not resolve; blocklist checks may be unreliable"; fi
+
+if [[ -n $SEND_FROM ]]; then
+    echo "== Test message (sends one local email)"
+    stamp="verify-$(date +%s)"
+    raw="From: $SEND_FROM\r\nTo: root@localhost\r\nSubject: $stamp\r\nDate: $(date -R)\r\nMessage-ID: <$stamp@verify.local>\r\n\r\nTest from verify.sh\r\n"
+    if printf '%b' "$raw" | as_app "php -r '
+        require \"vendor/autoload.php\";
+        \$c = require \"config.php\";
+        (new App\\Mail\\Sendmail(\$c[\"kipsend\"][\"sendmail\"]))->deliver(\"$SEND_FROM\", [\"root@localhost\"], stream_get_contents(STDIN));
+    '"; then
+        pass "app handed the message to Postfix"
+        sleep 6
+        if [[ -f /var/mail/root ]] && grep -q "$stamp" /var/mail/root; then
+            if grep -q '^DKIM-Signature:' /var/mail/root; then pass "message arrived and carries a DKIM-Signature"; else fail "message arrived without a DKIM-Signature"; fi
+        else
+            warn "message not in /var/mail/root yet; check: mailq and /var/log/mail.log"
+        fi
+    else
+        fail "the app could not send the test message (see /var/log/mail.log)"
+    fi
+fi
+
+echo
+if [[ $fails -eq 0 ]]; then echo "All checks passed."; else echo "$fails check(s) failed."; exit 1; fi

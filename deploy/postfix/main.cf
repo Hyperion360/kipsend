@@ -1,0 +1,116 @@
+# Kipsend send-only Postfix. install.sh renders this to /etc/postfix/main.cf.
+# Placeholders are words between at signs; install.sh fills them from deploy/env.
+# Not verified on a live Postfix from the development machine: run
+# "postfix check" and deploy/verify.sh on the server before trusting it.
+
+compatibility_level = 3.6
+smtpd_banner = $myhostname ESMTP
+biff = no
+append_dot_mydomain = no
+readme_directory = no
+
+# Identity. HELO name, reverse DNS (PTR) and the A record must all be the same name.
+myhostname = @HELO_NAME@
+myorigin = $myhostname
+smtp_helo_name = @HELO_NAME@
+# Pin the outbound source address when the server has several IPs. Empty means "let the OS pick".
+smtp_bind_address = @BIND_ADDRESS@
+mydestination = localhost
+mynetworks = 127.0.0.0/8
+# IPv4 only: one address to warm up, one PTR, one SPF record to keep correct.
+inet_protocols = ipv4
+# "all" on purpose: port 25 must be reachable from the internet so bounce reports
+# can arrive (the bounce MX points here), and 587 for the legacy site. The relay
+# rules below are what keep it from being an open relay. Firewall the rest.
+inet_interfaces = all
+# Empty, so "bounce+id@domain" is one literal local part and never split at the plus.
+recipient_delimiter =
+alias_maps = hash:/etc/aliases
+alias_database = hash:/etc/aliases
+
+# Size and hygiene
+message_size_limit = 26214400
+mailbox_size_limit = 0
+disable_vrfy_command = yes
+smtpd_helo_required = yes
+# Internal hostnames and user ids must not leak into outgoing headers.
+header_checks = regexp:/etc/postfix/header_checks
+
+# Bounce reports: the app's pipe transport reads them. The map file lists the bounce
+# domains (one per sending domain) and routes them to the pipe in master.cf.
+relay_domains = hash:/etc/postfix/bounce_domains
+relay_recipient_maps = regexp:/etc/postfix/bounce_recipients
+# First map: bounce domains. Second map: written by the app (slow-down routing for big
+# providers), copied here by kipsend-apply. The app never edits /etc/postfix itself.
+transport_maps = hash:/etc/postfix/bounce_domains, hash:/etc/postfix/kipsend-transport
+kipsend-bounce_destination_recipient_limit = 1
+kipsend-bounce_destination_concurrency_limit = 2
+
+# Provider slow-down settings are applied by kipsend-apply from the app's
+# kipsend-throttle.cf. Postfix has no include directive, so they land at the end of
+# this file through "postconf -e". Do not edit them by hand; they are rewritten hourly.
+
+# Inbound policy (port 25 takes bounce reports only)
+smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination
+smtpd_recipient_restrictions = reject_non_fqdn_recipient
+smtpd_data_restrictions = reject_unauth_pipelining
+smtpd_client_connection_count_limit = 20
+smtpd_client_connection_rate_limit = 60
+smtpd_client_message_rate_limit = 120
+smtpd_client_event_limit_exceptions = $mynetworks
+smtpd_soft_error_limit = 3
+smtpd_hard_error_limit = 10
+smtpd_error_sleep_time = 1s
+
+# Inbound TLS (opportunistic on 25, required on 587)
+smtpd_tls_cert_file = /etc/letsencrypt/live/kipsend/fullchain.pem
+smtpd_tls_key_file = /etc/letsencrypt/live/kipsend/privkey.pem
+smtpd_tls_security_level = may
+smtpd_tls_auth_only = yes
+smtpd_tls_protocols = >=TLSv1.2
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_mandatory_ciphers = medium
+smtpd_tls_loglevel = 1
+smtpd_tls_session_cache_database = btree:${data_directory}/smtpd_scache
+
+# Outbound TLS: encrypt when the other side offers it, never fail because it does not.
+smtp_tls_security_level = may
+smtp_tls_protocols = >=TLSv1.2
+smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
+smtp_tls_loglevel = 1
+smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
+
+# SASL through Dovecot. Switched on for port 587 only (see master.cf).
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+smtpd_sasl_auth_enable = no
+smtpd_sasl_security_options = noanonymous
+broken_sasl_auth_clients = yes
+
+# DKIM signing. tempfail, not accept: if the signer is down, mail waits in the queue
+# instead of leaving unsigned, which would hurt the sending reputation.
+# non_smtpd_milters covers mail the app hands to /usr/sbin/sendmail.
+milter_protocol = 6
+milter_default_action = tempfail
+smtpd_milters = inet:127.0.0.1:8891
+non_smtpd_milters = $smtpd_milters
+# OpenDKIM signs only mail marked ORIGINATING (see opendkim.conf, MTA).
+milter_macro_daemon_name = ORIGINATING
+
+# Queue and retry. Transactional mail is useless after a few hours, so give up at 12h.
+maximal_queue_lifetime = 12h
+bounce_queue_lifetime = 12h
+minimal_backoff_time = 300s
+maximal_backoff_time = 1800s
+queue_run_delay = 300s
+# No "delayed" warning mails: they would land in the bounce handler as noise.
+delay_warning_time = 0h
+
+# Delivery speed. Four connections at a time matches the app's "full speed" level.
+default_process_limit = 50
+initial_destination_concurrency = 2
+default_destination_concurrency_limit = 4
+default_destination_rate_delay = 0s
+smtp_destination_recipient_limit = 20
+smtp_connect_timeout = 30s
+smtp_helo_timeout = 60s

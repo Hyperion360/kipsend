@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Manages the logins that may submit mail on port 587.
+# Usage: kipsend-smtp-user add|passwd|remove|list [name]
+# Stores name:{SHA512-CRYPT}hash lines in /etc/dovecot/users. Run as root.
+set -euo pipefail
+
+FILE=/etc/dovecot/users
+[[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
+cmd=${1:-}
+name=${2:-}
+
+valid_name() { [[ $1 =~ ^[a-z0-9][a-z0-9._-]{2,63}$ ]]; }
+touch "$FILE"
+
+drop_user() {
+    local tmp
+    tmp=$(mktemp)
+    grep -v "^$1:" "$FILE" >"$tmp" || true
+    install -m 0640 -o root -g dovecot "$tmp" "$FILE"
+    rm -f "$tmp"
+}
+
+case "$cmd" in
+    add|passwd)
+        valid_name "$name" || { echo "name must be 3-64 chars of a-z 0-9 . _ -" >&2; exit 2; }
+        if [[ $cmd == add ]] && grep -q "^$name:" "$FILE"; then echo "$name exists; use passwd" >&2; exit 1; fi
+        # doveadm asks for the password twice and prints the hash, so it never sits in shell history.
+        hash=$(doveadm pw -s SHA512-CRYPT)
+        drop_user "$name"
+        printf '%s:%s\n' "$name" "$hash" >>"$FILE"
+        chown root:dovecot "$FILE"
+        chmod 0640 "$FILE"
+        echo "saved $name"
+        ;;
+    remove)
+        valid_name "$name" || { echo "usage: $0 remove NAME" >&2; exit 2; }
+        drop_user "$name"
+        echo "removed $name"
+        ;;
+    list)
+        cut -d: -f1 "$FILE"
+        ;;
+    *)
+        echo "usage: $0 add|passwd|remove|list [name]" >&2
+        exit 2
+        ;;
+esac

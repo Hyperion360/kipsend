@@ -1,0 +1,5 @@
+#!/bin/sh
+# Installed as /etc/letsencrypt/renewal-hooks/deploy/kipsend. Runs after each renewal
+# so the web server and Postfix pick up the new certificate.
+systemctl reload nginx 2>/dev/null || true
+systemctl reload postfix 2>/dev/null || true

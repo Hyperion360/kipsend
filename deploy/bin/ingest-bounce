@@ -1,0 +1,18 @@
+#!/bin/sh
+# Postfix pipe wrapper for bin/ingest-bounce. Installed as
+# /usr/local/libexec/kipsend/ingest-bounce and run as the app user.
+# Why a wrapper: Postfix starts pipe commands with an empty environment, so the app
+# would not see KIP_DATA_DIR and would write bounces into the wrong database.
+# Exit codes: 0 = handled (also for mail that is simply not a bounce),
+# 75 = try again later. Anything else the app might return is turned into 75, so a
+# broken install defers reports instead of losing them.
+ENV_FILE=/etc/kipsend/env
+[ -r "$ENV_FILE" ] || { echo "ingest-bounce: cannot read $ENV_FILE" >&2; exit 75; }
+set -a
+# shellcheck disable=SC1090
+. "$ENV_FILE" || exit 75
+set +a
+/usr/bin/php /opt/kipsend/bin/ingest-bounce "$@"
+rc=$?
+[ "$rc" -eq 0 ] && exit 0
+exit 75

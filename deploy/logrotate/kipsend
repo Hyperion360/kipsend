@@ -1,0 +1,27 @@
+# Installed as /etc/logrotate.d/kipsend. Rotates the app's own text logs.
+# Not covered here: /var/log/mail.log (rotated by the system's syslog package; keep the
+# default ".1" naming, because kipsend-logd looks for the rotated file under that name,
+# and keep "delaycompress" so ".1" is still plain text) and the databases (the app trims
+# its own rows, see retention_days).
+/var/log/kipsend/*.log {
+    weekly
+    rotate 8
+    missingok
+    notifempty
+    compress
+    delaycompress
+    # The pool keeps the file open; copying then truncating avoids a reload.
+    copytruncate
+}
+
+# The panel's own mail (password resets) goes to mail.log in the data directory while
+# config.php uses the "log" mail transport. Keep it from growing without bound.
+/var/lib/kipsend/mail.log {
+    weekly
+    rotate 4
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}

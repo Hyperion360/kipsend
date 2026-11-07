@@ -1,0 +1,11 @@
+# Hourly safety net for kipsend-apply, five minutes after the hourly app task.
+[Unit]
+Description=Kipsend apply generated files (hourly)
+
+[Timer]
+Unit=kipsend-apply.service
+OnCalendar=*-*-* *:12:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
