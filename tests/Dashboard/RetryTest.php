@@ -102,6 +102,21 @@ final class RetryTest extends DashboardTestCase
         $this->assertStringContainsString('warm-up limit', $this->retry());
     }
 
+    public function test_a_competing_retry_that_wins_the_write_lock_makes_this_one_refuse(): void
+    {
+        $id = $this->failed();
+        // Another retry queues the message after our guards passed but before we hold the write lock.
+        $seen = 0;
+        $this->db->onQuery(function (string $sql) use (&$seen, $id): void {
+            if ($sql === 'DELETE FROM settings WHERE 0' && ++$seen === 1) {
+                $this->db->query("UPDATE messages SET status = 'queued' WHERE id = ?", [$id]);
+            }
+        });
+        $this->assertStringContainsString('no longer', $this->retry());
+        $this->assertSame([], glob($this->spool . '/*.eml'), 'nothing is handed to the mail server twice');
+        $this->assertSame(0, (int) $this->db->one("SELECT COUNT(*) n FROM message_events WHERE message_id = ? AND kind = 'queued'", [$id])['n']);
+    }
+
     public function test_a_message_whose_stored_copy_is_gone_says_so(): void
     {
         $id = $this->failed();

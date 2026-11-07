@@ -66,7 +66,13 @@ final class Retry
         $stamp = gmdate('Y-m-d H:i:s', $now);
         \App\Support\Tx::beginWrite($this->db);
         try {
-            $this->db->query("UPDATE messages SET status = 'queued', detail = NULL, updated_at = ? WHERE id = ?", [$stamp, $m['id']]);
+            // Only the retry that still finds the status it checked may proceed: a competing retry
+            // that got here first has already queued the message, and sending twice is the failure.
+            $won = $this->db->query("UPDATE messages SET status = 'queued', detail = NULL, updated_at = ? WHERE id = ? AND status = ?", [$stamp, $m['id'], $m['status']]);
+            if ($won->rowCount() === 0) {
+                $this->db->rollBack();
+                return self::no('That message is no longer in a state that can be retried.');
+            }
             // A placeholder queue id: it keeps the timeline honest and the unique key happy until the tailer learns the real one.
             $this->db->query(
                 "INSERT INTO message_events (message_id, queue_id, recipient, kind, type, event_at, created_at) VALUES (?,?,?,'queued','none',?,?)",
