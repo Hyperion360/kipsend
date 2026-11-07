@@ -13,6 +13,8 @@ use Kip\Database;
 final class SendService
 {
     private const MAX_RECIPIENTS = 50;
+    private const MIN_ROW_CEILING = 1000;
+    private const ROW_CEILING_FACTOR = 5;
     private ContentScorer $scorer;
     private \Closure $warn;
     /** Largest message kept for a later retry; a bigger one is sent normally but cannot be retried. */
@@ -109,6 +111,7 @@ final class SendService
         $sendable = array_values(array_filter($live, fn($r) => !isset($invalid[$r])));
 
         $this->assertUnderDailyLimit($key, count($sendable));
+        $this->assertUnderRowCeiling($key, count($recipients));
         // The warm-up cap is global: a new IP earns volume day by day. Null means switched off.
         $this->assertUnderWarmupCap(count($sendable));
         $this->enforceRecipientCap($sendable);
@@ -122,6 +125,7 @@ final class SendService
             // Checked again now that we hold the write lock: two requests that both passed the early
             // check cannot both fit under the limit.
             $this->assertUnderDailyLimit($key, count($sendable));
+            $this->assertUnderRowCeiling($key, count($recipients));
             // And the global warm-up cap, with today's count read after the lock.
             $this->assertUnderWarmupCap(count($sendable));
             // Same for the per-address hourly cap: the early check is only a cheap refusal.
@@ -227,6 +231,18 @@ final class SendService
         )['n'] ?? 0);
         if ($used + $adding > (int) $key['daily_limit']) {
             throw new ApiError(429, 'daily_limit', 'This API key has reached its daily sending limit.');
+        }
+    }
+
+    /**
+     * Suppressed and bad-domain rows are free under the daily limit, but each still costs a row (and
+     * a webhook for suppressed ones). This ceiling counts every row the key wrote today, whatever its status.
+     */
+    private function assertUnderRowCeiling(array $key, int $adding): void
+    {
+        $used = (int) ($this->db->one('SELECT COUNT(*) AS n FROM messages WHERE api_key_id = ? AND created_at >= ?', [$key['id'], gmdate('Y-m-d 00:00:00')])['n'] ?? 0);
+        if ($used + $adding > max(self::MIN_ROW_CEILING, self::ROW_CEILING_FACTOR * (int) $key['daily_limit'])) {
+            throw new ApiError(429, 'abuse_limit', 'This API key has recorded too many messages today, counting skipped and refused addresses. Try again after 00:00 UTC.');
         }
     }
 

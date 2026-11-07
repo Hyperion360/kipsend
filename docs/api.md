@@ -166,6 +166,7 @@ Branch on `code`. The `message` is for people and may change. The code `content_
 | 422 | `recipient_suppressed` | The only recipient is on the do-not-send list. Do not retry. |
 | 422 | `content_flagged` | The key blocks wording that scores under its minimum. Soften the wording. |
 | 429 | `daily_limit` | The key hit its daily limit (counted by UTC day). Try again after 00:00 UTC. |
+| 429 | `abuse_limit` | The key recorded too many rows today, counting addresses that were skipped as suppressed or refused for a bad domain, which the daily limit does not count. The ceiling is the larger of 1000 and five times the key's daily limit (UTC day). Try again after 00:00 UTC. |
 | 429 | `warmup_limit` | The server is still warming up its sending reputation and hit today's cap. Try tomorrow. |
 | 429 | `recipient_rate` | Too many messages to one address in the last hour (default 5, set by the operator). |
 | 500 | `unsubscribe_unavailable` | `unsubscribe: true` was asked for, but the server has no `KIPSEND_SECRET`. Tell the operator. |

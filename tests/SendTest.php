@@ -107,6 +107,29 @@ final class SendTest extends TestCase
         $this->assertSame(429, $this->client->postJson('/v1/send', ['from' => 'hi@example.com', 'to' => 'u9@dest.test', 'subject' => 's', 'text' => 't'], $this->auth())->status);
     }
 
+    public function test_rows_that_do_not_count_toward_the_daily_limit_still_hit_a_row_ceiling(): void
+    {
+        $keyId = (int) $this->db->one('SELECT id FROM api_keys LIMIT 1')['id'];
+        $domainId = (int) $this->db->one('SELECT id FROM domains LIMIT 1')['id'];
+        $stamp = gmdate('Y-m-d H:i:s');
+        // The ceiling is max(1000, 5 x daily_limit); this key's limit is 5, so 1000. Suppressed rows never touch the daily limit.
+        $this->db->query('BEGIN');
+        for ($i = 0; $i < 990; $i++) {
+            $this->db->query(
+                "INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                ["msg_f$i", $domainId, $keyId, "msg_f$i@example.com", 'hi@example.com', "f$i@dest.test", 's', 'suppressed', 'bounce', 0, $stamp, $stamp]
+            );
+        }
+        $this->db->commit();
+        $this->assertSame(202, $this->send(['to' => 'ok1@dest.test'])->status);
+        $many = array_map(fn($i) => "m$i@dest.test", range(1, 11));
+        foreach ($many as $addr) $this->suppress->add($addr, 'hard_bounce', 'test');
+        $res = $this->send(['to' => $many]);
+        $this->assertSame(429, $res->status);
+        $this->assertSame('abuse_limit', $this->errorCode($res));
+        $this->assertSame(0, (int) $this->db->one("SELECT COUNT(*) AS n FROM messages WHERE to_email LIKE 'm%@dest.test'")['n']);
+    }
+
     public function test_header_injection_is_refused(): void
     {
         $res = $this->client->postJson('/v1/send', ['from' => 'hi@example.com', 'to' => 'a@dest.test', 'subject' => "Hi\r\nBcc: x@evil.test", 'text' => 't'], $this->auth());
