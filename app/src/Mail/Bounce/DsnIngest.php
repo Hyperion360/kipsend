@@ -57,10 +57,10 @@ final class DsnIngest
             if ($final === null || $final !== strtolower($row['to_email'])) continue;
             if (strtolower(Mime::first($f, 'action') ?? '') !== 'failed') return 'ignored: not a failure';
             $dsn = trim((string) Mime::first($f, 'status'));
-            if (preg_match('/^\d\.\d{1,3}\.\d{1,3}$/', $dsn) !== 1) return 'ignored: no status code';
-            $reply = preg_replace('/^\s*[\w-]+;\s*/', '', (string) Mime::first($f, 'diagnostic-code'));
+            if (!Classifier::isDsn($dsn)) return 'ignored: no status code';
+            $reply = self::stripTypePrefix((string) Mime::first($f, 'diagnostic-code'));
             $reply = $reply === '' || $reply === null ? null : mb_strcut($reply, 0, 512, 'UTF-8');
-            $relay = preg_replace('/^\s*[\w-]+;\s*/', '', (string) Mime::first($mta, 'reporting-mta'));
+            $relay = self::stripTypePrefix((string) Mime::first($mta, 'reporting-mta'));
             $this->processor->process([[
                 'type' => 'outcome', 'qid' => 'dsn-' . self::fingerprint($msg, $leaves), 'kind' => 'bounced', 'to' => null, 'orig_to' => null,
                 'dsn' => $dsn, 'reply' => $reply, 'relay' => $relay === '' ? null : $relay,
@@ -105,11 +105,17 @@ final class DsnIngest
         return 'recorded';
     }
 
+    /** Drops a leading "type; " such as "rfc822; " or "smtp; " from a DSN field. */
+    private static function stripTypePrefix(string $v): string
+    {
+        return preg_replace('/^\s*[\w-]+;\s*/', '', $v) ?? $v;
+    }
+
     /** "rfc822; User@Example.com" or "<user@example.com>" to lowercase user@example.com. */
     private static function address(?string $v): ?string
     {
         if ($v === null) return null;
-        $v = preg_replace('/^\s*[\w-]+;\s*/', '', $v) ?? $v;
+        $v = self::stripTypePrefix($v);
         $v = strtolower(trim($v, " \t<>"));
         return $v === '' ? null : $v;
     }

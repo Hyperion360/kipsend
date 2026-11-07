@@ -16,9 +16,15 @@ final class Classifier
     private const DEAD_ADDRESS = ['5.1.1', '5.1.2', '5.1.10', '5.2.1'];
     private const NO_SUCH_DOMAIN = '/host or domain name not found|domain not found|no such domain|nxdomain|name service error.*host not found/i';
 
+    /** True for a well-formed enhanced status code such as 5.1.1. */
+    public static function isDsn(string $code): bool
+    {
+        return preg_match('/^\d\.\d{1,3}\.\d{1,3}$/', $code) === 1;
+    }
+
     public static function classify(string $kind, ?string $dsn, ?string $reply = null): Verdict
     {
-        $dsn = $dsn !== null && preg_match('/^\d\.\d{1,3}\.\d{1,3}$/', $dsn) === 1 ? $dsn : null;
+        $dsn = $dsn !== null && self::isDsn($dsn) ? $dsn : null;
         $class = $dsn !== null ? $dsn[0] : null;
 
         return match ($kind) {
