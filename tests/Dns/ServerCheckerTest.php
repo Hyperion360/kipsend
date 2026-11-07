@@ -51,11 +51,4 @@ final class ServerCheckerTest extends TestCase
         $r = $this->results(['10.2.0.192.in-addr.arpa' => ['PTR' => 'timeout']]);
         $this->assertSame('unknown', $r['ptr']->status);
     }
-
-    public function test_reverse_names(): void
-    {
-        $this->assertSame('10.2.0.192.in-addr.arpa', ServerChecker::reverseName('192.0.2.10'));
-        $this->assertStringEndsWith('.ip6.arpa', ServerChecker::reverseName('2001:db8::1'));
-        $this->assertStringStartsWith('1.0.0.0.', ServerChecker::reverseName('2001:db8::1'));
-    }
 }

@@ -1,6 +1,6 @@
 <?php // app/src/Ops/Blocklists.php
 namespace App\Ops;
-use App\Dns\{Resolver, ServerChecker};
+use App\Dns\{Records, Resolver};
 use Kip\Database;
 
 /**
@@ -170,7 +170,7 @@ final class Blocklists
     {
         // IPv6 lists use a different name format; the zones we ship are IPv4-only.
         if (str_contains($ip, ':')) {
-            $name = ServerChecker::reverseName($ip);
+            $name = Records::reverseName($ip);
             return substr($name, 0, -strlen('.ip6.arpa'));
         }
         return implode('.', array_reverse(explode('.', $ip)));

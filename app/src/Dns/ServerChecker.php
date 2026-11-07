@@ -36,8 +36,8 @@ final class ServerChecker
     private function ptr(): CheckResult
     {
         $ip = $this->serverIp;
-        $r = $this->dns->query(self::reverseName($ip), 'PTR');
-        if ($this->failed($r)) return new CheckResult('ptr', CheckResult::UNKNOWN, "Could not look up the reverse DNS of $ip just now. Try again shortly.");
+        $r = $this->dns->query(Records::reverseName($ip), 'PTR');
+        if (Resolver::failed($r['status'])) return new CheckResult('ptr', CheckResult::UNKNOWN, "Could not look up the reverse DNS of $ip just now. Try again shortly.");
         $hosts = array_map(fn($h) => rtrim(strtolower($h), '.'), $r['records']);
         $expected = "Ask your hosting provider to set the reverse DNS (PTR) of $ip to {$this->heloName}";
         if ($hosts === []) {
@@ -54,7 +54,7 @@ final class ServerChecker
         $v6 = str_contains($this->serverIp, ':');
         $type = $v6 ? 'AAAA' : 'A';
         $r = $this->dns->query($this->heloName, $type);
-        if ($this->failed($r)) return new CheckResult('forward_dns', CheckResult::UNKNOWN, "Could not look up {$this->heloName} just now. Try again shortly.");
+        if (Resolver::failed($r['status'])) return new CheckResult('forward_dns', CheckResult::UNKNOWN, "Could not look up {$this->heloName} just now. Try again shortly.");
         $want = @inet_pton($this->serverIp);
         foreach ($r['records'] as $addr) {
             if (@inet_pton($addr) === $want) {
@@ -77,21 +77,6 @@ final class ServerChecker
         }
         return new CheckResult('port25', CheckResult::FAIL,
             'This server cannot connect out on port 25. Many hosting providers block it by default; ask yours to open it.');
-    }
-
-    /** @param array{status: string, records: list<string>} $r */
-    private function failed(array $r): bool
-    {
-        return $r['status'] === Resolver::TIMEOUT || $r['status'] === Resolver::ERROR;
-    }
-
-    public static function reverseName(string $ip): string
-    {
-        $bin = inet_pton($ip);
-        if ($bin === false) return $ip;
-        if (strlen($bin) === 4) return implode('.', array_reverse(explode('.', $ip))) . '.in-addr.arpa';
-        $nibbles = str_split(bin2hex($bin));
-        return implode('.', array_reverse($nibbles)) . '.ip6.arpa';
     }
 
     private static function socketProbe(): \Closure

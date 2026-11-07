@@ -27,6 +27,13 @@ final class RecordsTest extends TestCase
         $this->assertSame('10.2.0.192.in-addr.arpa', Records::reverseName('192.0.2.10'));
     }
 
+    public function test_reverse_names(): void
+    {
+        $this->assertSame('10.2.0.192.in-addr.arpa', Records::reverseName('192.0.2.10'));
+        $this->assertStringEndsWith('.ip6.arpa', Records::reverseName('2001:db8::1'));
+        $this->assertStringStartsWith('1.0.0.0.', Records::reverseName('2001:db8::1'));
+    }
+
     public function test_dkim_current_and_pending_keys_get_their_own_selectors(): void
     {
         $pub = base64_encode(str_repeat('k', 300));

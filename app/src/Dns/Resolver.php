@@ -50,6 +50,12 @@ final class Resolver
         return $out;
     }
 
+    /** True when the lookup itself failed, so the answer is unknown rather than absent. */
+    public static function failed(string $status): bool
+    {
+        return $status === self::TIMEOUT || $status === self::ERROR;
+    }
+
     /** True when the status means "the name or type is definitely not there". */
     public static function isAbsent(string $status): bool
     {

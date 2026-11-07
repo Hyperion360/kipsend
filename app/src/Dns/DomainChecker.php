@@ -54,7 +54,7 @@ final class DomainChecker
         $host = $key['selector'] . '._domainkey.' . $domain;
         $expected = DkimKeys::txtValue($key['public_key']);
         $r = $this->dns->query($host, 'TXT');
-        if ($this->lookupFailed($r)) return $this->unknown($check, $host);
+        if (Resolver::failed($r['status'])) return $this->unknown($check, $host);
         $published = [];
         foreach ($r['records'] as $txt) {
             $tags = self::tags($txt);
@@ -80,7 +80,7 @@ final class DomainChecker
     {
         $ip = $this->serverIp;
         $r = $this->dns->query($domain, 'TXT');
-        if ($this->lookupFailed($r)) return $this->unknown($check, $domain);
+        if (Resolver::failed($r['status'])) return $this->unknown($check, $domain);
         $records = self::spfRecords($r['records']);
         $ours = (str_contains($ip, ':') ? 'ip6:' : 'ip4:') . $ip;
         if ($records === []) {
@@ -182,7 +182,7 @@ final class DomainChecker
         if ($depth > self::SPF_DEPTH_LIMIT) { $ctx['deep'] = true; return null; }
         if (isset($ctx['seen'][$domain])) return null;
         $r = $this->dns->query($domain, 'TXT');
-        if ($this->lookupFailed($r)) { $ctx['incomplete'] = true; return null; }
+        if (Resolver::failed($r['status'])) { $ctx['incomplete'] = true; return null; }
         $records = self::spfRecords($r['records']);
         if ($records === []) { $ctx['broken'][] = $domain; return null; }
         // An include that only carries a "-all" must not deny the outer record, and a
@@ -200,12 +200,12 @@ final class DomainChecker
         $hosts = [$host];
         if ($mech === 'mx') {
             $mx = $this->dns->query($host, 'MX');
-            if ($this->lookupFailed($mx)) { $ctx['incomplete'] = true; return false; }
+            if (Resolver::failed($mx['status'])) { $ctx['incomplete'] = true; return false; }
             $hosts = array_slice(array_map(fn($m) => self::lastToken($m), $mx['records']), 0, 10);
         }
         foreach ($hosts as $h) {
             $a = $this->dns->query($h, $v6 ? 'AAAA' : 'A');
-            if ($this->lookupFailed($a)) { $ctx['incomplete'] = true; continue; }
+            if (Resolver::failed($a['status'])) { $ctx['incomplete'] = true; continue; }
             foreach ($a['records'] as $addr) {
                 if (self::ipInNet($this->serverIp, $cidr === null ? $addr : "$addr/$cidr")) return true;
             }
@@ -218,7 +218,7 @@ final class DomainChecker
         $host = $this->heloName;
         $expected = "$bounce. MX 10 $host.";
         $mx = $this->dns->query($bounce, 'MX');
-        if ($this->lookupFailed($mx)) return $this->unknown('bounce_mx', $bounce);
+        if (Resolver::failed($mx['status'])) return $this->unknown('bounce_mx', $bounce);
         $hosts = array_map(fn($m) => rtrim(strtolower(self::lastToken($m)), '.'), $mx['records']);
         if ($hosts === []) {
             return new CheckResult('bounce_mx', CheckResult::FAIL, "$bounce has no MX record, so bounces cannot reach this server.", $expected);
@@ -227,7 +227,7 @@ final class DomainChecker
             return new CheckResult('bounce_mx', CheckResult::FAIL, "The MX for $bounce points to " . $hosts[0] . ", not to this server ($host).", $expected);
         }
         $a = $this->dns->query($host, str_contains($this->serverIp, ':') ? 'AAAA' : 'A');
-        if ($this->lookupFailed($a)) return $this->unknown('bounce_mx', $host);
+        if (Resolver::failed($a['status'])) return $this->unknown('bounce_mx', $host);
         if (!$this->hasIp($a['records'])) {
             $type = str_contains($this->serverIp, ':') ? 'AAAA' : 'A';
             return new CheckResult('bounce_mx', CheckResult::FAIL, "$host does not resolve to this server's address ({$this->serverIp}).", "$host. $type {$this->serverIp}");
@@ -240,7 +240,7 @@ final class DomainChecker
         $host = '_dmarc.' . $domain;
         $suggest = "v=DMARC1; p=none; rua=mailto:postmaster@$domain";
         $r = $this->dns->query($host, 'TXT');
-        if ($this->lookupFailed($r)) return $this->unknown('dmarc', $host);
+        if (Resolver::failed($r['status'])) return $this->unknown('dmarc', $host);
         foreach ($r['records'] as $txt) {
             $tags = self::tags($txt);
             if (strcasecmp($tags['v'] ?? '', 'DMARC1') !== 0) continue;
@@ -261,12 +261,6 @@ final class DomainChecker
             return new CheckResult('alignment', CheckResult::PASS, 'The bounce domain is aligned with the From domain.');
         }
         return new CheckResult('alignment', CheckResult::WARN, "The bounce domain $bounce is not under $from, so SPF will not count toward DMARC. Use a name like bounces.$from.");
-    }
-
-    /** @param array{status: string, records: list<string>} $r */
-    private function lookupFailed(array $r): bool
-    {
-        return $r['status'] === Resolver::TIMEOUT || $r['status'] === Resolver::ERROR;
     }
 
     private function unknown(string $check, string $name, string $message = ''): CheckResult
