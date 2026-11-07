@@ -42,7 +42,12 @@ final class WarmUp
     /** Messages that count against today's cap. */
     public static function sentToday(Database $db, int $now): int
     {
-        return RateWindow::measure($db, null, null, gmdate('Y-m-d 00:00:00', $now))['sends'];
+        // A plain count: it runs on every send, so it must not look at message_events like measure() does.
+        $row = $db->one(
+            "SELECT COUNT(*) AS n FROM messages WHERE status NOT IN ('suppressed', 'failed') AND created_at >= ?",
+            [gmdate('Y-m-d 00:00:00', $now)]
+        );
+        return (int) $row['n'];
     }
 
     public function cap(): ?int { return self::currentCap($this->db, $this->start); }

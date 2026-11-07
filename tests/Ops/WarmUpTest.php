@@ -95,4 +95,18 @@ final class WarmUpTest extends OpsTestCase
         $this->msg($this->stamp(-60), 'suppressed');
         $this->assertSame(1, $this->warm()->status()['used_today']);
     }
+
+    public function test_sent_today_ignores_suppressed_failed_and_older_rows_without_touching_events(): void
+    {
+        $this->msg($this->stamp(-60), 'delivered');
+        $this->msg($this->stamp(-60), 'queued');
+        $this->msg($this->stamp(-60), 'failed');
+        $this->msg($this->stamp(-60), 'suppressed');
+        $this->msg(gmdate('Y-m-d 23:59:59', $this->now - 86400), 'delivered');
+        $sql = [];
+        $this->db->onQuery(function (string $q) use (&$sql): void { $sql[] = $q; });
+        $this->assertSame(2, WarmUp::sentToday($this->db, $this->now));
+        $this->assertCount(1, $sql);
+        $this->assertStringNotContainsString('message_events', $sql[0]);
+    }
 }
