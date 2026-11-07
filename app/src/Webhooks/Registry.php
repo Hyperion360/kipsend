@@ -22,8 +22,7 @@ final class Registry
     /** Switching off also cancels waiting deliveries, so a later switch-on does not replay stale retries. */
     public function setActive(int $id, bool $active): bool
     {
-        \App\Support\Tx::beginWrite($this->db);
-        try {
+        return \App\Support\Tx::run($this->db, function () use ($active, $id) {
             $changed = $this->db->query('UPDATE webhooks SET active = ? WHERE id = ?', [$active ? 1 : 0, $id])->rowCount() > 0;
             if ($changed && !$active) {
                 $this->db->query(
@@ -31,25 +30,16 @@ final class Registry
                     [gmdate('Y-m-d H:i:s'), $id]
                 );
             }
-            $this->db->commit();
-        } catch (\Throwable $t) {
-            $this->db->rollBack();
-            throw $t;
-        }
-        return $changed;
+            return $changed;
+        });
     }
 
     public function delete(int $id): void
     {
-        \App\Support\Tx::beginWrite($this->db);
-        try {
+        \App\Support\Tx::run($this->db, function () use ($id) {
             $this->db->query('DELETE FROM webhook_deliveries WHERE webhook_id = ?', [$id]);
             $this->db->query('DELETE FROM webhooks WHERE id = ?', [$id]);
-            $this->db->commit();
-        } catch (\Throwable $t) {
-            $this->db->rollBack();
-            throw $t;
-        }
+        });
     }
 
     /**
@@ -59,17 +49,12 @@ final class Registry
     public function sendTest(int $id): bool
     {
         if ($this->db->one('SELECT id FROM webhooks WHERE id = ?', [$id]) === null) return false;
-        \App\Support\Tx::beginWrite($this->db);
-        try {
+        \App\Support\Tx::run($this->db, function () use ($id) {
             $e = $this->emitter->emit('webhook.test', null, null, ['message' => 'This is a test event from Kipsend.', 'webhook_id' => $id]);
             $now = gmdate('Y-m-d H:i:s');
             $this->db->query('UPDATE webhook_events SET fanned_out_at = ? WHERE id = ?', [$now, $e['id']]);
             $this->dispatcher->queue($id, $e['id'], 1, $now);
-            $this->db->commit();
-        } catch (\Throwable $t) {
-            $this->db->rollBack();
-            throw $t;
-        }
+        });
         return true;
     }
 
