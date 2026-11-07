@@ -33,8 +33,7 @@ final class UnsubscribeIngest
         if ($msg === null) return 'ignored: unknown message';
         $email = strtolower($msg['to_email']);
 
-        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
-        try {
+        \App\Support\Tx::run($this->db, function () use ($email, $msg) {
             $before = $this->suppressions->among([$email])[$email] ?? null;
             // Permanent, and never downgrades a stronger row such as a complaint. Repeats are harmless.
             $this->suppressions->addPermanent($email, 'unsubscribe', 'mailto');
@@ -42,11 +41,7 @@ final class UnsubscribeIngest
             if ($before === null || $before === 'soft_bounce') {
                 $this->events->emit('suppression.added', (int) $msg['domain_id'], null, ['email' => $email, 'reason' => 'unsubscribe', 'source' => 'mailto', 'detail' => null]);
             }
-            $this->db->commit();
-        } catch (\Throwable $t) {
-            $this->db->rollBack();
-            throw $t;
-        }
+        });
         return 'recorded';
     }
 }
