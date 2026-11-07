@@ -151,7 +151,7 @@ main.wide code { font-family: var(--ks-mono); font-size: .9em; overflow-wrap: an
 .ks-list { margin: 0; padding: 0; list-style: none; display: grid; gap: .75rem; }
 
 /* Badges always carry a word; the color only reinforces it. */
-.ks-badge { display: inline-block; padding: .1rem .6rem; font-size: .8rem; font-weight: 600; line-height: 1.5; background: var(--ks-mute-soft); color: var(--fg); white-space: nowrap; }
+.ks-badge { display: inline-block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; vertical-align: middle; padding: .1rem .6rem; font-size: .8rem; font-weight: 600; line-height: 1.5; background: var(--ks-mute-soft); color: var(--fg); white-space: nowrap; }
 .ks-badge--ok { background: var(--ks-accent-soft); color: var(--ks-accent); }
 .ks-badge--warn { background: var(--ks-warn-soft); color: var(--ks-warn); }
 .ks-badge--bad { background: var(--ks-danger-soft); color: var(--ks-danger); }
