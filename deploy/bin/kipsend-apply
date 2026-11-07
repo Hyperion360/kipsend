@@ -33,7 +33,8 @@ safe_cat() { # safe_cat <file>
     exec 9<&-
     return "$rc"
 }
-short() { printf '%.60s' "${1%%$'\n'*}"; }
+# Control characters (escape sequences, carriage returns) are dropped too, so a bad line cannot repaint a terminal or the journal.
+short() { local t=${1%%$'\n'*}; t=$(printf '%s' "$t" | LC_ALL=C tr -d '\000-\037\177'); printf '%.60s' "$t"; }
 DKIM=$DATA/dkim
 STATE=/var/lib/kipsend-apply
 GROUPS_RE='(google|microsoft|yahoo)'

@@ -281,4 +281,13 @@ final class DeployTest extends TestCase
         $this->assertStringContainsString('chmod 0600 "$DATA_DIR"/*.sqlite*', $install);
         $this->assertMatchesRegularExpression('/mode 0600 and owned by `kipsend`/', $this->read('docs/deploy.md'));
     }
+
+    public function testApplyScriptLogsNoControlCharactersFromABadLine(): void
+    {
+        $src = (string) file_get_contents($this->root . '/deploy/bin/kipsend-apply');
+        $this->assertSame(1, preg_match('/^short\(\) \{.*\}$/m', $src, $m), 'short() not found');
+        $script = $m[0] . "\nshort \"\$(printf 'ok\\033[2Jx\\rbad\\tend\\nsecond')\"";
+        $out = (string) shell_exec('bash -c ' . escapeshellarg($script));
+        $this->assertSame('ok[2Jxbadend', $out);
+    }
 }
