@@ -177,8 +177,13 @@ main.wide code { font-family: var(--ks-mono); font-size: .9em; overflow-wrap: an
 .ks-filters { background: var(--ks-panel); border: 1px solid var(--border); padding: 1rem 1.25rem; }
 main.wide label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 600; }
 main.wide label small { font-weight: 400; color: var(--muted); }
-main.wide input:not([type=hidden]), main.wide select { font: inherit; min-height: 2.75rem; padding: .5rem .7rem; color: var(--fg); background: var(--bg); border: 1px solid var(--muted); border-radius: 0; width: 100%; }
+main.wide input:not([type=hidden], [type=checkbox], [type=radio]), main.wide select { font: inherit; min-height: 2.75rem; padding: .5rem .7rem; color: var(--fg); background: var(--bg); border: 1px solid var(--muted); border-radius: 0; width: 100%; }
 main.wide input[type=file] { padding: .5rem; }
+/* A checkbox group: one row per choice, box beside its words, 44px rows to tap. */
+main.wide fieldset { margin: 0; padding: .75rem 1rem 1rem; border: 1px solid var(--border); display: grid; gap: 0 1.5rem; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+main.wide legend { padding: 0 .35rem; font-size: .9rem; font-weight: 600; }
+main.wide fieldset label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; font-weight: 400; cursor: pointer; }
+main.wide input[type=checkbox], main.wide input[type=radio] { width: 1.15rem; height: 1.15rem; margin: 0; flex: none; accent-color: var(--ks-accent); }
 main.wide button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.1rem; cursor: pointer; border: 1px solid var(--ks-accent); background: var(--ks-accent); color: var(--ks-on-accent); border-radius: 0; }
 main.wide button:hover { filter: brightness(1.1); }
 /* Row actions are quiet outlines so one table does not hold dozens of primary buttons;
