@@ -1,0 +1,200 @@
+<?php // app/src/Ops/Services.php
+namespace App\Ops;
+use App\Dns\{CheckRunner, DomainChecker, Resolver, ServerChecker};
+use App\Mail\{Sendmail, Suppressions};
+use Kip\Database;
+
+/**
+ * Builds the operations layer from config and lists the jobs of each
+ * scheduled task. Every outside dependency can be swapped (DNS, HTTP, the
+ * clock, sendmail, the port 25 probe) so tests never touch a network.
+ */
+final class Services
+{
+    /** @var array<string,object> */
+    private array $made = [];
+    /** @var array<string,mixed> */
+    private array $k;
+
+    /**
+     * @param array<string,mixed> $config the full app config
+     * @param array{resolver?:Resolver,http?:callable,clock?:callable,sendmail?:Sendmail,probe?:callable} $deps
+     */
+    public function __construct(private Database $db, array $config, private array $deps = [])
+    {
+        $this->k = $config['kipsend'];
+    }
+
+    private function once(string $name, callable $make): object { return $this->made[$name] ??= $make(); }
+    private function clock(): \Closure { return isset($this->deps['clock']) ? \Closure::fromCallable($this->deps['clock']) : time(...); }
+    private function resolver(): Resolver { return $this->deps['resolver'] ?? new Resolver(); }
+
+    public function notifier(): Notifier
+    {
+        return $this->once('notifier', fn() => new Notifier(
+            $this->deps['sendmail'] ?? new Sendmail($this->k['sendmail']),
+            (string) ($this->k['alert_email'] ?? ''),
+            (string) ($this->k['alert_from'] ?? ''),
+            (string) ($this->k['alert_webhook_url'] ?? ''),
+            $this->deps['http'] ?? null,
+            $this->clock(),
+        ));
+    }
+
+    public function alerts(): Alerts { return $this->once('alerts', fn() => new Alerts($this->db, $this->notifier(), $this->clock())); }
+
+    public function breaker(): CircuitBreaker { return $this->once('breaker', fn() => new CircuitBreaker($this->db, $this->alerts(), $this->k['breaker'] ?? [], $this->clock())); }
+
+    public function warmUp(): WarmUp
+    {
+        return $this->once('warmup', fn() => new WarmUp($this->db, (int) ($this->k['warmup_start'] ?? WarmUp::DEFAULT_START), (int) ($this->k['warmup_max'] ?? WarmUp::DEFAULT_MAX), $this->clock(), $this->alerts()));
+    }
+
+    public function throttle(): Throttle { return $this->once('throttle', fn() => new Throttle($this->db, $this->alerts(), $this->k['postfix_dir'] ?? null, $this->clock())); }
+
+    public function blocklists(): Blocklists
+    {
+        return $this->once('blocklists', fn() => new Blocklists(
+            $this->db, $this->resolver(), $this->alerts(), (string) ($this->k['server_ip'] ?? ''),
+            $this->k['blocklist_zones'] ?? Blocklists::DEFAULT_ZONES, (string) ($this->k['spamhaus_dqs_key'] ?? ''),
+            $this->k['blocklist_removal_urls'] ?? [], $this->clock(),
+        ));
+    }
+
+    public function digest(): Digest { return $this->once('digest', fn() => new Digest($this->db, $this->alerts(), $this->warmUp(), $this->blocklists()->usesSpamhaus(), $this->clock())); }
+
+    private function runner(): CheckRunner
+    {
+        return $this->once('runner', function () {
+            $dns = $this->resolver();
+            return new CheckRunner(
+                $this->db,
+                new DomainChecker($dns, $this->k['server_ip'], $this->k['helo_name']),
+                new ServerChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->k['probe_hosts'] ?? ServerChecker::DEFAULT_PROBES, $this->deps['probe'] ?? null),
+            );
+        });
+    }
+
+    private function dnsConfigured(): bool { return ($this->k['server_ip'] ?? '') !== '' && ($this->k['helo_name'] ?? '') !== ''; }
+
+    /** @return array<string, array<string, callable(): ?string>> */
+    public function tasks(): array
+    {
+        return [
+            'hourly' => [
+                'purge_suppressions' => fn() => $this->purgeSuppressions(),
+                'purge_dns_cache' => fn() => $this->purgeDnsCache(),
+                'circuit_breaker' => fn() => $this->runBreaker(),
+                'throttle' => fn() => $this->runThrottle(),
+                'blocklist_recheck' => fn() => $this->recheckBlocklists(),
+            ],
+            'sixhourly' => [
+                'domain_checks' => fn() => $this->domainChecks(),
+                'server_checks' => fn() => $this->serverChecks(),
+            ],
+            'daily' => [
+                'blocklist_check' => fn() => $this->blocklistCheck(),
+                'warmup_advance' => fn() => $this->warmUp()->advance()['detail'],
+                'retention' => fn() => $this->retention(),
+                'digest' => fn() => $this->sendDigest(),
+            ],
+        ];
+    }
+
+    private function purgeSuppressions(): string { return (new Suppressions($this->db))->purgeExpired() . ' removed'; }
+
+    private function purgeDnsCache(): string
+    {
+        // Verdicts live an hour at most; a day-old row is dead weight.
+        return $this->db->query('DELETE FROM dns_cache WHERE checked_at < ?', [gmdate('Y-m-d H:i:s', ($this->clock())() - 86400)])->rowCount() . ' removed';
+    }
+
+    private function runBreaker(): string
+    {
+        $paused = array_filter($this->breaker()->evaluate(), fn($r) => $r['state'] === 'paused');
+        return count($paused) . ' paused';
+    }
+
+    private function runThrottle(): string
+    {
+        $r = $this->throttle()->run();
+        return implode(', ', array_map(fn($g, $s) => "$g level {$s['level']}", array_keys($r['groups']), $r['groups'])) . ($r['written'] ? ', fragment rewritten' : '');
+    }
+
+    private function recheckBlocklists(): string
+    {
+        if (($this->k['server_ip'] ?? '') === '') return 'skipped, server_ip not set';
+        return count($this->blocklists()->check(true)) . ' listed zones rechecked';
+    }
+
+    private function blocklistCheck(): string
+    {
+        if (($this->k['server_ip'] ?? '') === '') return 'skipped, server_ip not set';
+        $r = $this->blocklists()->check();
+        $n = array_count_values(array_column($r, 'status'));
+        return ($n['listed'] ?? 0) . ' listed, ' . ($n['clear'] ?? 0) . ' clear, ' . ($n['unknown'] ?? 0) . ' unknown'
+            . ($this->blocklists()->usesSpamhaus() ? '' : ', Spamhaus skipped (no key)');
+    }
+
+    private function retention(): string
+    {
+        $r = (new Retention($this->db))->run((int) ($this->k['retention_days'] ?? 30), ($this->clock())());
+        return "{$r['messages']} messages and {$r['events']} events deleted";
+    }
+
+    private function sendDigest(): string
+    {
+        if (($this->k['alert_email'] ?? '') === '') return 'skipped, alert_email not set';
+        $d = $this->digest()->build();
+        $r = $this->notifier()->email($d['subject'], $d['body']);
+        if ($r['email'] !== true) throw new \RuntimeException('the digest email could not be handed to sendmail: ' . implode('; ', $r['errors']));
+        return 'sent';
+    }
+
+    private function domainChecks(): string
+    {
+        if (!$this->dnsConfigured()) return 'skipped, server_ip or helo_name not set';
+        $errors = [];
+        $n = 0;
+        foreach ($this->db->all('SELECT name, status FROM domains ORDER BY id') as $d) {
+            try {
+                $out = $this->runner()->runDomain($d['name']);
+                $n++;
+                if ($out === null || $d['status'] !== 'active') continue;
+                $this->alertDomain($d['name'], $out['results']);
+            } catch (\Throwable $e) {
+                $errors[] = $d['name'] . ': ' . $e->getMessage();
+            }
+        }
+        if ($errors !== []) throw new \RuntimeException(implode('; ', $errors));
+        return "$n domains checked";
+    }
+
+    /** @param list<\App\Dns\CheckResult> $results */
+    private function alertDomain(string $name, array $results): void
+    {
+        $bad = fn(string $status) => array_filter($results, fn($r) => $r->status === $status);
+        $lines = function (array $rs): string {
+            $t = [];
+            foreach ($rs as $r) $t[] = "- {$r->name}: {$r->message}" . ($r->expected !== null ? "\n  Publish: {$r->expected}" : '');
+            return implode("\n", $t);
+        };
+        $title = "DNS for $name";
+        if ($bad('fail') !== []) $this->alerts()->report("dns:$name", Alerts::FAIL, "$title is broken", $lines($bad('fail') + $bad('warn')));
+        elseif ($bad('warn') !== []) $this->alerts()->report("dns:$name", Alerts::WARN, "$title needs attention", $lines($bad('warn')));
+        elseif ($bad('unknown') === []) $this->alerts()->report("dns:$name", Alerts::OK, $title, "All checks for $name pass.");
+        // Only lookups that could not finish: say nothing, a flaky resolver is not a broken record.
+    }
+
+    private function serverChecks(): string
+    {
+        if (!$this->dnsConfigured()) return 'skipped, server_ip or helo_name not set';
+        $results = $this->runner()->runServer();
+        foreach ($results as $r) {
+            $state = match ($r->status) { 'fail' => Alerts::FAIL, 'warn' => Alerts::WARN, 'pass' => Alerts::OK, default => null };
+            if ($state === null) continue;
+            $this->alerts()->report("server:{$r->name}", $state, "Server check {$r->name}", $r->message . ($r->expected !== null ? "\nFix: {$r->expected}" : ''));
+        }
+        return count($results) . ' checks';
+    }
+}

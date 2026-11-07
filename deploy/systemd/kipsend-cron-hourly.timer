@@ -1,0 +1,13 @@
+# Sample unit. Enable with: systemctl enable --now kipsend-cron-hourly.timer
+[Unit]
+Description=Kipsend hourly task
+
+[Timer]
+Unit=kipsend-cron@hourly.service
+OnCalendar=*-*-* *:07:00
+# Run a missed slot once after downtime instead of skipping it.
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,6 @@
 <?php // app/src/Mail/SendService.php
 namespace App\Mail;
+use App\Ops\WarmUp;
 use Kip\Database;
 
 /**
@@ -43,6 +44,14 @@ final class SendService
             throw new ApiError(403, 'domain_not_allowed', 'This API key cannot send for that domain.');
         }
 
+        // A tripped circuit breaker refuses new mail until an operator resumes it.
+        if (($domain['paused_at'] ?? null) !== null) {
+            throw new ApiError(503, 'sending_paused', "Sending for '$domainName' is paused: " . ($domain['paused_reason'] ?? 'an operator paused it.'));
+        }
+        if (($key['paused_at'] ?? null) !== null) {
+            throw new ApiError(503, 'sending_paused', 'Sending for this API key is paused: ' . ($key['paused_reason'] ?? 'an operator paused it.'));
+        }
+
         $recipients = self::recipients($in['to'] ?? null);
         $subject = $in['subject'] ?? null;
         if (!is_string($subject) || trim($subject) === '' || strlen($subject) > 900) {
@@ -79,6 +88,11 @@ final class SendService
         )['n'] ?? 0);
         if ($used + count($sendable) > (int) $key['daily_limit']) {
             throw new ApiError(429, 'daily_limit', 'This API key has reached its daily sending limit.');
+        }
+        // The warm-up cap is global: a new IP earns volume day by day. Null means switched off.
+        $cap = WarmUp::currentCap($this->db);
+        if ($cap !== null && $sendable !== [] && WarmUp::sentToday($this->db, time()) + count($sendable) > $cap) {
+            throw new ApiError(429, 'warmup_limit', "The server is still warming up and has reached today's sending limit of $cap. Try again tomorrow.");
         }
         $this->enforceRecipientCap($sendable);
 

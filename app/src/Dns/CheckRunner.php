@@ -5,13 +5,13 @@ use Kip\Database;
 
 /**
  * Runs the checks, stores the latest verdicts, and activates a pending domain
- * once DKIM, SPF and the bounce MX all pass. The reverse never happens here:
+ * once DKIM, SPF, bounce SPF and the bounce MX all pass. The reverse never happens here:
  * a failure on an active domain is recorded but does not deactivate it, since
  * pausing a live sender is a decision for the alerting layer, not a DNS blip.
  */
 final class CheckRunner
 {
-    private const GATE = ['dkim', 'spf', 'bounce_mx'];
+    private const GATE = ['dkim', 'spf', 'spf_bounce', 'bounce_mx'];
 
     public function __construct(private Database $db, private DomainChecker $domains, private ServerChecker $server) {}
 

@@ -110,7 +110,7 @@ final class DkimAndRunnerTest extends TestCase
         return [
             'ks202611._domainkey.example.test' => ['TXT' => ['v=DKIM1; k=rsa; p=' . $publicKey]],
             'example.test' => ['TXT' => ['v=spf1 ip4:192.0.2.10 -all']],
-            'bounces.example.test' => ['MX' => ['10 mail.sender.test.']],
+            'bounces.example.test' => ['TXT' => ['v=spf1 ip4:192.0.2.10 -all'], 'MX' => ['10 mail.sender.test.']],
             'mail.sender.test' => ['A' => ['192.0.2.10']],
         ];
     }

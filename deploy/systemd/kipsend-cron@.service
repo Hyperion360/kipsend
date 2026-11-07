@@ -1,0 +1,15 @@
+# Sample unit. Nothing installs or enables it; the deploy slice does.
+# One run of a scheduled task: kipsend-cron@hourly, @sixhourly or @daily.
+[Unit]
+Description=Kipsend scheduled task (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=kipsend
+WorkingDirectory=/opt/kipsend
+EnvironmentFile=/etc/kipsend/env
+ExecStart=/usr/bin/php /opt/kipsend/bin/kipsend-cron %i
+# A stuck lookup must not pile up runs.
+TimeoutStartSec=15min
+Nice=10

@@ -1,0 +1,107 @@
+<?php // app/src/Ops/WarmUp.php
+namespace App\Ops;
+use Kip\Database;
+
+/**
+ * A global daily send cap that grows on its own while mail stays healthy.
+ * A new IP has no reputation, so it earns volume: the cap doubles after each
+ * healthy day that actually used most of it, halves after an unhealthy day,
+ * and holds when the day was too quiet to prove anything.
+ *
+ * The cap lives in settings under 'warmup_cap': a number, or 'off' for no cap.
+ * With no row at all the starting value applies, so a fresh install is never
+ * uncapped by accident.
+ */
+final class WarmUp
+{
+    public const DEFAULT_START = 50;
+    public const DEFAULT_MAX = 20000;
+    public const OFF = 'off';
+    private const HEALTHY_BOUNCE = 0.02;
+    private const HEALTHY_COMPLAINT = 0.0005;
+    private const USE_NEEDED = 0.8;
+
+    private Settings $settings;
+    /** @var \Closure(): int */
+    private \Closure $clock;
+
+    public function __construct(private Database $db, private int $start = self::DEFAULT_START, private int $max = self::DEFAULT_MAX, ?callable $clock = null, private ?Alerts $alerts = null)
+    {
+        $this->settings = new Settings($db);
+        $this->clock = $clock !== null ? \Closure::fromCallable($clock) : time(...);
+    }
+
+    /** The cap in force today, or null when warm-up is off. Also used by the send path. */
+    public static function currentCap(Database $db, int $default = self::DEFAULT_START): ?int
+    {
+        $v = (new Settings($db))->get('warmup_cap');
+        if ($v === null) return $default;
+        return $v === self::OFF ? null : max(1, (int) $v);
+    }
+
+    /** Messages that count against today's cap. */
+    public static function sentToday(Database $db, int $now): int
+    {
+        return RateWindow::measure($db, null, null, gmdate('Y-m-d 00:00:00', $now))['sends'];
+    }
+
+    public function cap(): ?int { return self::currentCap($this->db, $this->start); }
+
+    public function set(int $cap): void { $this->settings->set('warmup_cap', (string) max(1, $cap), ($this->clock)()); }
+
+    public function off(): void { $this->settings->set('warmup_cap', self::OFF, ($this->clock)()); }
+
+    /** @return array{cap:?int,start:int,max:int,used_today:int,last_day:?string,last_action:?string} */
+    public function status(): array
+    {
+        return [
+            'cap' => $this->cap(), 'start' => $this->start, 'max' => $this->max,
+            'used_today' => self::sentToday($this->db, ($this->clock)()),
+            'last_day' => $this->settings->get('warmup_last_day'),
+            'last_action' => $this->settings->get('warmup_last_action'),
+        ];
+    }
+
+    /**
+     * Judges one finished UTC day (yesterday unless told otherwise) and moves
+     * the cap. Safe to run twice: a day is judged once.
+     *
+     * @return array{action:string,cap:?int,day:string,detail:string} action is raised, lowered, held, skipped or off
+     */
+    public function advance(?string $day = null): array
+    {
+        $now = ($this->clock)();
+        $day ??= gmdate('Y-m-d', $now - 86400);
+        $cap = $this->cap();
+        if ($cap === null) return ['action' => 'off', 'cap' => null, 'day' => $day, 'detail' => 'Warm-up is switched off.'];
+        if ($this->settings->get('warmup_last_day') !== null && $this->settings->get('warmup_last_day') >= $day) {
+            return ['action' => 'skipped', 'cap' => $cap, 'day' => $day, 'detail' => "$day was already judged."];
+        }
+
+        $m = RateWindow::measure($this->db, null, null, "$day 00:00:00", gmdate('Y-m-d 00:00:00', strtotime("$day 00:00:00 UTC") + 86400));
+        $bounce = $m['sends'] > 0 ? $m['bounces'] / $m['sends'] : 0.0;
+        $complaint = $m['sends'] > 0 ? $m['complaints'] / $m['sends'] : 0.0;
+        $used = $m['sends'] / max(1, $cap);
+
+        if ($m['sends'] > 0 && ($bounce >= self::HEALTHY_BOUNCE || $complaint >= self::HEALTHY_COMPLAINT)) {
+            $new = max($this->start, intdiv($cap, 2));
+            $action = 'lowered';
+            $detail = sprintf('%s was unhealthy (%d of %d bounced, %d spam reports), so the daily cap goes from %d to %d.', $day, $m['bounces'], $m['sends'], $m['complaints'], $cap, $new);
+        } elseif ($used >= self::USE_NEEDED) {
+            $new = min($this->max, $cap * 2);
+            $action = $new > $cap ? 'raised' : 'held';
+            $detail = $new > $cap
+                ? sprintf('%s was healthy and used %d of %d, so the daily cap goes from %d to %d.', $day, $m['sends'], $cap, $cap, $new)
+                : "$day was healthy and the cap is already at its maximum ($cap).";
+        } else {
+            $new = $cap;
+            $action = 'held';
+            $detail = sprintf('%s used only %d of %d, too little to prove anything, so the daily cap stays at %d.', $day, $m['sends'], $cap, $cap);
+        }
+        $this->settings->set('warmup_cap', (string) $new, $now);
+        $this->settings->set('warmup_last_day', $day, $now);
+        $this->settings->set('warmup_last_action', $detail, $now);
+        $this->alerts?->report('warmup', $action === 'lowered' ? Alerts::WARN : Alerts::OK, 'Daily sending cap was lowered', $detail);
+        return ['action' => $action, 'cap' => $new, 'day' => $day, 'detail' => $detail];
+    }
+}

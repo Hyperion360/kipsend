@@ -1,0 +1,13 @@
+# Sample unit. Enable with: systemctl enable --now kipsend-cron-sixhourly.timer
+[Unit]
+Description=Kipsend sixhourly task
+
+[Timer]
+Unit=kipsend-cron@sixhourly.service
+OnCalendar=*-*-* 00/6:17:00
+# Run a missed slot once after downtime instead of skipping it.
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

@@ -40,6 +40,8 @@ final class DomainChecker
             : $this->dkim('dkim', $name, $primary);
         if ($signing !== null && $next !== null) $out[] = $this->dkim('dkim_next', $name, $next);
         $out[] = $this->spf($name);
+        // Receivers evaluate SPF on the envelope sender, which is the bounce domain.
+        $out[] = $this->spf($bounce, 'spf_bounce');
         $out[] = $this->bounceMx($bounce);
         $out[] = $this->dmarc($name);
         $out[] = $this->alignment($name, $bounce);
@@ -74,15 +76,15 @@ final class DomainChecker
             : "A DKIM record exists at $host, but its key is different from ours.", $expected);
     }
 
-    private function spf(string $domain): CheckResult
+    private function spf(string $domain, string $check = 'spf'): CheckResult
     {
         $ip = $this->serverIp;
         $r = $this->dns->query($domain, 'TXT');
-        if ($this->lookupFailed($r)) return $this->unknown('spf', $domain);
+        if ($this->lookupFailed($r)) return $this->unknown($check, $domain);
         $records = self::spfRecords($r['records']);
         $ours = (str_contains($ip, ':') ? 'ip6:' : 'ip4:') . $ip;
         if ($records === []) {
-            return new CheckResult('spf', CheckResult::FAIL, "$domain has no SPF record.", "v=spf1 $ours -all");
+            return new CheckResult($check, CheckResult::FAIL, "$domain has no SPF record.", "v=spf1 $ours -all");
         }
         if (count($records) > 1) {
             // Two SPF records make every check a permanent error (RFC 7208, section 4.5).
@@ -95,26 +97,26 @@ final class DomainChecker
             }
             $terms = array_keys($terms);
             if (!in_array($ours, $terms, true)) array_unshift($terms, $ours);
-            return new CheckResult('spf', CheckResult::FAIL, "$domain has " . count($records) . ' SPF records; there must be exactly one.', 'v=spf1 ' . implode(' ', $terms) . ' ~all');
+            return new CheckResult($check, CheckResult::FAIL, "$domain has " . count($records) . ' SPF records; there must be exactly one.', 'v=spf1 ' . implode(' ', $terms) . ' ~all');
         }
 
         $ctx = ['lookups' => 0, 'found' => false, 'incomplete' => false, 'deep' => false, 'seen' => [], 'broken' => []];
         $all = $this->walkSpf($domain, $records[0], 0, $ctx);
         $fixed = preg_replace('/^v=spf1\s*/i', "v=spf1 $ours ", trim($records[0]));
         if (!$ctx['found']) {
-            if ($ctx['incomplete']) return $this->unknown('spf', $domain, 'An include could not be looked up, so the SPF record could not be fully checked.');
-            return new CheckResult('spf', CheckResult::FAIL, "The SPF record for $domain does not allow this server ($ip).", rtrim($fixed));
+            if ($ctx['incomplete']) return $this->unknown($check, $domain, 'An include could not be looked up, so the SPF record could not be fully checked.');
+            return new CheckResult($check, CheckResult::FAIL, "The SPF record for $domain does not allow this server ($ip).", rtrim($fixed));
         }
         if ($ctx['lookups'] > self::SPF_LOOKUP_LIMIT || $ctx['deep']) {
-            return new CheckResult('spf', CheckResult::WARN, "The SPF record needs {$ctx['lookups']} DNS lookups; the limit is 10. Receivers may reject it. Remove includes you no longer use.");
+            return new CheckResult($check, CheckResult::WARN, "The SPF record needs {$ctx['lookups']} DNS lookups; the limit is 10. Receivers may reject it. Remove includes you no longer use.");
         }
         if ($ctx['broken'] !== []) {
-            return new CheckResult('spf', CheckResult::WARN, 'The SPF record includes ' . $ctx['broken'][0] . ', which has no SPF record. Receivers treat that as an error.');
+            return new CheckResult($check, CheckResult::WARN, 'The SPF record includes ' . $ctx['broken'][0] . ', which has no SPF record. Receivers treat that as an error.');
         }
         if ($all === null || !in_array($all, ['-', '~'], true)) {
-            return new CheckResult('spf', CheckResult::WARN, 'The SPF record allows this server but does not end in -all or ~all, so it does not tell receivers what to do with other senders.', rtrim($records[0]) . ' ~all');
+            return new CheckResult($check, CheckResult::WARN, 'The SPF record allows this server but does not end in -all or ~all, so it does not tell receivers what to do with other senders.', rtrim($records[0]) . ' ~all');
         }
-        return new CheckResult('spf', CheckResult::PASS, "The SPF record for $domain allows this server.");
+        return new CheckResult($check, CheckResult::PASS, "The SPF record for $domain allows this server.");
     }
 
     /**

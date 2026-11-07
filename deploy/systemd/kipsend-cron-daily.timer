@@ -1,0 +1,13 @@
+# Sample unit. Enable with: systemctl enable --now kipsend-cron-daily.timer
+[Unit]
+Description=Kipsend daily task
+
+[Timer]
+Unit=kipsend-cron@daily.service
+OnCalendar=*-*-* 00:30:00 UTC
+# Run a missed slot once after downtime instead of skipping it.
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

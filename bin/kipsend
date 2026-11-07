@@ -9,6 +9,8 @@
 //   kipsend dkim:write-config
 //   kipsend domain:check <domain>
 //   kipsend server:check
+//   kipsend resume domain|key <name>
+//   kipsend warmup:status | warmup:set <n> | warmup:off
 declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -75,15 +77,38 @@ switch ($cmd) {
         $out = kipsendRunner($db, $config)->runDomain($a);
         if ($out === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
         kipsendPrint($out['results']);
-        if ($out['activated']) echo "\nDKIM, SPF and the bounce MX all pass: $a is now active.\n";
+        if ($out['activated']) echo "\nDKIM, SPF, bounce SPF and the bounce MX all pass: $a is now active.\n";
         break;
     case 'server:check':
         $k = $config['kipsend'];
         if (($k['server_ip'] ?? '') === '' || ($k['helo_name'] ?? '') === '') { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
         kipsendPrint(kipsendRunner($db, $config)->runServer());
         break;
+    case 'resume':
+        // Pauses by the circuit breaker are lifted only here, never by time.
+        if (!in_array($a, ['domain', 'key'], true) || $b === null) { fwrite(STDERR, "usage: kipsend resume domain|key <name>\n"); exit(2); }
+        $n = (new App\Ops\Services($db, $config))->breaker()->resume($a, $b);
+        if ($n === 0) { fwrite(STDERR, "nothing to resume: no paused $a named $b\n"); exit(1); }
+        echo "resumed $n $a" . ($n === 1 ? '' : 's') . " named $b. Rates are judged only on mail sent from now on.\n";
+        break;
+    case 'warmup:status':
+        $s = (new App\Ops\Services($db, $config))->warmUp()->status();
+        echo 'daily cap:   ' . ($s['cap'] === null ? 'off (no cap)' : $s['cap']) . "\n";
+        echo "sent today:  {$s['used_today']}\n";
+        echo "starts at {$s['start']}, tops out at {$s['max']}\n";
+        echo 'last judged: ' . ($s['last_day'] ?? 'never') . ($s['last_action'] !== null ? "\n  {$s['last_action']}" : '') . "\n";
+        break;
+    case 'warmup:set':
+        if ($a === null || !ctype_digit($a) || (int) $a < 1) { fwrite(STDERR, "usage: kipsend warmup:set <n>\n"); exit(2); }
+        (new App\Ops\Services($db, $config))->warmUp()->set((int) $a);
+        echo "daily cap set to $a\n";
+        break;
+    case 'warmup:off':
+        (new App\Ops\Services($db, $config))->warmUp()->off();
+        echo "daily cap is off: nothing limits sending except each key's own limit\n";
+        break;
     default:
-        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check\n");
+        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, resume, warmup:status, warmup:set, warmup:off\n");
         exit(2);
 }
 

@@ -28,6 +28,22 @@ return [
         'dkim_dir' => getenv('KIPSEND_DKIM_DIR') ?: $dataDir . '/dkim',
         // "host:port" targets for the outbound port 25 test; the first one reached is enough.
         'probe_hosts' => ['gmail-smtp-in.l.google.com:25'],
+        // Operations layer (bin/kipsend-cron). Alerts leave on two independent paths:
+        // an email through the local sendmail and a plain-text HTTP POST (ntfy-style).
+        'alert_email' => getenv('KIPSEND_ALERT_EMAIL') ?: '',
+        'alert_from' => getenv('KIPSEND_ALERT_FROM') ?: (getenv('KIPSEND_HELO_NAME') ? 'alerts@' . getenv('KIPSEND_HELO_NAME') : ''),
+        'alert_webhook_url' => getenv('KIPSEND_ALERT_WEBHOOK_URL') ?: '',
+        // Generated Postfix throttle files land here; the deploy script reloads Postfix.
+        'postfix_dir' => getenv('KIPSEND_POSTFIX_DIR') ?: $dataDir . '/postfix',
+        'retention_days' => 30, // messages and delivery events; suppressions and daily_stats are kept
+        'warmup_start' => 50,    // first daily cap; doubles after each healthy day that used 80 percent of it
+        'warmup_max' => 20000,
+        // Circuit breaker overrides (defaults in App\Ops\CircuitBreaker::DEFAULTS).
+        'breaker' => [],
+        // Blocklists: Spamhaus is checked only when a (free) DQS key is set.
+        'spamhaus_dqs_key' => getenv('KIPSEND_SPAMHAUS_DQS_KEY') ?: '',
+        'blocklist_zones' => ['b.barracudacentral.org', 'bl.spamcop.net', 'dnsbl.dronebl.org', 'psbl.surriel.com'],
+        'blocklist_removal_urls' => [], // zone => page, merged over the built-in defaults
     ],
     'admin'   => ['enabled' => true],   // /admin CRUD panel, gate: users.is_admin = 1
     'uploads' => ['dir' => __DIR__ . '/public/uploads'],
