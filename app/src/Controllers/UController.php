@@ -48,18 +48,13 @@ final class UController
      */
     private function unsubscribe(string $email, int $domainId): void
     {
-        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
-        try {
+        \App\Support\Tx::run($this->db, function () use ($email, $domainId) {
             $before = $this->suppressions->among([$email])[$email] ?? null;
             $this->suppressions->addPermanent($email, 'unsubscribe', 'one_click');
             if ($before === null || $before === 'soft_bounce') {
                 $this->events->emit('suppression.added', $domainId, null, ['email' => $email, 'reason' => 'unsubscribe', 'source' => 'one_click', 'detail' => null]);
             }
-            $this->db->commit();
-        } catch (\Throwable $t) {
-            $this->db->rollBack();
-            throw $t;
-        }
+        });
     }
 
     /** @return array{to_email:string,domain_id:int}|null */
