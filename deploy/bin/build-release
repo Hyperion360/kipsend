@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Builds the release tarball you copy to the server. Run it on your own machine, not the server.
+#
+#   deploy/bin/build-release                 # writes build/kipsend-<version>.tar.gz
+#   deploy/bin/build-release /some/folder    # writes it there instead
+#
+# It copies the app (honoring .gitignore, and without .git, research notes, tests, databases, node_modules and your
+# filled-in deploy/env), runs "composer install --no-dev --optimize-autoloader" on the copy,
+# and packs the result with vendor/ included. The server then needs no Composer, Packagist
+# or git access: install.sh unpacks the tarball and installs it.
+# Needs: PHP 8.3+, Composer, rsync and tar on this machine, and network access for Composer
+# (free) to fetch the framework while building. Nothing is sent anywhere.
+set -euo pipefail
+
+SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+OUT=${1:-$SRC/build}
+for tool in php composer rsync tar; do
+    command -v "$tool" >/dev/null || { echo "ERROR: $tool is required on this machine" >&2; exit 1; }
+done
+php -r 'exit(PHP_VERSION_ID >= 80300 ? 0 : 1);' || { echo "ERROR: PHP 8.3 or newer is required to build (composer checks it)" >&2; exit 1; }
+
+if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
+    VERSION=$(git -C "$SRC" describe --tags --always --dirty 2>/dev/null || date +%Y%m%d%H%M%S)
+else
+    VERSION=$(date +%Y%m%d%H%M%S)
+fi
+VERSION=${VERSION//[^A-Za-z0-9._-]/-}
+NAME=kipsend-$VERSION
+
+STAGE=$(mktemp -d "${TMPDIR:-/tmp}/kipsend-build.XXXXXX")
+trap 'rm -rf "$STAGE"' EXIT
+mkdir -p "$STAGE/$NAME" "$OUT"
+
+rsync -a \
+    --exclude '.git/' --exclude '.gitignore' --exclude 'vendor/' --exclude 'build/' \
+    --exclude 'research/' --exclude 'docs/superpowers/' --exclude 'tests/' \
+    --exclude '*.sqlite*' --exclude 'node_modules/' \
+    --exclude 'deploy/env' --exclude '.env' --exclude '.phpunit.result.cache' --exclude 'phpunit.xml' \
+    --exclude 'qa-full-reports/' --exclude 'daily-qa-reports/' --exclude 'TODOS.md' --exclude 'handoff-*.md' \
+    --exclude '.DS_Store' \
+    --filter=':- .gitignore' \
+    --exclude 'public/uploads/' --exclude '*.log' \
+    "$SRC/" "$STAGE/$NAME/"
+
+(cd "$STAGE/$NAME" && composer install --no-dev --optimize-autoloader --no-interaction --no-progress --quiet)
+if grep -q '"name": "phpunit/phpunit"' "$STAGE/$NAME/vendor/composer/installed.json"; then
+    echo "ERROR: development packages ended up in vendor/" >&2; exit 1
+fi
+echo "$VERSION" >"$STAGE/$NAME/RELEASE"
+
+# The tarball holds the files at its top level (no wrapping folder), so install.sh can
+# unpack it anywhere. COPYFILE_DISABLE keeps macOS from adding ._ files.
+TARBALL=$OUT/$NAME.tar.gz
+COPYFILE_DISABLE=1 tar -czf "$TARBALL" -C "$STAGE/$NAME" .
+echo "Built $TARBALL ($(du -h "$TARBALL" | cut -f1))"
+echo "On the server:"
+echo "  mkdir kipsend && tar -xzf $(basename "$TARBALL") -C kipsend && cd kipsend"
+echo "  cp deploy/env.example deploy/env   # then fill it in"
+echo "  sudo KIPSEND_CONFIRM=yes ./deploy/install.sh"

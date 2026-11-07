@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# Kipsend installer for a fresh Debian 12 or Ubuntu 24.04 server. Review before running.
+# Kipsend installer for a fresh Ubuntu 24.04 LTS server. Review before running.
 #
 #   sudo KIPSEND_CONFIRM=yes ./deploy/install.sh           # install and configure, start nothing
 #   sudo KIPSEND_CONFIRM=yes ./deploy/install.sh --start   # also enable and start everything
+#   sudo KIPSEND_CONFIRM=yes ./deploy/install.sh --release /root/kipsend-1.0.tar.gz
+#
+# The code arrives as a release tarball built on your own machine with deploy/bin/build-release
+# (vendor/ included), so the server needs no Composer, Packagist or git access. Either unpack
+# the tarball and run this script from inside it, or pass its path with --release.
 #
 # Safe to run again: each step checks before it changes anything, and a config file that
 # differs from the template is copied to <file>.kipsend-bak-<time> first.
-# Costs: apt downloads and a Packagist download (free). It never contacts a paid service
-# and never runs certbot; issuing the certificate is a step you run yourself.
+# Costs: apt downloads (free). It never contacts a paid service and never runs certbot;
+# issuing the certificate is a step you run yourself.
 set -euo pipefail
 
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-DEPLOY=$SRC/deploy
+RELEASE=""
 APP_DIR=/opt/kipsend
 DATA_DIR=/var/lib/kipsend
 ENV_DEST=/etc/kipsend/env
@@ -19,16 +24,24 @@ LIBEXEC=/usr/local/libexec/kipsend
 PHP_VER=8.3
 START=no
 STAMP=$(date +%Y%m%d%H%M%S)
+TMPSRC=""
+# One cleanup for every exit path: the apt start-blocker and an unpacked release.
+cleanup() {
+    rm -f /usr/sbin/policy-rc.d
+    [[ -z $TMPSRC ]] || rm -rf "$TMPSRC"
+}
+trap cleanup EXIT
 
 step() { printf '\n==> %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-for arg in "$@"; do
-    case "$arg" in
-        --start) START=yes ;;
-        -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 0 ;;
-        *) die "unknown option: $arg (try --help)" ;;
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --start) START=yes; shift ;;
+        --release) RELEASE=${2:-}; [[ -n $RELEASE ]] || die "--release needs the path of a tarball"; shift 2 ;;
+        -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        *) die "unknown option: $1 (try --help)" ;;
     esac
 done
 
@@ -38,10 +51,24 @@ step "Checking the machine and the settings"
 [[ ${KIPSEND_CONFIRM:-} == yes ]] || die "this changes the whole server. Re-run with KIPSEND_CONFIRM=yes after reading this script."
 # shellcheck disable=SC1091
 . /etc/os-release
-case "${ID}-${VERSION_ID}" in
-    debian-12|ubuntu-24.04) note "OS: $PRETTY_NAME" ;;
-    *) die "only Debian 12 and Ubuntu 24.04 are supported (this is $PRETTY_NAME)" ;;
-esac
+[[ ${ID}-${VERSION_ID} == ubuntu-24.04 ]] || die "only Ubuntu 24.04 LTS is supported (this is $PRETTY_NAME). It ships PHP 8.3, which the app needs."
+note "OS: $PRETTY_NAME"
+
+# The code to install: a release tarball (unpacked to a scratch folder) or the folder this
+# script came from, which must already hold a production vendor/ (from build-release).
+if [[ -n $RELEASE ]]; then
+    [[ -f $RELEASE ]] || die "release tarball not found: $RELEASE"
+    SRC=$(mktemp -d /var/tmp/kipsend-release.XXXXXX)
+    TMPSRC=$SRC
+    tar -xzf "$RELEASE" -C "$SRC" --no-same-owner
+    note "unpacked $RELEASE"
+fi
+DEPLOY=$SRC/deploy
+[[ -f $DEPLOY/install.sh && -f $SRC/bin/kipsend ]] || die "$SRC does not look like a Kipsend release"
+[[ -f $SRC/vendor/autoload.php ]] || die "no vendor/ folder in $SRC. Build a release on your own machine with deploy/bin/build-release and use that."
+if grep -q '"name": "phpunit/phpunit"' "$SRC/vendor/composer/installed.json" 2>/dev/null; then
+    die "vendor/ in $SRC holds development packages. Build a release with deploy/bin/build-release (it installs without them)."
+fi
 
 ENV_SRC=${KIPSEND_ENV_FILE:-$DEPLOY/env}
 [[ -f $ENV_SRC ]] || die "$ENV_SRC not found. Copy deploy/env.example to deploy/env and fill it in."
@@ -55,7 +82,7 @@ envval() {
 }
 HELO_NAME=$(envval KIPSEND_HELO_NAME)
 PUBLIC_HOST=$(envval KIPSEND_PUBLIC_HOST)
-BOUNCE_DOMAINS=$(envval KIPSEND_BOUNCE_DOMAINS)
+SEED_BOUNCE_DOMAINS=$(envval KIPSEND_BOUNCE_DOMAINS)
 BIND_ADDRESS=$(envval KIPSEND_BIND_ADDRESS)
 SERVER_IP=$(envval KIPSEND_SERVER_IP)
 SECRET=$(envval KIPSEND_SECRET)
@@ -67,14 +94,13 @@ host_re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 [[ $SERVER_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "KIPSEND_SERVER_IP must be an IPv4 address"
 [[ -z $BIND_ADDRESS || $BIND_ADDRESS =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "KIPSEND_BIND_ADDRESS must be empty or an IPv4 address"
 [[ $SECRET =~ ^[0-9a-f]{64}$ ]] || die "KIPSEND_SECRET must be 64 hex characters (openssl rand -hex 32)"
-[[ -n $BOUNCE_DOMAINS ]] || die "KIPSEND_BOUNCE_DOMAINS is empty"
-for d in $BOUNCE_DOMAINS; do [[ $d =~ $host_re ]] || die "bad bounce domain: $d"; done
+for d in $SEED_BOUNCE_DOMAINS; do [[ $d =~ $host_re ]] || die "bad bounce domain: $d"; done
 [[ $(envval KIP_DATA_DIR) == "$DATA_DIR" ]] || die "KIP_DATA_DIR must be $DATA_DIR (the unit files assume it)"
 [[ $(envval KIPSEND_DKIM_DIR) == "$DATA_DIR/dkim" ]] || die "KIPSEND_DKIM_DIR must be $DATA_DIR/dkim"
 [[ $(envval KIPSEND_POSTFIX_DIR) == "$DATA_DIR/postfix" ]] || die "KIPSEND_POSTFIX_DIR must be $DATA_DIR/postfix"
 grep -Eq '^(KIP_TRUSTED_PROXY|KIPSEND_WEBHOOKS_ALLOW_HTTP)=.+' "$ENV_SRC" && die "KIP_TRUSTED_PROXY and KIPSEND_WEBHOOKS_ALLOW_HTTP are on/off by presence; remove those lines unless you mean them"
 [[ $(envval KIP_BASE_URL) == https://* ]] || die "KIP_BASE_URL must start with https://"
-note "mail name $HELO_NAME, panel $PUBLIC_HOST, bounce domains: $BOUNCE_DOMAINS"
+note "mail name $HELO_NAME, panel $PUBLIC_HOST"
 
 # Copies a template to its place with placeholders filled in. Keeps a backup of a changed file.
 render() { # src dst mode owner:group
@@ -94,23 +120,21 @@ step "Installing packages (no service is started)"
 # Blocks apt from starting daemons while their default config is still in place.
 printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
 chmod 0755 /usr/sbin/policy-rc.d
-trap 'rm -f /usr/sbin/policy-rc.d' EXIT
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 if ! apt-cache policy "php$PHP_VER-cli" | grep -q 'Candidate: [0-9]'; then
-    die "php$PHP_VER is not in this system's package sources. Ubuntu 24.04 has it. On Debian 12 you must add a third-party PHP repository yourself (see docs/deploy.md), then re-run."
+    die "php$PHP_VER is not in this system's package sources. Ubuntu 24.04 has it; check that the 'universe' and 'main' sources are enabled."
 fi
 printf 'postfix postfix/main_mailer_type select No configuration\npostfix postfix/mailname string %s\n' "$HELO_NAME" | debconf-set-selections
 apt-get install -y -qq postfix opendkim opendkim-tools dovecot-core unbound \
     "php$PHP_VER-cli" "php$PHP_VER-fpm" "php$PHP_VER-sqlite3" "php$PHP_VER-curl" "php$PHP_VER-mbstring" \
-    nginx certbot sqlite3 acl rsyslog fail2ban logrotate composer rsync ssl-cert ca-certificates curl bind9-dnsutils netcat-openbsd
+    nginx certbot sqlite3 rsyslog fail2ban logrotate rsync ssl-cert ca-certificates curl bind9-dnsutils netcat-openbsd
 # Packages enable themselves for the next boot. Undo that until --start, so a reboot
 # half way through does not bring up a mail server without TLS or DKIM.
 for u in postfix opendkim dovecot unbound nginx "php$PHP_VER-fpm" fail2ban; do
     systemctl disable "$u" >/dev/null 2>&1 || true
 done
 rm -f /usr/sbin/policy-rc.d
-trap - EXIT
 
 # --- 2. User and folders -------------------------------------------------------
 step "Creating the app user and folders"
@@ -118,23 +142,21 @@ id kipsend >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --no-create
 install -d -m 0755 -o root -g root "$APP_DIR" "$LIBEXEC"
 install -d -m 0750 -o root -g kipsend /etc/kipsend
 install -d -m 0750 -o kipsend -g kipsend "$DATA_DIR" "$DATA_DIR/postfix" /var/log/kipsend
-# The signer reads this folder through its group; the app owns what is inside.
-install -d -m 2750 -o kipsend -g opendkim "$DATA_DIR/dkim"
+# Keys: the signer runs as kipsend too, so this folder is private to that one user.
+install -d -m 0700 -o kipsend -g kipsend "$DATA_DIR/dkim"
 install -d -m 0700 -o root -g root /var/lib/kipsend-apply
 install -d -m 0755 -o root -g root /var/www/certbot
 
 # --- 3. Application code ---------------------------------------------------------
-step "Copying the application to $APP_DIR"
+step "Copying the application and its libraries to $APP_DIR"
 rsync -a --delete \
-    --exclude '.git/' --exclude 'vendor/' --exclude 'tests/' --exclude 'research/' \
+    --exclude '.git/' --exclude 'tests/' --exclude 'research/' \
     --exclude 'docs/superpowers/' --exclude 'deploy/env' --exclude '*.sqlite*' \
     --exclude '.phpunit.result.cache' --exclude 'qa-full-reports/' --exclude 'daily-qa-reports/' \
-    --exclude '.env' --exclude 'TODOS.md' --exclude 'handoff-*.md' \
+    --exclude '.env' --exclude 'TODOS.md' --exclude 'handoff-*.md' --exclude 'node_modules/' \
     "$SRC/" "$APP_DIR/"
 chown -R root:root "$APP_DIR"
-step "Installing PHP libraries with Composer (downloads from Packagist)"
-(cd "$APP_DIR" && COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader --no-interaction --quiet)
-chown -R root:root "$APP_DIR"
+note "PHP libraries came inside the release (vendor/); nothing is downloaded"
 
 # --- 4. Environment file -----------------------------------------------------------
 step "Installing the environment file"
@@ -155,10 +177,18 @@ render "$DEPLOY/postfix/main.cf" /etc/postfix/main.cf 0644 root:root
 render "$DEPLOY/postfix/master.cf" /etc/postfix/master.cf 0644 root:root
 render "$DEPLOY/postfix/header_checks" /etc/postfix/header_checks 0644 root:root
 render "$DEPLOY/postfix/bounce_recipients" /etc/postfix/bounce_recipients 0644 root:root
-{
-    echo "# Written by install.sh from KIPSEND_BOUNCE_DOMAINS. Edit that, then re-run install.sh."
-    for d in $BOUNCE_DOMAINS; do echo "$d kipsend-bounce:"; done
-} >/etc/postfix/bounce_domains
+# Bounce domains: the app writes the list (one per sending domain) and kipsend-apply
+# rebuilds /etc/postfix/bounce_domains from it. Postfix needs a map file to start, so
+# make an empty one now; the optional seed from the env file only gives the app's list a
+# first value, and the app's hourly job replaces the list from its database.
+[[ -f /etc/postfix/bounce_domains ]] || echo "# (no bounce domains yet)" >/etc/postfix/bounce_domains
+if [[ -n $SEED_BOUNCE_DOMAINS && ! -f $DATA_DIR/postfix/kipsend-bounce-domains ]]; then
+    read -ra seed <<<"$SEED_BOUNCE_DOMAINS"
+    printf '%s\n' "${seed[@]}" >"$DATA_DIR/postfix/kipsend-bounce-domains"
+    chown kipsend:kipsend "$DATA_DIR/postfix/kipsend-bounce-domains"
+    chmod 0644 "$DATA_DIR/postfix/kipsend-bounce-domains"
+    note "seeded the bounce domain list with: $SEED_BOUNCE_DOMAINS"
+fi
 postmap hash:/etc/postfix/bounce_domains
 # Seed the provider routing map so Postfix can start; kipsend-apply replaces it.
 [[ -f /etc/postfix/kipsend-transport ]] || echo "# (every provider is at full speed)" >/etc/postfix/kipsend-transport
@@ -182,9 +212,12 @@ step "Configuring OpenDKIM"
 render "$DEPLOY/opendkim/opendkim.conf" /etc/opendkim.conf 0644 root:root
 install -d -m 0755 /etc/opendkim
 render "$DEPLOY/opendkim/TrustedHosts" /etc/opendkim/TrustedHosts 0644 root:root
+# Run the signer as kipsend, with its socket in a folder Postfix can reach.
+render "$DEPLOY/systemd/opendkim-kipsend.conf" /etc/systemd/system/opendkim.service.d/kipsend.conf 0644 root:root
+systemctl daemon-reload
 # The signer will not start without both tables, so create empty ones. The app replaces them.
 for t in KeyTable SigningTable; do
-    [[ -f $DATA_DIR/dkim/$t ]] || install -m 0640 -o kipsend -g opendkim /dev/null "$DATA_DIR/dkim/$t"
+    [[ -f $DATA_DIR/dkim/$t ]] || install -m 0600 -o kipsend -g kipsend /dev/null "$DATA_DIR/dkim/$t"
 done
 "$LIBEXEC/apply" || note "apply reported a problem (see above); fix before --start"
 
@@ -240,7 +273,8 @@ if [[ $START != yes ]]; then
            systemctl start nginx
            certbot certonly --webroot -w /var/www/certbot --cert-name kipsend -d $PUBLIC_HOST $( [[ $HELO_NAME != "$PUBLIC_HOST" ]] && echo "-d $HELO_NAME" ) --email YOU@EXAMPLE.COM --agree-tos
       2. Create a login for the legacy site:  kipsend-smtp-user add NAME
-      3. Create the first domain and key (docs/deploy.md), then:
+      3. Open ports 22, 25, 80, 443 and 587 in ufw and nothing else (docs/deploy.md).
+      4. Create the first domain and key (docs/deploy.md), then:
            sudo KIPSEND_CONFIRM=yes $DEPLOY/install.sh --start
 NEXT
     exit 0

@@ -54,4 +54,95 @@ final class DeployTest extends TestCase
         $this->assertMatchesRegularExpression('/^KIPSEND_SECRET=CHANGE_ME$/m', (string) file_get_contents($this->root . '/deploy/env.example'));
         $this->assertDoesNotMatchRegularExpression('/^(KIP_TRUSTED_PROXY|KIPSEND_WEBHOOKS_ALLOW_HTTP)=/m', (string) file_get_contents($this->root . '/deploy/env.example'));
     }
+
+    private function read(string $rel): string { return (string) file_get_contents($this->root . '/' . $rel); }
+
+    public function testOnlyUbuntu2404IsTargeted(): void
+    {
+        foreach ($this->files() as $f) {
+            $this->assertDoesNotMatchRegularExpression('/\bDebian\b/', (string) file_get_contents($f), "$f mentions Debian");
+        }
+        $this->assertStringContainsString('ubuntu-24.04', $this->read('deploy/install.sh'));
+    }
+
+    public function testTheSignerRunsAsTheAppUserOverAUnixSocketWithSafeKeysOn(): void
+    {
+        $conf = $this->read('deploy/opendkim/opendkim.conf');
+        $this->assertMatchesRegularExpression('#^Socket\s+local:/run/opendkim/opendkim\.sock$#m', $conf);
+        $this->assertMatchesRegularExpression('/^RequireSafeKeys\s+true$/m', $conf);
+        $this->assertDoesNotMatchRegularExpression('/^UserID/m', $conf);
+        $drop = $this->read('deploy/systemd/opendkim-kipsend.conf');
+        $this->assertMatchesRegularExpression('/^User=kipsend$/m', $drop);
+        $this->assertMatchesRegularExpression('/^Group=postfix$/m', $drop);
+        $this->assertStringContainsString('smtpd_milters = unix:/run/opendkim/opendkim.sock', $this->read('deploy/postfix/main.cf'));
+        $this->assertStringContainsString('/etc/systemd/system/opendkim.service.d/kipsend.conf', $this->read('deploy/install.sh'));
+        $this->assertStringContainsString('install -d -m 0700 -o kipsend -g kipsend "$DATA_DIR/dkim"', $this->read('deploy/install.sh'));
+    }
+
+    public function testNoAclStepRemains(): void
+    {
+        foreach (['deploy/install.sh', 'deploy/bin/kipsend-apply', 'deploy/verify.sh', 'docs/deploy.md'] as $f) {
+            $this->assertStringNotContainsString('setfacl', $this->read($f), $f);
+        }
+        $this->assertDoesNotMatchRegularExpression('/\bacl\b/', $this->read('deploy/install.sh'));
+    }
+
+    public function testPostfixStaysPublicOnPort25ButRelaysForLoopbackOnlyAndDocsListTheFirewall(): void
+    {
+        $main = $this->read('deploy/postfix/main.cf');
+        $this->assertMatchesRegularExpression('/^inet_interfaces = all$/m', $main);
+        $this->assertMatchesRegularExpression('#^mynetworks = 127\.0\.0\.0/8$#m', $main);
+        $doc = $this->read('docs/deploy.md');
+        foreach ([22, 25, 80, 443, 587] as $port) $this->assertStringContainsString("ufw allow $port/tcp", $doc);
+    }
+
+    public function testBounceDomainsComeFromTheAppNotTheEnvFile(): void
+    {
+        $example = $this->read('deploy/env.example');
+        $this->assertDoesNotMatchRegularExpression('/^KIPSEND_BOUNCE_DOMAINS=/m', $example, 'the env var is only an optional, commented-out seed');
+        $this->assertStringNotContainsString('die "KIPSEND_BOUNCE_DOMAINS', $this->read('deploy/install.sh'));
+        $apply = $this->read('deploy/bin/kipsend-apply');
+        $this->assertStringContainsString('kipsend-bounce-domains', $apply);
+        $this->assertStringContainsString('postmap "hash:$dst"', $apply);
+        $this->assertStringContainsString('kipsend-bounce-domains', $this->read('deploy/systemd/kipsend-apply.path'));
+        $this->assertSame(\App\Mail\BounceDomains::FILE, 'kipsend-bounce-domains');
+    }
+
+    public function testTheHelperRejectsBadBounceLinesAndBuildsTheMapFromGoodOnes(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' || trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        // Run only the validation and map-building pipeline the helper uses, against sample input.
+        $src = $this->read('deploy/bin/kipsend-apply');
+        preg_match("/bad=\\$\\(grep -Pv '([^']+)' \"\\\$work\\/bounce\"/", $src, $m);
+        $this->assertNotEmpty($m, 'bounce validation line not found');
+        $regex = $m[1];
+        $accepts = fn(string $line): bool => preg_match('~' . str_replace('~', '\~', $regex) . '~D', $line) === 1;
+        $this->assertTrue($accepts('bounces.example.com'));
+        $this->assertTrue($accepts('a-b.example.co.uk'));
+        foreach (['', 'nodots', 'Upper.example.com', 'a b.com', '-x.example.com', 'x.example.com kipsend-bounce:', 'a..b.com', 'x.example.com;rm'] as $bad) {
+            if ($bad === '') { $this->assertTrue($accepts($bad)); continue; } // blank lines are allowed
+            $this->assertFalse($accepts($bad), "accepted: $bad");
+        }
+    }
+
+    public function testTheReleaseBuilderExcludesPrivateMaterialAndInstallsWithoutDevPackages(): void
+    {
+        $b = $this->read('deploy/bin/build-release');
+        $this->assertStringContainsString('composer install --no-dev --optimize-autoloader', $b);
+        foreach (['.git/', 'research/', 'docs/superpowers/', 'tests/', '*.sqlite*', 'node_modules/', 'deploy/env'] as $x) {
+            $this->assertStringContainsString("--exclude '$x'", $b, "build-release does not exclude $x");
+        }
+        $this->assertTrue(is_executable($this->root . '/deploy/bin/build-release'));
+        $install = $this->read('deploy/install.sh');
+        $this->assertStringContainsString('--release', $install);
+        $this->assertStringNotContainsString('composer install', $install);
+        $this->assertDoesNotMatchRegularExpression("/--exclude 'vendor\\/'/", $install);
+    }
+
+    public function testNoTrackedDeployFileNamesAnAiToolOrAnotherMailProduct(): void
+    {
+        foreach ($this->files() as $f) {
+            $this->assertDoesNotMatchRegularExpression('/\b(claude|anthropic|chatgpt|copilot|codex|sendgrid|mailgun|postmark|mailchimp|laravel|symfony)\b/i', (string) file_get_contents($f), $f);
+        }
+    }
 }

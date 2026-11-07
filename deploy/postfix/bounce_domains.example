@@ -1,6 +1,6 @@
-# One line per bounce domain, then run: postmap hash:/etc/postfix/bounce_domains
-# The domain is the one the app uses for return addresses (domain:add <domain> [bounce-domain],
-# default bounces.<domain>). Each new sending domain needs a line here: install.sh writes
-# them from KIPSEND_BOUNCE_DOMAINS, and the operator guide covers adding one later.
+# Shape of /etc/postfix/bounce_domains. You do not edit it: the app lists every domain's
+# bounce domain (domain:add <domain> [bounce-domain], default bounces.<domain>) in
+# kipsend-bounce-domains, and kipsend-apply rebuilds this map from that list, runs
+# postmap and reloads Postfix when it changes.
 # The same file feeds relay_domains (key only) and transport_maps (the pipe).
 bounces.example.com kipsend-bounce:

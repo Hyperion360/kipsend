@@ -1,4 +1,4 @@
-# Applies the app's Postfix throttle files and DKIM tables (as root, with strict checks).
+# Applies the app's Postfix throttle files, bounce domain list, suppression list and DKIM tables (as root, with strict checks).
 # Sample unit; started by kipsend-apply.path and kipsend-apply.timer.
 [Unit]
 Description=Kipsend apply generated Postfix and OpenDKIM files

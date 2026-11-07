@@ -42,7 +42,10 @@ listening 25 ':25' && pass "port 25 (inbound bounces)" || fail "port 25 is not l
 listening 587 ':587' && pass "port 587 (submission)" || fail "port 587 is not listening"
 listening 80 ':80' && pass "port 80" || fail "port 80 is not listening"
 listening 443 ':443' && pass "port 443" || fail "port 443 is not listening"
-listening 8891 '127.0.0.1:8891' && pass "signer on 127.0.0.1:8891" || fail "OpenDKIM is not listening on 127.0.0.1:8891"
+SOCK=/run/opendkim/opendkim.sock
+[[ -S $SOCK ]] && pass "signer socket exists ($SOCK)" || fail "no signer socket at $SOCK"
+[[ $(stat -c '%U:%G %a' "$SOCK" 2>/dev/null) == "kipsend:postfix 660" ]] && pass "socket is kipsend:postfix 0660" || fail "socket owner/mode is '$(stat -c '%U:%G %a' "$SOCK" 2>/dev/null)', expected kipsend:postfix 660"
+runuser -u postfix -- test -w "$SOCK" 2>/dev/null && pass "the postfix user can open the socket" || fail "the postfix user cannot open $SOCK"
 listening 53 '127.0.0.1:53' && pass "resolver on 127.0.0.1:53" || fail "Unbound is not listening on 127.0.0.1:53"
 [[ -S /var/spool/postfix/private/auth ]] && pass "Dovecot login socket exists" || fail "no /var/spool/postfix/private/auth"
 
@@ -54,7 +57,7 @@ done
 
 echo "== Postfix settings"
 postfix check 2>&1 | grep -q . && fail "postfix check printed warnings" || pass "postfix check is clean"
-[[ $(pc smtpd_milters) == inet:127.0.0.1:8891 ]] && pass "milter is the local signer" || fail "smtpd_milters is not inet:127.0.0.1:8891"
+[[ $(pc smtpd_milters) == unix:$SOCK ]] && pass "milter is the local signer" || fail "smtpd_milters is not unix:$SOCK"
 [[ $(pc milter_default_action) == tempfail ]] && pass "milter failure defers mail (tempfail)" || fail "milter_default_action is not tempfail"
 [[ $(pc disable_vrfy_command) == yes ]] && pass "VRFY is off" || fail "VRFY is on"
 [[ $(pc maximal_queue_lifetime) == 12h ]] && pass "queue lifetime 12h" || fail "maximal_queue_lifetime is not 12h"
@@ -62,8 +65,26 @@ postfix check 2>&1 | grep -q . && fail "postfix check printed warnings" || pass 
 case "$(pc smtpd_banner)" in *[0-9]*.[0-9]*|*Postfix*) fail "banner shows a version or product: $(pc smtpd_banner)" ;; *) pass "banner has no version" ;; esac
 [[ $(pc myhostname) == "$(grep -E '^KIPSEND_HELO_NAME=' "$ENV_FILE" | cut -d= -f2-)" ]] && pass "myhostname matches KIPSEND_HELO_NAME" || fail "myhostname differs from KIPSEND_HELO_NAME"
 [[ -f /etc/postfix/kipsend-suppressed.db ]] && pass "suppression map built" || fail "no /etc/postfix/kipsend-suppressed.db"
+[[ -f /etc/postfix/bounce_domains.db ]] && pass "bounce domain map built" || fail "no /etc/postfix/bounce_domains.db (run /usr/local/libexec/kipsend/apply)"
+if [[ -s /var/lib/kipsend/postfix/kipsend-bounce-domains ]]; then
+    while read -r bd; do
+        [[ -n $bd ]] || continue
+        postmap -q "$bd" /etc/postfix/bounce_domains 2>/dev/null | grep -q kipsend-bounce && pass "Postfix accepts bounces for $bd" || fail "$bd is in the app's list but not in Postfix's map (run /usr/local/libexec/kipsend/apply)"
+    done </var/lib/kipsend/postfix/kipsend-bounce-domains
+else
+    warn "no bounce domains listed yet (the app writes the list hourly once a domain exists)"
+fi
 postconf -M kipsend-bounce/unix >/dev/null 2>&1 && pass "bounce pipe is defined" || fail "kipsend-bounce is missing from master.cf"
 for lane in slowgoogle slowmicrosoft slowyahoo; do check "$lane transport is defined" postconf -M "$lane/unix"; done
+
+echo "== Firewall"
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
+    pass "ufw is active"
+    allowed=$(ufw status | awk '$2 == "ALLOW" && $1 !~ /\(v6\)/ {print $1}' | sed 's|/tcp||' | sort -u | tr '\n' ' ')
+    [[ $allowed == "22 25 443 587 80 " || $allowed == "22 25 443 587 80" ]] && pass "ufw allows exactly 22, 25, 80, 443, 587" || warn "ufw allows: ${allowed:-nothing} (expected 22 25 80 443 587)"
+else
+    warn "ufw is not active: port 25 and 587 are the only public mail doors, but nothing else is firewalled (docs/deploy.md)"
+fi
 
 echo "== Submission requires TLS first"
 if command -v openssl >/dev/null; then
@@ -73,6 +94,9 @@ fi
 
 echo "== OpenDKIM"
 check "signer config parses" opendkim -n
+[[ $(systemctl show -p User --value opendkim 2>/dev/null) == kipsend ]] && pass "signer runs as kipsend" || fail "opendkim service does not run as kipsend (drop-in missing?)"
+[[ $(stat -c '%U:%a' /var/lib/kipsend/dkim 2>/dev/null) == "kipsend:700" ]] && pass "key folder is private (kipsend 0700)" || fail "/var/lib/kipsend/dkim is not kipsend 0700"
+if grep -Eqi '^RequireSafeKeys[[:space:]]+(false|no|0)' /etc/opendkim.conf; then fail "RequireSafeKeys is off"; else pass "RequireSafeKeys is on"; fi
 kt=/var/lib/kipsend/dkim/KeyTable
 if [[ -s $kt ]]; then
     while read -r name rest; do
@@ -84,7 +108,7 @@ if [[ -s $kt ]]; then
             fail "DKIM key for $domain ($selector) does not match DNS yet (DNS can take time)"
         fi
         key=$(cut -d: -f3 <<<"$rest")
-        runuser -u opendkim -- test -r "$key" 2>/dev/null && pass "signer can read $key" || fail "opendkim cannot read $key (run /usr/local/libexec/kipsend/apply)"
+        [[ $(stat -c '%U:%a' "$key" 2>/dev/null) == "kipsend:600" ]] && pass "$key is kipsend 0600" || fail "$key is not kipsend 0600 (the signer refuses unsafe keys)"
     done <"$kt"
 else
     warn "no DKIM keys yet (create the first with kipsend dkim:generate)"

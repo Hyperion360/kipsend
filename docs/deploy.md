@@ -14,8 +14,8 @@ things right. The install script does the rest.
 
 You need a small virtual private server (VPS) with:
 
-- Ubuntu 24.04 (recommended) or Debian 12. Ubuntu ships PHP 8.3 in its own repository.
-  Debian 12 ships 8.2, so you would have to add a third-party PHP source by hand.
+- Ubuntu 24.04 LTS. It is the only supported system: it ships PHP 8.3 in its own
+  repository, which the app needs. The installer stops on anything else.
 - 1 CPU, 2 GB RAM, 20 GB disk is plenty to start.
 - A dedicated public IPv4 address that has never sent spam.
 - Outbound port 25 open. Many providers block it by default.
@@ -42,7 +42,8 @@ Pick these and write them down. The examples below use `example.com`.
 - **Panel name**: `send.example.com`. Where you open the dashboard and where the API lives.
   It can be the same as the mail name.
 - **Sending domain**: `example.com`. The domain in the From address.
-- **Bounce domain**: `bounces.example.com`. Where bounce reports return. One per sending domain.
+- **Bounce domain**: `bounces.example.com`. Where bounce reports return. One per sending
+  domain. The app tells Postfix about it for you (see step 7).
 
 ## DNS Records
 
@@ -74,7 +75,24 @@ Notes:
 
 ## Install
 
-1. Get the code onto the server (a clone of this repository works), and become root.
+1. Build a release on your own machine and copy it to the server. The server never needs
+   Composer, Packagist or git credentials: the PHP libraries (the Kip framework and the
+   rest) travel inside the tarball.
+
+   ```
+   deploy/bin/build-release                 # on your machine; writes build/kipsend-<version>.tar.gz
+   scp build/kipsend-*.tar.gz you@mail.example.com:
+   ```
+
+   The builder copies the app without `.git`, `research/`, `docs/superpowers/`, `tests/`,
+   databases, `node_modules/` and your `deploy/env`, runs
+   `composer install --no-dev --optimize-autoloader` on the copy, and packs it with
+   `vendor/` included. It needs PHP 8.3, Composer, rsync and tar on your machine, and
+   network access for Composer to fetch the framework (free). Then on the server, as root:
+
+   ```
+   mkdir kipsend && tar -xzf kipsend-*.tar.gz -C kipsend && cd kipsend
+   ```
 2. Prepare the settings file:
 
    ```
@@ -94,11 +112,14 @@ Notes:
    sudo KIPSEND_CONFIRM=yes ./deploy/install.sh
    ```
 
-   It installs packages, creates the `kipsend` user and folders, writes the configs, and
-   runs the database migrations. It starts nothing. Running it again is safe; changed files
-   are saved next to the originals with a `.kipsend-bak-` suffix first.
-   If it stops because PHP 8.3 is missing, you are on Debian 12. Use Ubuntu 24.04, or add a
-   PHP 8.3 package source you trust and run it again.
+   It installs packages, creates the `kipsend` user and folders, copies the app and its
+   libraries to `/opt/kipsend`, writes the configs, and runs the database migrations. It
+   starts nothing. Running it again is safe; changed files are saved next to the originals
+   with a `.kipsend-bak-` suffix first. If you would rather keep the tarball packed, run
+   any copy of `install.sh` with `--release /path/to/kipsend-<version>.tar.gz` and it
+   unpacks the tarball itself. It refuses a `vendor/` folder that holds development
+   packages, and stops on any system other than Ubuntu 24.04.
+   Open the firewall now (see "Firewall" below) before you start anything.
 4. Wait for the DNS records to spread, then get a certificate. Start only the web server:
 
    ```
@@ -123,9 +144,11 @@ Notes:
    kipsend dkim:activate example.com
    kipsend domain:activate example.com
    ```
-7. Add the bounce domain to `KIPSEND_BOUNCE_DOMAINS` in `deploy/env` and run `install.sh`
-   again. Postfix has to know each bounce domain ahead of time, and the app cannot tell it.
-   Do this for every new domain.
+7. Publish the bounce domain's MX and SPF records (see the table above). Nothing else is
+   needed on the server: the app's hourly job lists every domain's bounce domain, and the
+   root helper hands the list to Postfix. To do it right now instead of waiting for the
+   hour, run `systemctl start kipsend-cron@hourly`, then check with
+   `postmap -q bounces.example.com /etc/postfix/bounce_domains`.
 8. Turn everything on, then check:
 
    ```
@@ -137,8 +160,27 @@ Notes:
    `--start` refuses to run without a certificate. The test message goes to the local
    mailbox of root and proves signing works. A line starting FAIL tells you what to fix.
 
-Open ports 25, 80, 443 and 587 in the provider's firewall. Allow nothing else inbound
-except SSH.
+## Firewall
+
+Postfix listens on every interface (`inet_interfaces = all`) because port 25 must be public:
+the bounce MX points at this server and receiving servers deliver bounce reports there.
+It does not relay for strangers. `mynetworks` is loopback only, and only the bounce
+addresses the app creates are accepted from outside. The firewall is the second lock:
+allow these five inbound ports and nothing else. Run this before `--start`, and add 22
+first so you do not lock yourself out:
+
+```
+ufw allow 22/tcp     # SSH
+ufw allow 25/tcp     # bounce reports from other mail servers
+ufw allow 80/tcp     # certificate issuing and redirect to HTTPS
+ufw allow 443/tcp    # the panel and the API
+ufw allow 587/tcp    # the legacy site's login (remove it if nothing sends by SMTP)
+ufw default deny incoming
+ufw enable
+```
+
+Do the same in the provider's own firewall if it has one. Outbound traffic stays open.
+`verify.sh` warns when ufw is off or allows anything else.
 
 ## Warm-Up
 
@@ -197,12 +239,14 @@ folder holds your private signing keys and secrets.
 Update:
 
 ```
-git pull                                   # in your checkout
-sudo KIPSEND_CONFIRM=yes ./deploy/install.sh
+deploy/bin/build-release                   # on your machine
+scp build/kipsend-*.tar.gz you@mail.example.com:
+sudo KIPSEND_CONFIRM=yes ./install.sh --release ~/kipsend-<version>.tar.gz   # any copy of install.sh
 ```
 
-The script copies the new code over `/opt/kipsend`, refreshes the PHP libraries, and runs
-migrations when the app next starts. Restart the long-running services after:
+Build a new release on your machine, copy it over, unpack it and run the script from
+inside it (or pass `--release`). The script copies the new code and libraries over
+`/opt/kipsend` and runs migrations when the app next starts. Restart the long-running services after:
 
 ```
 systemctl restart kipsend-logd kipsend-webhooks
@@ -210,8 +254,8 @@ systemctl reload php8.3-fpm
 ```
 
 Before any update, take a backup (above). Migrations only move forward. To roll back, stop
-the services, restore the databases from the backup, check out the previous version, and run
-the install script again.
+the services, restore the databases from the backup, and install the previous release
+tarball again.
 
 ## Log Rotation
 
@@ -261,18 +305,25 @@ provider means you are being slowed; the app's throttle handles that, give it a 
 **Mail lands in spam.** Open the message headers. Check `dkim`, `spf` and `dmarc` results.
 Then check `kipsend blocklist:check`, and that the PTR matches the mail name.
 
-**`opendkim` cannot read a key.** Run `/usr/local/libexec/kipsend/apply`. It grants the
-signer read access to the app's key files. Then `opendkim-testkey -d example.com -s <selector> -x /etc/opendkim.conf`.
+**`opendkim` cannot read a key.** The signer runs as `kipsend`, so the key must be owned
+by `kipsend` with mode 0600, in a 0700 folder: `ls -l /var/lib/kipsend/dkim`. Check
+`systemctl show -p User opendkim` prints `kipsend` (the drop-in is
+`/etc/systemd/system/opendkim.service.d/kipsend.conf`). Then
+`opendkim-testkey -d example.com -s <selector> -x /etc/opendkim.conf`.
 
-**Mail is stuck with "milter" errors.** The signer is down. Postfix defers mail on purpose
-instead of sending it unsigned. `systemctl restart opendkim`; the queue then flushes itself.
+**Mail is stuck with "milter" errors.** The signer is down, or Postfix cannot open its
+socket: `ls -l /run/opendkim/opendkim.sock` should show `kipsend postfix` and `srw-rw----`.
+Postfix defers mail on purpose instead of sending it unsigned. `systemctl restart opendkim`;
+the queue then flushes itself.
 
 **`server:check` says the resolver is blocked.** The blocklists refuse lookups from big
 shared resolvers. Make sure the server uses its own Unbound (`cat /etc/resolv.conf` shows
 `127.0.0.1`).
 
-**Bounces never register.** Check the bounce domain is in `KIPSEND_BOUNCE_DOMAINS` and
-that `postmap -q bounces.example.com /etc/postfix/bounce_domains` prints a line.
+**Bounces never register.** Check the bounce domain is in the app's list
+(`cat /var/lib/kipsend/postfix/kipsend-bounce-domains`, written hourly) and that
+`postmap -q bounces.example.com /etc/postfix/bounce_domains` prints a line. If the list
+has it but the map does not, run `/usr/local/libexec/kipsend/apply` and read what it says.
 Then send a message to `bounce+msg_000000000000000000000000@bounces.example.com` and look
 in `/var/log/mail.log`.
 
@@ -283,8 +334,10 @@ socket at `/var/spool/postfix/private/auth` must exist.
 
 Say these out loud to yourself before relying on the setup:
 
-- Every new bounce domain needs a manual line (step 7). The app does not do it.
-- DKIM read access depends on filesystem ACLs set by the root helper. Test it on the real
-  server with `verify.sh`.
+- A new bounce domain reaches Postfix within the hour, not instantly (step 7 shows how to
+  speed it up).
+- Running the signer as `kipsend` through a systemd drop-in and the Postfix-to-signer socket
+  permissions were written from the packages' documented behavior, not run on a live
+  server. `verify.sh` checks the socket owner, its mode and that Postfix can open it.
 - None of these files were run against a real server before you read this. Treat the first
   install as a rehearsal: use a throwaway server, read each failure, and fix the template.

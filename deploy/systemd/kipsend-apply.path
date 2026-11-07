@@ -7,6 +7,7 @@ Description=Watch Kipsend generated files
 PathChanged=/var/lib/kipsend/postfix/kipsend-throttle.cf
 PathChanged=/var/lib/kipsend/postfix/kipsend-transport
 PathChanged=/var/lib/kipsend/postfix/kipsend-suppressed
+PathChanged=/var/lib/kipsend/postfix/kipsend-bounce-domains
 PathChanged=/var/lib/kipsend/dkim/KeyTable
 PathChanged=/var/lib/kipsend/dkim/SigningTable
 Unit=kipsend-apply.service

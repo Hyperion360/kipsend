@@ -6,6 +6,8 @@
 # Why it exists: the app runs as an unprivileged user and must never edit /etc/postfix
 # or reload services. So this script, owned by root, takes the app's files, checks
 # every line against a strict pattern, and only then uses them.
+# The signer (OpenDKIM) runs as the kipsend user and reads the app's key files directly,
+# so there is nothing to grant here; this script only reloads it when the tables change.
 set -euo pipefail
 
 DATA=/var/lib/kipsend
@@ -67,17 +69,33 @@ apply_postfix() {
 
 apply_dkim() {
     [[ -d $DKIM ]] || return 0
-    # The app writes keys 0600 and tables with its own umask. Give the signer's user
-    # read access to exactly those regular files (never symlinks, never the directory).
-    find "$DKIM" -maxdepth 1 -type f \( -name '*.private' -o -name KeyTable -o -name SigningTable \) \
-        -exec setfacl -m u:opendkim:r {} +
     local sum
     sum=$(cat "$DKIM/KeyTable" "$DKIM/SigningTable" 2>/dev/null | sha256sum | cut -d' ' -f1)
     if [[ -f $STATE/dkim.sha && $(cat "$STATE/dkim.sha") == "$sum" ]]; then
         return 0
     fi
-    if service_active opendkim; then systemctl reload opendkim; log "opendkim reloaded"; else log "opendkim not running; permissions set"; fi
+    if service_active opendkim; then systemctl reload opendkim; log "opendkim reloaded"; else log "opendkim not running; will load the tables at start"; fi
     echo "$sum" >"$STATE/dkim.sha"
+}
+
+# The app lists one bounce domain per line (BounceDomains.php). Postfix has to accept mail
+# for each, and send it to the bounce pipe. Rebuild /etc/postfix/bounce_domains from the
+# list, but only after every line passes a strict host-name pattern.
+apply_bounce_domains() {
+    local src=$FRAG/kipsend-bounce-domains dst=/etc/postfix/bounce_domains
+    [[ -f $src ]] || return 0
+    cat "$src" >"$work/bounce"
+    local bad
+    bad=$(grep -Pv '^(#.*)?$|^(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' "$work/bounce" || true)
+    [[ -z $bad ]] || { log "refusing kipsend-bounce-domains, unexpected line: ${bad%%$'\n'*}"; return 1; }
+    {
+        echo "# Written by kipsend-apply from kipsend-bounce-domains. Do not edit."
+        grep -Ev '^(#.*)?$' "$work/bounce" | LC_ALL=C sort -u | sed 's/$/ kipsend-bounce:/'
+    } >"$work/bounce.map"
+    if [[ -f $dst ]] && cmp -s "$work/bounce.map" "$dst" && [[ -f $dst.db ]]; then return 0; fi
+    install -m 0644 -o root -g root "$work/bounce.map" "$dst"
+    postmap "hash:$dst"
+    if service_active postfix; then postfix reload >/dev/null; log "bounce domains updated, postfix reloaded"; else log "bounce domains updated; postfix not running"; fi
 }
 
 apply_suppress() {
@@ -95,6 +113,7 @@ apply_suppress() {
 }
 
 rc=0
+apply_bounce_domains || rc=1
 apply_suppress || rc=1
 apply_postfix || rc=1
 apply_dkim || rc=1
