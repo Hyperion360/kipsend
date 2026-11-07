@@ -85,15 +85,10 @@ final class SuppressionList
             $good[] = [$email, $reason, trim((string) ($cells[$map['dsn'] ?? 99] ?? '')) ?: null, trim((string) ($cells[$map['detail'] ?? 99] ?? '')) ?: null];
         }
         // One transaction: per-row commits would pay one disk sync per address.
-        \App\Support\Tx::beginWrite($this->db);
-        try {
+        \App\Support\Tx::run($this->db, function () use ($good) {
             foreach ($good as [$email, $reason, $dsn, $detail]) $this->suppressions->addPermanent($email, $reason, 'import', $dsn, $detail, false);
             if ($good) $this->suppressions->markDirty();
-            $this->db->commit();
-        } catch (\Throwable $e) {
-            $this->db->rollBack();
-            throw $e;
-        }
+        });
         return ['accepted' => count($good), 'rejected' => $rejected, 'errors' => array_slice($errors, 0, 10)];
     }
 }
