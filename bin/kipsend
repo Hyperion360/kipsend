@@ -2,6 +2,7 @@
 <?php
 // bin/kipsend: operator commands. Usage:
 //   kipsend domain:add <domain> [bounce-domain]
+//   kipsend domain:activate <domain>
 //   kipsend key:create <name> [domain] [daily-limit]
 declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
@@ -17,7 +18,16 @@ switch ($cmd) {
         if ($a === null) { fwrite(STDERR, "usage: kipsend domain:add <domain> [bounce-domain]\n"); exit(2); }
         $name = strtolower($a);
         $db->query('INSERT INTO domains (name, bounce_domain, created_at) VALUES (?,?,?)', [$name, strtolower($b ?? "bounces.$name"), gmdate('Y-m-d H:i:s')]);
-        echo "added $name\n";
+        echo "added $name (pending: run domain:activate $name when DNS is ready)\n";
+        break;
+    case 'domain:activate':
+        // Manual for now. A later slice adds automatic DNS checks (SPF, DKIM,
+        // DMARC, bounce MX) that will activate a domain once they pass.
+        if ($a === null) { fwrite(STDERR, "usage: kipsend domain:activate <domain>\n"); exit(2); }
+        $name = strtolower($a);
+        if ($db->one('SELECT id FROM domains WHERE name = ?', [$name]) === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
+        $db->query("UPDATE domains SET status = 'active' WHERE name = ?", [$name]);
+        echo "activated $name\n";
         break;
     case 'key:create':
         if ($a === null) { fwrite(STDERR, "usage: kipsend key:create <name> [domain] [daily-limit]\n"); exit(2); }
@@ -31,6 +41,6 @@ switch ($cmd) {
         echo "(shown once; only a hash is stored)\n";
         break;
     default:
-        fwrite(STDERR, "commands: domain:add, key:create\n");
+        fwrite(STDERR, "commands: domain:add, domain:activate, key:create\n");
         exit(2);
 }

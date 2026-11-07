@@ -42,4 +42,48 @@ final class Suppressions
     {
         $this->db->query('DELETE FROM suppressions WHERE email = ?', [strtolower($email)]);
     }
+
+    /**
+     * A permanent suppression (hard bounce). It replaces a soft or expired row
+     * but never downgrades another permanent one, such as a complaint.
+     */
+    public function addPermanent(string $email, string $reason, string $source, ?string $dsn = null, ?string $detail = null): void
+    {
+        $now = gmdate('Y-m-d H:i:s');
+        $this->db->query(
+            'INSERT INTO suppressions (email, reason, source, dsn, detail, created_at, expires_at) VALUES (?,?,?,?,?,?,NULL)
+             ON CONFLICT(email) DO UPDATE SET reason = excluded.reason, source = excluded.source, dsn = excluded.dsn,
+             detail = excluded.detail, created_at = excluded.created_at, expires_at = NULL
+             WHERE suppressions.expires_at IS NOT NULL',
+            [strtolower($email), $reason, $source, $dsn, $detail, $now]
+        );
+    }
+
+    /**
+     * A temporary suppression (soft bounce streak) that lapses after $days.
+     * It never replaces a live suppression, only fills a gap or an expired row.
+     */
+    public function addTemporary(string $email, string $reason, string $source, ?string $dsn = null, ?string $detail = null, int $days = 30): void
+    {
+        $now = gmdate('Y-m-d H:i:s');
+        $this->db->query(
+            'INSERT INTO suppressions (email, reason, source, dsn, detail, created_at, expires_at) VALUES (?,?,?,?,?,?,?)
+             ON CONFLICT(email) DO UPDATE SET reason = excluded.reason, source = excluded.source, dsn = excluded.dsn,
+             detail = excluded.detail, created_at = excluded.created_at, expires_at = excluded.expires_at
+             WHERE suppressions.expires_at IS NOT NULL AND suppressions.expires_at <= excluded.created_at',
+            [strtolower($email), $reason, $source, $dsn, $detail, $now, gmdate('Y-m-d H:i:s', time() + $days * 86400)]
+        );
+    }
+
+    /** Lifts a suppression only if it is the given reason (a delivery proves a soft one wrong). */
+    public function removeIfReason(string $email, string $reason): void
+    {
+        $this->db->query('DELETE FROM suppressions WHERE email = ? AND reason = ?', [strtolower($email), $reason]);
+    }
+
+    /** Deletes lapsed rows. Lookups already ignore them, this just keeps the table small. */
+    public function purgeExpired(): int
+    {
+        return $this->db->query('DELETE FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [gmdate('Y-m-d H:i:s')])->rowCount();
+    }
 }

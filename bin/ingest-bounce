@@ -1,0 +1,28 @@
+#!/usr/bin/env php
+<?php
+// bin/ingest-bounce: Postfix pipe transport for bounce+*@<bounce domain>.
+// Reads one message on stdin; argv[1] is the full recipient address (master.cf:
+// argv=/path/to/bin/ingest-bounce ${original_recipient}). Exit 0 for anything
+// wrong with the message itself, so Postfix never bounces our bounces. Exit 75
+// (try again later) only when the database is unavailable.
+declare(strict_types=1);
+require __DIR__ . '/../vendor/autoload.php';
+
+$recipient = $argv[1] ?? '';
+$raw = (string) stream_get_contents(STDIN, 5_000_001);
+
+try {
+    $config = require __DIR__ . '/../config.php';
+    $app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
+    $db = $app->container->make(Kip\Database::class);
+    (new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+    $ingest = new App\Mail\Bounce\DsnIngest($db, new App\Mail\Bounce\LogProcessor($db, new App\Mail\Suppressions($db)));
+    $result = $ingest->handle($raw, $recipient);
+    if (getenv('KIPSEND_DEBUG')) fwrite(STDERR, $result . "\n");
+} catch (PDOException $e) {
+    fwrite(STDERR, 'ingest-bounce: database unavailable: ' . $e->getMessage() . "\n");
+    exit(75);
+} catch (Throwable $e) {
+    fwrite(STDERR, 'ingest-bounce: ' . $e->getMessage() . "\n");
+}
+exit(0);

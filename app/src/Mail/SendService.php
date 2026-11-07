@@ -11,7 +11,14 @@ final class SendService
 {
     private const MAX_RECIPIENTS = 50;
 
-    public function __construct(private Database $db, private Suppressions $suppressions, private Sendmail $sendmail) {}
+    public function __construct(
+        private Database $db,
+        private Suppressions $suppressions,
+        private Sendmail $sendmail,
+        private RecipientDomains $recipientDomains,
+        private int $recipientHourlyCap = 5,
+        private ?UnsubscribeTokens $unsubscribeTokens = null,
+    ) {}
 
     /**
      * @param array<string,mixed> $key the authenticated api_keys row
@@ -23,7 +30,13 @@ final class SendService
         [$fromName, $fromEmail] = self::parseFrom($in['from'] ?? null);
         $domainName = substr($fromEmail, strrpos($fromEmail, '@') + 1);
         $domain = $this->db->one('SELECT * FROM domains WHERE name = ?', [$domainName]);
-        if ($domain === null || $domain['status'] !== 'active') {
+        if ($domain === null) {
+            throw new ApiError(422, 'unknown_domain', "The domain '$domainName' is not set up for sending.");
+        }
+        if ($domain['status'] === 'pending') {
+            throw new ApiError(422, 'domain_not_verified', "The domain '$domainName' is not verified yet. It cannot send until an operator activates it.");
+        }
+        if ($domain['status'] !== 'active') {
             throw new ApiError(422, 'unknown_domain', "The domain '$domainName' is not set up for sending.");
         }
         if ($key['domain_id'] !== null && (int) $key['domain_id'] !== (int) $domain['id']) {
@@ -46,15 +59,28 @@ final class SendService
             if (!is_string($k) || !is_string($v)) throw new ApiError(422, 'invalid_headers', "'headers' must map names to strings.");
         }
 
+        $unsubscribe = $in['unsubscribe'] ?? false;
+        if (!is_bool($unsubscribe)) throw new ApiError(422, 'invalid_unsubscribe', "'unsubscribe' must be true or false.");
+        // Refuse before anything is recorded, so a missing secret never leaves half a batch behind.
+        if ($unsubscribe && ($this->unsubscribeTokens === null || !$this->unsubscribeTokens->ready())) {
+            throw new ApiError(500, 'unsubscribe_unavailable', 'Unsubscribe links need KIPSEND_SECRET to be set on the server.');
+        }
+
+        $suppressed = $this->suppressions->among($recipients);
+        $live = array_values(array_filter($recipients, fn($r) => !isset($suppressed[$r])));
+        // Only addresses that could actually be sent to are looked up or counted.
+        $verdicts = $this->recipientDomains->check(array_map(self::domainOf(...), $live));
+        $invalid = array_flip(array_filter($live, fn($r) => $verdicts[self::domainOf($r)] === RecipientDomains::INVALID));
+        $sendable = array_values(array_filter($live, fn($r) => !isset($invalid[$r])));
+
         $used = (int) ($this->db->one(
-            "SELECT COUNT(*) AS n FROM messages WHERE api_key_id = ? AND created_at >= ? AND status != 'suppressed'",
+            "SELECT COUNT(*) AS n FROM messages WHERE api_key_id = ? AND created_at >= ? AND status != 'suppressed' AND COALESCE(detail, '') != 'recipient_domain_invalid'",
             [$key['id'], gmdate('Y-m-d 00:00:00')]
         )['n'] ?? 0);
-        $suppressed = $this->suppressions->among($recipients);
-        $sendable = count($recipients) - count($suppressed);
-        if ($used + $sendable > (int) $key['daily_limit']) {
+        if ($used + count($sendable) > (int) $key['daily_limit']) {
             throw new ApiError(429, 'daily_limit', 'This API key has reached its daily sending limit.');
         }
+        $this->enforceRecipientCap($sendable);
 
         $now = time();
         $stamp = gmdate('Y-m-d H:i:s', $now);
@@ -64,24 +90,31 @@ final class SendService
         try {
             foreach ($recipients as $to) {
                 $pid = 'msg_' . bin2hex(random_bytes(12));
-                $status = isset($suppressed[$to]) ? 'suppressed' : 'queued';
+                $status = isset($suppressed[$to]) ? 'suppressed' : (isset($invalid[$to]) ? 'failed' : 'queued');
+                $detail = $status === 'suppressed' ? $suppressed[$to] : ($status === 'failed' ? 'recipient_domain_invalid' : null);
                 $raw = '';
                 if ($status === 'queued') {
+                    $link = null;
+                    if ($unsubscribe) {
+                        $token = $this->unsubscribeTokens->sign($pid);
+                        $link = ['url' => $this->unsubscribeTokens->url($token), 'mailto' => 'unsubscribe+' . $token . '@' . $domain['bounce_domain']];
+                    }
                     $raw = MessageBuilder::build([
                         'from_email' => $fromEmail, 'from_name' => $fromName, 'to' => $to, 'subject' => $subject,
                         'text' => $text, 'html' => $html, 'reply_to' => $replyTo, 'headers' => $extra,
                         'message_id' => $pid . '@' . $domainName, 'date' => $now,
-                    ]);
+                        'feedback_id' => MessageBuilder::feedbackId($key['id'], $domainName),
+                    ] + ($link !== null ? ['unsubscribe' => $link] : []));
                     $queued[$pid] = [$to, $raw, 'bounce+' . $pid . '@' . $domain['bounce_domain']];
                 }
                 $this->db->query(
                     'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at)
                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
                     [$pid, $domain['id'], $key['id'], $pid . '@' . $domainName, $fromEmail, $to, substr($subject, 0, 255),
-                     $status, $status === 'suppressed' ? $suppressed[$to] : null, strlen($raw), $stamp, $stamp]
+                     $status, $detail, strlen($raw), $stamp, $stamp]
                 );
                 $row = ['id' => $pid, 'to' => $to, 'status' => $status];
-                if ($status === 'suppressed') $row['reason'] = $suppressed[$to];
+                if ($detail !== null) $row['reason'] = $detail;
                 $out[$pid] = $row;
             }
             $this->db->commit();
@@ -99,10 +132,39 @@ final class SendService
                 $out[$pid]['status'] = 'failed';
             }
         }
+        if ($invalid !== [] && count($invalid) === count($recipients)) {
+            throw new ApiError(422, 'recipient_domain_invalid', 'No recipient domain can receive mail (no MX or address records, or a null MX).');
+        }
         if (count($recipients) === 1 && array_values($out)[0]['status'] === 'suppressed') {
             throw new ApiError(422, 'recipient_suppressed', 'That address is on the suppression list: ' . array_values($out)[0]['reason']);
         }
         return ['messages' => array_values($out)];
+    }
+
+    /**
+     * At most N messages per address per rolling hour, across all keys.
+     * Suppressed rows and refused bad domains were never sent, so they do not count.
+     *
+     * @param list<string> $emails unique, lowercase
+     */
+    private function enforceRecipientCap(array $emails): void
+    {
+        if ($emails === []) return;
+        $in = implode(',', array_fill(0, count($emails), '?'));
+        $rows = $this->db->all(
+            "SELECT to_email, COUNT(*) AS n FROM messages WHERE to_email IN ($in) AND created_at >= ? AND status != 'suppressed' AND COALESCE(detail, '') != 'recipient_domain_invalid' GROUP BY to_email",
+            [...$emails, gmdate('Y-m-d H:i:s', time() - 3600)]
+        );
+        foreach ($rows as $r) {
+            if ((int) $r['n'] + 1 > $this->recipientHourlyCap) {
+                throw new ApiError(429, 'recipient_rate', 'Too many messages to ' . $r['to_email'] . ' in the last hour.');
+            }
+        }
+    }
+
+    private static function domainOf(string $email): string
+    {
+        return substr($email, strrpos($email, '@') + 1);
     }
 
     public static function validEmail(string $e): bool

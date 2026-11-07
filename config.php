@@ -15,7 +15,12 @@ return [
     // None forces the Secure flag; hosts enabling Sign in with Apple need it
     // because Apple's form_post callback is a cross-site POST.
     'session_cookie_samesite' => getenv('KIP_SESSION_SAMESITE') ?: 'Lax',
-    'kipsend' => ['sendmail' => getenv('KIPSEND_SENDMAIL') ?: '/usr/sbin/sendmail'],
+    'kipsend' => [
+        'sendmail' => getenv('KIPSEND_SENDMAIL') ?: '/usr/sbin/sendmail',
+        // Signs unsubscribe links. Unset, requests with "unsubscribe": true are refused.
+        'secret' => getenv('KIPSEND_SECRET') ?: null,
+        'recipient_hourly_cap' => 5, // messages to one address per rolling hour, all keys together
+    ],
     'admin'   => ['enabled' => true],   // /admin CRUD panel, gate: users.is_admin = 1
     'uploads' => ['dir' => __DIR__ . '/public/uploads'],
     'base_url' => getenv('KIP_BASE_URL') ?: 'http://localhost:8080',   // absolute links in emails; also pins the OAuth redirect URI
@@ -30,7 +35,11 @@ return [
     // the one guest POST the kernel admits cross-site (Apple's form_post), so it
     // carries its own bucket; the state check inside is cheap, the throttle
     // keeps a flood from leaning on the session store.
-    'rate_limit' => ['oauth' => ['max' => 20, 'window' => 60]],
+    'rate_limit' => [
+        'oauth' => ['max' => 20, 'window' => 60],
+        // /u/{token} takes unauthenticated POSTs from mail providers; cap each address.
+        'u' => ['max' => 60, 'window' => 60],
+    ],
     'oauth' => ['probe' => true, 'providers' => [
         'google' => [
             'client_id' => getenv('KIP_OAUTH_GOOGLE_CLIENT_ID') ?: null,

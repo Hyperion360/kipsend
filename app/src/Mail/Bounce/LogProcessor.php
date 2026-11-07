@@ -1,0 +1,216 @@
+<?php // app/src/Mail/Bounce/LogProcessor.php
+namespace App\Mail\Bounce;
+use App\Mail\Suppressions;
+use Kip\Database;
+
+/**
+ * Applies parsed events to the database. One batch is one transaction, and the
+ * tailer's file offset is saved inside it, so a crash can never leave events
+ * applied without the offset (or the reverse). Applying an event twice is
+ * harmless: the unique key on message_events turns a repeat into a no-op and
+ * skips every side effect (status, counters, suppression).
+ */
+final class LogProcessor
+{
+    /** Statuses a late deferral must not overwrite. */
+    private const FINAL = ['delivered', 'bounced', 'expired'];
+    private const SOFT_STREAK = 5;
+    private const SOFT_DAYS = 3;
+    private const SOFT_EXPIRY_DAYS = 30;
+
+    public function __construct(private Database $db, private Suppressions $suppressions) {}
+
+    /**
+     * @param list<array<string,mixed>> $events from LogParser or DsnIngest
+     * @param array{path:string,inode:int,offset:int}|null $offset saved with the batch
+     * @return array{events:int,duplicates:int,unlinked:int,ignored:int,suppressed:int}
+     */
+    public function process(array $events, ?array $offset = null): array
+    {
+        $r = ['events' => 0, 'duplicates' => 0, 'unlinked' => 0, 'ignored' => 0, 'suppressed' => 0];
+        $this->db->begin();
+        try {
+            [$msgs, $byPid, $byQid] = $this->preload($events);
+            /** @var array<string, array<string,int>> $stats day|domain => counters */
+            $stats = [];
+            /** @var array<string,true> $soft addresses with a new soft failure */
+            $soft = [];
+
+            foreach ($events as $e) {
+                switch ($e['type']) {
+                    case 'link':
+                        $id = $byPid[$e['public_id']] ?? null;
+                        if ($id === null) { $r['unlinked']++; break; }
+                        $new = $this->db->query('INSERT OR IGNORE INTO queue_links (queue_id, message_id, created_at) VALUES (?,?,?)', [$e['qid'], $id, $e['ts']])->rowCount();
+                        $byQid[$e['qid']] ??= $id;
+                        if ($new > 0) self::bump($stats, $e['ts'], (int) $msgs[$id]['domain_id'], 'sent');
+                        break;
+                    case 'outcome':
+                        $id = isset($e['public_id']) ? ($byPid[$e['public_id']] ?? null) : ($byQid[$e['qid']] ?? null);
+                        if ($id === null) { $r['unlinked']++; break; }
+                        if (!self::forThisRecipient($e, $msgs[$id])) { $r['ignored']++; break; }
+                        $this->outcome($e, $msgs[$id], $stats, $soft, $r);
+                        break;
+                    case 'complaint':
+                        $id = $byPid[$e['public_id']] ?? null;
+                        if ($id === null) { $r['unlinked']++; break; }
+                        $this->complaint($e, $msgs[$id], $stats, $r);
+                        break;
+                    default:
+                        $r['ignored']++;
+                }
+            }
+            foreach (array_keys($soft) as $email) $this->checkSoftStreak($email, $r);
+            $this->flushStats($stats);
+            if ($offset !== null) {
+                $this->db->query(
+                    'INSERT INTO log_offsets (path, inode, offset, updated_at) VALUES (?,?,?,?)
+                     ON CONFLICT(path) DO UPDATE SET inode = excluded.inode, offset = excluded.offset, updated_at = excluded.updated_at',
+                    [$offset['path'], $offset['inode'], $offset['offset'], gmdate('Y-m-d H:i:s')]
+                );
+            }
+            $this->db->commit();
+        } catch (\Throwable $t) {
+            $this->db->rollBack();
+            throw $t;
+        }
+        return $r;
+    }
+
+    /**
+     * Two reads for the whole batch: messages by public id, and queue links
+     * learned in earlier batches.
+     *
+     * @param list<array<string,mixed>> $events
+     * @return array{0: array<int,array<string,mixed>>, 1: array<string,int>, 2: array<string,int>} messages by id, then public id and queue id mapped to message ids
+     */
+    private function preload(array $events): array
+    {
+        $pids = [];
+        $qids = [];
+        foreach ($events as $e) {
+            if (isset($e['public_id'])) $pids[$e['public_id']] = true;
+            if ($e['type'] === 'outcome' && !isset($e['public_id'])) $qids[$e['qid']] = true;
+        }
+        $msgs = [];
+        $byPid = [];
+        $byQid = [];
+        foreach (array_chunk(array_keys($qids), 400) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            foreach ($this->db->all("SELECT q.queue_id AS qid, m.* FROM queue_links q JOIN messages m ON m.id = q.message_id WHERE q.queue_id IN ($in)", $chunk) as $row) {
+                $qid = $row['qid'];
+                unset($row['qid']);
+                $id = (int) $row['id'];
+                $msgs[$id] = $row;
+                $byQid[$qid] = $id;
+                $byPid[$row['public_id']] = $id;
+            }
+        }
+        $need = array_values(array_filter(array_keys($pids), fn($p) => !isset($byPid[$p])));
+        foreach (array_chunk($need, 400) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            foreach ($this->db->all("SELECT * FROM messages WHERE public_id IN ($in)", $chunk) as $row) {
+                $msgs[(int) $row['id']] = $row;
+                $byPid[$row['public_id']] = (int) $row['id'];
+            }
+        }
+        return [$msgs, $byPid, $byQid];
+    }
+
+    /** A queue entry can carry other recipients; only events for this message's address count. */
+    private static function forThisRecipient(array $e, array $msg): bool
+    {
+        $to = $e['to'] ?? null;
+        if ($to === null) return true;
+        $mine = strtolower($msg['to_email']);
+        return $to === $mine || ($e['orig_to'] ?? null) === $mine;
+    }
+
+    private function outcome(array $e, array &$msg, array &$stats, array &$soft, array &$r): void
+    {
+        $v = Classifier::classify($e['kind'], $e['dsn'] ?? null, $e['reply'] ?? null);
+        $email = strtolower($msg['to_email']);
+        $new = $this->db->query(
+            'INSERT OR IGNORE INTO message_events (message_id, queue_id, recipient, kind, dsn, smtp_reply, relay, type, reputation, event_at, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            [$msg['id'], $e['qid'], $email, $e['kind'], $e['dsn'] ?? null, $e['reply'] ?? null, $e['relay'] ?? null,
+             $v->type, $v->reputation ? 1 : 0, $e['ts'], gmdate('Y-m-d H:i:s')]
+        )->rowCount();
+        if ($new === 0) { $r['duplicates']++; return; }
+        $r['events']++;
+
+        $late = (bool) ($e['late'] ?? false);
+        if ($late || !in_array($msg['status'], self::FINAL, true)) {
+            $detail = $e['reply'] ?? $e['dsn'] ?? null;
+            $this->db->query('UPDATE messages SET status = ?, detail = ?, updated_at = ? WHERE id = ?', [$v->messageStatus, $detail, $e['ts'], $msg['id']]);
+            $msg['status'] = $v->messageStatus;
+        }
+        self::bump($stats, $e['ts'], (int) $msg['domain_id'], match ($e['kind']) {
+            'sent' => 'delivered', 'deferred' => 'deferred', default => 'bounced',
+        });
+        if ($v->suppressNow) {
+            $this->suppressions->addPermanent($email, 'hard_bounce', 'bounce', $e['dsn'] ?? null, $e['reply'] ?? null);
+            $r['suppressed']++;
+        }
+        if ($v->resetsStreak) $this->suppressions->removeIfReason($email, 'soft_bounce');
+        if ($v->countsSoft) $soft[$email] = true;
+    }
+
+    private function complaint(array $e, array $msg, array &$stats, array &$r): void
+    {
+        $email = strtolower($msg['to_email']);
+        $new = $this->db->query(
+            'INSERT OR IGNORE INTO message_events (message_id, queue_id, recipient, kind, dsn, smtp_reply, relay, type, reputation, event_at, created_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            [$msg['id'], $e['qid'], $email, 'complaint', null, $e['reply'] ?? null, null, 'hard', 0, $e['ts'], gmdate('Y-m-d H:i:s')]
+        )->rowCount();
+        if ($new === 0) { $r['duplicates']++; return; }
+        $r['events']++;
+        self::bump($stats, $e['ts'], (int) $msg['domain_id'], 'complaints');
+        // A complaint is permanent and outranks any earlier reason, so add() overwrites.
+        $this->suppressions->add($email, 'complaint', 'arf', null, $e['reply'] ?? null);
+        $this->db->query("UPDATE messages SET detail = 'complaint', updated_at = ? WHERE id = ?", [$e['ts'], $msg['id']]);
+        $r['suppressed']++;
+    }
+
+    /**
+     * Five soft failures in a row (no delivery between them) spread over at
+     * least three days. One bad afternoon of retries must not suppress anyone.
+     */
+    private function checkSoftStreak(string $email, array &$r): void
+    {
+        $row = $this->db->one(
+            "SELECT COUNT(*) AS n, MIN(event_at) AS first_at, MAX(event_at) AS last_at FROM message_events
+             WHERE recipient = ? AND kind IN ('deferred','expired')
+               AND id > COALESCE((SELECT MAX(id) FROM message_events WHERE recipient = ? AND kind = 'sent'), 0)",
+            [$email, $email]
+        );
+        if ($row === null || (int) $row['n'] < self::SOFT_STREAK) return;
+        $span = strtotime($row['last_at'] . ' UTC') - strtotime($row['first_at'] . ' UTC');
+        if ($span < self::SOFT_DAYS * 86400) return;
+        $this->suppressions->addTemporary($email, 'soft_bounce', 'bounce', null, $row['n'] . ' consecutive soft failures over ' . intdiv($span, 86400) . ' days', self::SOFT_EXPIRY_DAYS);
+        $r['suppressed']++;
+    }
+
+    /** @param array<string,array<string,int>> $stats */
+    private static function bump(array &$stats, string $ts, int $domainId, string $col): void
+    {
+        $key = substr($ts, 0, 10) . '|' . $domainId;
+        $stats[$key][$col] = ($stats[$key][$col] ?? 0) + 1;
+    }
+
+    /** @param array<string,array<string,int>> $stats */
+    private function flushStats(array $stats): void
+    {
+        foreach ($stats as $key => $c) {
+            [$day, $domain] = explode('|', $key);
+            $v = fn(string $k) => $c[$k] ?? 0;
+            $this->db->query(
+                'INSERT INTO daily_stats (day, domain_id, sent, delivered, bounced, deferred, complaints) VALUES (?,?,?,?,?,?,?)
+                 ON CONFLICT(day, domain_id) DO UPDATE SET sent = sent + excluded.sent, delivered = delivered + excluded.delivered,
+                 bounced = bounced + excluded.bounced, deferred = deferred + excluded.deferred, complaints = complaints + excluded.complaints',
+                [$day, (int) $domain, $v('sent'), $v('delivered'), $v('bounced'), $v('deferred'), $v('complaints')]
+            );
+        }
+    }
+}

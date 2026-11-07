@@ -11,9 +11,23 @@ ob_start(); // lazy session may start mid-render; nothing may flush before heade
 // Request::$secure in the kernel): Request::secureFromServer.
 $https = Kip\Http\Request::secureFromServer(trustedProxy: $config['trusted_proxy']);
 
-$app = new Kip\App($config, Kip\Session::lazy(new Kip\SessionStarter($https, $config['session_cookie_samesite'] ?? 'Lax')));
+// Unsubscribe links are /u/{token}, which the router would read as an action name.
+$_SERVER['REQUEST_URI'] = App\Mail\UnsubscribeTokens::routeUri($_SERVER['REQUEST_URI'] ?? '/');
+
+$request = Kip\Http\Request::fromGlobals(trustedProxy: $config['trusted_proxy']);
+$session = App\Mail\ApiSession::for($request, Kip\Session::lazy(new Kip\SessionStarter($https, $config['session_cookie_samesite'] ?? 'Lax')));
+$app = new Kip\App($config, $session);
 $app->container->instance(App\Mail\Sendmail::class, new App\Mail\Sendmail($config['kipsend']['sendmail']));
-$app->handle(Kip\Http\Request::fromGlobals(trustedProxy: $config['trusted_proxy']))->send();
+// The hourly per-recipient cap comes from config, which the container cannot inject.
+$c = $app->container;
+// The signing secret and base URL come from config, which the container cannot inject.
+$c->instance(App\Mail\UnsubscribeTokens::class, new App\Mail\UnsubscribeTokens($config['kipsend']['secret'] ?? null, $config['base_url']));
+$c->instance(App\Mail\SendService::class, new App\Mail\SendService(
+    $c->make(Kip\Database::class), $c->make(App\Mail\Suppressions::class), $c->make(App\Mail\Sendmail::class),
+    $c->make(App\Mail\RecipientDomains::class), (int) ($config['kipsend']['recipient_hourly_cap'] ?? 5),
+    $c->make(App\Mail\UnsubscribeTokens::class),
+));
+$app->handle($request, $session)->send();
 ob_end_flush();
 // Work queued with App::defer() runs after the response is out. Under PHP-FPM the
 // connection closes first, so the client never waits on it.

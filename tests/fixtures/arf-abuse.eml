@@ -1,0 +1,40 @@
+From: complaints@fbl.mail-provider.test
+To: bounce+{{PID}}@bounces.example.com
+Subject: FW: Hello
+Date: Sat, 07 Nov 2026 13:00:00 +0000
+Message-ID: <fbl-20261107-0001@fbl.mail-provider.test>
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=feedback-report;
+	boundary="ARF_BOUNDARY"
+
+--ARF_BOUNDARY
+Content-Type: text/plain; charset="US-ASCII"
+Content-Transfer-Encoding: 7bit
+
+This is an email abuse report for an email message received from IP 203.0.113.10 on Sat, 07 Nov 2026 12:55:00 +0000.
+
+--ARF_BOUNDARY
+Content-Type: message/feedback-report
+
+Feedback-Type: abuse
+User-Agent: ExampleFBL/1.0
+Version: 1
+Original-Mail-From: <bounce+{{PID}}@bounces.example.com>
+Original-Rcpt-To: {{RCPT}}
+Arrival-Date: Sat, 07 Nov 2026 12:55:00 +0000
+Source-IP: 203.0.113.10
+
+--ARF_BOUNDARY
+Content-Type: message/rfc822
+Content-Disposition: inline
+
+Received: from mail1.example.com (mail1.example.com [203.0.113.10]) by mx.mail-provider.test with ESMTP id 1; Sat, 07 Nov 2026 12:55:00 +0000
+From: hi@example.com
+To: {{TO}}
+Subject: Hello
+Date: Sat, 07 Nov 2026 12:54:59 +0000
+Message-ID: <{{PID}}@example.com>
+
+Hello there.
+
+--ARF_BOUNDARY--

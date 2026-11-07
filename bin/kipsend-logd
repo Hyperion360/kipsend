@@ -1,0 +1,49 @@
+#!/usr/bin/env php
+<?php
+// bin/kipsend-logd: follows the Postfix log and records every delivery outcome.
+// Usage: kipsend-logd [--once] [log-path]
+//   log-path   defaults to $KIPSEND_MAILLOG, then /var/log/mail.log
+//   --once     process to the end of the file and exit (tests, cron fallback)
+//   $KIPSEND_LOG_TZ  zone of classic syslog timestamps (default UTC)
+declare(strict_types=1);
+require __DIR__ . '/../vendor/autoload.php';
+
+$once = false;
+$path = null;
+foreach (array_slice($argv, 1) as $arg) {
+    if ($arg === '--once') $once = true;
+    elseif ($arg === '-h' || $arg === '--help') { echo "usage: kipsend-logd [--once] [log-path]\n"; exit(0); }
+    elseif (str_starts_with($arg, '-')) { fwrite(STDERR, "unknown option: $arg\nusage: kipsend-logd [--once] [log-path]\n"); exit(2); }
+    else $path = $arg;
+}
+$path ??= getenv('KIPSEND_MAILLOG') ?: '/var/log/mail.log';
+
+$config = require __DIR__ . '/../config.php';
+$app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
+$db = $app->container->make(Kip\Database::class);
+(new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+
+$suppressions = new App\Mail\Suppressions($db);
+$tailer = new App\Mail\Bounce\LogTailer(
+    $path, $db,
+    new App\Mail\Bounce\LogProcessor($db, $suppressions),
+    new App\Mail\Bounce\LogParser(null, getenv('KIPSEND_LOG_TZ') ?: 'UTC')
+);
+
+// A signal only sets a flag. The loop checks it between batches, so a batch is
+// never cut in half and no transaction is open while we wait.
+$stop = false;
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    foreach ([SIGTERM, SIGINT] as $sig) pcntl_signal($sig, function () use (&$stop): void { $stop = true; });
+}
+
+$nextPurge = 0;
+$tailer->run(
+    $once,
+    function () use (&$stop, &$nextPurge, $suppressions): bool {
+        if (time() >= $nextPurge) { $suppressions->purgeExpired(); $nextPurge = time() + 3600; }
+        return $stop;
+    },
+    function (int $seconds) use (&$stop): void { if (!$stop) sleep($seconds); }
+);

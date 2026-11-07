@@ -1,0 +1,14 @@
+From: Alice <{{TO}}>
+To: bounce+{{PID}}@bounces.example.com
+Subject: Automatic reply: Hello
+Date: Sat, 07 Nov 2026 12:10:00 +0000
+Message-ID: <ooo-1@dest.test>
+Auto-Submitted: auto-replied
+X-Auto-Response-Suppress: All
+Precedence: auto_reply
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+I am out of the office until Monday. Delivery to {{TO}} failed? No: this is only a vacation reply.
+Status: 5.1.1
+Action: failed

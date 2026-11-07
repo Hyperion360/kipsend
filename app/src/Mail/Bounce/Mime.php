@@ -1,0 +1,108 @@
+<?php // app/src/Mail/Bounce/Mime.php
+namespace App\Mail\Bounce;
+
+/**
+ * Just enough RFC 822 and MIME reading for delivery reports: split headers
+ * from body, unfold, read parameters, walk multipart trees. Lenient on
+ * purpose: reports come from every kind of server, and bad input must yield
+ * "nothing found", never an exception.
+ */
+final class Mime
+{
+    private const MAX_DEPTH = 6;
+
+    /** @return array{headers: array<string,list<string>>, body: string} header names lowercased */
+    public static function parse(string $raw): array
+    {
+        $raw = str_replace(["\r\n", "\r"], "\n", $raw);
+        if (str_starts_with($raw, "\n")) return ['headers' => [], 'body' => substr($raw, 1)];
+        $cut = strpos($raw, "\n\n");
+        $head = $cut === false ? $raw : substr($raw, 0, $cut);
+        $body = $cut === false ? '' : substr($raw, $cut + 2);
+        return ['headers' => self::headers($head), 'body' => $body];
+    }
+
+    /** @return array<string,list<string>> */
+    public static function headers(string $block): array
+    {
+        $out = [];
+        $block = preg_replace("/\n[ \t]+/", ' ', str_replace("\r", '', $block)) ?? '';
+        foreach (explode("\n", $block) as $line) {
+            if (preg_match('/^([A-Za-z0-9!#$%&\'*+.^_`|~-]+):[ \t]*(.*)$/', $line, $m) === 1) $out[strtolower($m[1])][] = trim($m[2]);
+        }
+        return $out;
+    }
+
+    /** @param array<string,list<string>> $h */
+    public static function first(array $h, string $name): ?string
+    {
+        return $h[strtolower($name)][0] ?? null;
+    }
+
+    /** @return array{type:string, params:array<string,string>} lowercased type, parameters keyed lowercase */
+    public static function contentType(?string $value): array
+    {
+        $parts = explode(';', $value ?? 'text/plain');
+        $type = strtolower(trim(array_shift($parts)));
+        $params = [];
+        foreach ($parts as $p) {
+            if (preg_match('/^\s*([\w.-]+)\s*=\s*(?:"((?:[^"\\\\]|\\\\.)*)"|([^\s;]*))\s*$/s', $p, $m) === 1) {
+                $params[strtolower($m[1])] = isset($m[3]) && $m[3] !== '' ? $m[3] : stripcslashes($m[2]);
+            }
+        }
+        return ['type' => $type === '' ? 'text/plain' : $type, 'params' => $params];
+    }
+
+    /**
+     * Every leaf part of a message, depth first, with its body already
+     * transfer-decoded. A message/* part is a leaf whose body is the inner
+     * message text.
+     *
+     * @param array{headers: array<string,list<string>>, body: string} $msg
+     * @return list<array{type:string, params:array<string,string>, headers:array<string,list<string>>, body:string}>
+     */
+    public static function leaves(array $msg, int $depth = 0): array
+    {
+        $ct = self::contentType(self::first($msg['headers'], 'content-type'));
+        if (str_starts_with($ct['type'], 'multipart/') && isset($ct['params']['boundary']) && $depth < self::MAX_DEPTH) {
+            $out = [];
+            foreach (self::split($msg['body'], $ct['params']['boundary']) as $part) {
+                array_push($out, ...self::leaves(self::parse($part), $depth + 1));
+            }
+            return $out;
+        }
+        return [['type' => $ct['type'], 'params' => $ct['params'], 'headers' => $msg['headers'], 'body' => self::decode($msg)]];
+    }
+
+    /** @return list<string> raw parts between the boundary lines */
+    private static function split(string $body, string $boundary): array
+    {
+        $parts = [];
+        $current = null;
+        foreach (explode("\n", $body) as $line) {
+            $l = rtrim($line);
+            if ($l === '--' . $boundary) {
+                if ($current !== null) $parts[] = $current;
+                $current = '';
+            } elseif ($l === '--' . $boundary . '--') {
+                if ($current !== null) $parts[] = $current;
+                $current = null;
+                break;
+            } elseif ($current !== null) {
+                $current .= $line . "\n";
+            }
+        }
+        if ($current !== null) $parts[] = $current;
+        return array_map(fn($p) => preg_replace('/\n$/', '', $p) ?? $p, $parts);
+    }
+
+    /** @param array{headers: array<string,list<string>>, body: string} $msg */
+    private static function decode(array $msg): string
+    {
+        return match (strtolower(self::first($msg['headers'], 'content-transfer-encoding') ?? '')) {
+            'base64' => (string) base64_decode($msg['body'], false),
+            'quoted-printable' => quoted_printable_decode($msg['body']),
+            default => $msg['body'],
+        };
+    }
+}

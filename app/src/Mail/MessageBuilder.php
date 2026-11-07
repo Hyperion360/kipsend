@@ -13,7 +13,7 @@ final class MessageBuilder
     private const ALLOWED_HEADERS = ['list-unsubscribe', 'list-unsubscribe-post', 'list-id', 'precedence', 'auto-submitted', 'references', 'in-reply-to'];
 
     /**
-     * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int} $m
+     * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int,feedback_id:string,unsubscribe?:array{url:string,mailto:string}} $m
      */
     public static function build(array $m): string
     {
@@ -32,6 +32,14 @@ final class MessageBuilder
             self::guard($value);
             $h[self::canonical($name)] = $value;
         }
+        // The flag, not the caller, owns these two headers when it is set (RFC 8058 one-click).
+        if (isset($m['unsubscribe'])) {
+            $h['List-Unsubscribe'] = '<' . $m['unsubscribe']['url'] . '>, <mailto:' . $m['unsubscribe']['mailto'] . '>';
+            $h['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
+            foreach ($h as $v) self::guard($v);
+        }
+        // Set last and never from input, so a caller cannot override it.
+        $h['Feedback-ID'] = $m['feedback_id'];
 
         $text = $m['text'];
         $html = $m['html'];
@@ -47,6 +55,17 @@ final class MessageBuilder
         $h['Content-Type'] = ($html !== null ? 'text/html' : 'text/plain') . '; charset=UTF-8';
         $h['Content-Transfer-Encoding'] = 'quoted-printable';
         return self::headers($h) . "\r\n" . self::qp($only);
+    }
+
+    /**
+     * Feedback-ID: key:domain:campaign:sender. Mailbox providers group
+     * complaint reports by these fields, so each is cut to [A-Za-z0-9._-]
+     * and 64 characters.
+     */
+    public static function feedbackId(int|string $keyId, string $domain): string
+    {
+        $clean = fn(string $v): string => substr(preg_replace('/[^A-Za-z0-9._-]/', '-', $v) ?? '', 0, 64);
+        return implode(':', [$clean((string) $keyId), $clean($domain), 'transactional', 'kipsend']);
     }
 
     public static function guard(string $value): void
