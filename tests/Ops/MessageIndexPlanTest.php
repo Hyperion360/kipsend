@@ -18,4 +18,11 @@ final class MessageIndexPlanTest extends OpsTestCase
         $this->assertStringContainsString('idx_messages_domain_created', $plan);
         $this->assertStringNotContainsString('TEMP B-TREE', $plan);
     }
+
+    public function test_the_message_list_status_filter_reads_the_status_created_index_without_a_sort(): void
+    {
+        $plan = $this->plan('SELECT * FROM messages WHERE status = ? ORDER BY created_at DESC, id DESC LIMIT 26 OFFSET 0', ['bounced']);
+        $this->assertStringContainsString('idx_messages_status_created', $plan);
+        $this->assertStringNotContainsString('TEMP B-TREE', $plan);
+    }
 }
