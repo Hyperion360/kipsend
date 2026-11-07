@@ -117,6 +117,7 @@ main.wide { max-width: 72rem; padding: 2rem 1rem 4rem; display: flex; flex-direc
 main.wide > * { margin: 0; }
 main.wide h1 { font-family: var(--ks-serif); font-weight: 400; font-size: clamp(1.9rem, 4vw, 2.75rem); letter-spacing: -.01em; }
 main.wide h2 { font-size: 1.05rem; margin: 0 0 1rem; }
+main.wide h3 { font-size: .95rem; margin: 1.5rem 0 .5rem; }
 main.wide :focus-visible { outline: 2px solid var(--ks-accent); outline-offset: 2px; }
 main.wide a { color: var(--ks-accent); }
 main.wide code { font-family: var(--ks-mono); font-size: .9em; overflow-wrap: anywhere; }
