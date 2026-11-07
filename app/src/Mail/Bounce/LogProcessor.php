@@ -1,6 +1,7 @@
 <?php // app/src/Mail/Bounce/LogProcessor.php
 namespace App\Mail\Bounce;
 use App\Mail\Suppressions;
+use App\Webhooks\Emitter;
 use Kip\Database;
 
 /**
@@ -18,7 +19,12 @@ final class LogProcessor
     private const SOFT_DAYS = 3;
     private const SOFT_EXPIRY_DAYS = 30;
 
-    public function __construct(private Database $db, private Suppressions $suppressions) {}
+    private Emitter $events;
+
+    public function __construct(private Database $db, private Suppressions $suppressions, ?Emitter $events = null)
+    {
+        $this->events = $events ?? new Emitter($db);
+    }
 
     /**
      * @param list<array<string,mixed>> $events from LogParser or DsnIngest
@@ -138,6 +144,14 @@ final class LogProcessor
         )->rowCount();
         if ($new === 0) { $r['duplicates']++; return; }
         $r['events']++;
+        // Written in this batch's transaction: the webhook event exists only if the outcome committed.
+        $name = match ($e['kind']) { 'sent' => 'delivered', 'deferred' => 'deferred', 'bounced' => 'bounced', 'expired' => 'expired', default => null };
+        if ($name !== null) {
+            $this->events->message("message.$name", $msg, [
+                'dsn' => $e['dsn'] ?? null, 'smtp_reply' => $e['reply'] ?? null, 'type' => $v->type,
+                'relay' => $e['relay'] ?? null, 'occurred_at' => $e['ts'],
+            ]);
+        }
 
         $late = (bool) ($e['late'] ?? false);
         if ($late || !in_array($msg['status'], self::FINAL, true)) {
@@ -149,7 +163,9 @@ final class LogProcessor
             'sent' => 'delivered', 'deferred' => 'deferred', default => 'bounced',
         });
         if ($v->suppressNow) {
+            $before = $this->suppressions->among([$email])[$email] ?? null;
             $this->suppressions->addPermanent($email, 'hard_bounce', 'bounce', $e['dsn'] ?? null, $e['reply'] ?? null);
+            if ($before === null || $before === 'soft_bounce') $this->suppressionAdded($email, 'hard_bounce', 'bounce', (int) $msg['domain_id'], $e['reply'] ?? null);
             $r['suppressed']++;
         }
         if ($v->resetsStreak) $this->suppressions->removeIfReason($email, 'soft_bounce');
@@ -167,8 +183,11 @@ final class LogProcessor
         if ($new === 0) { $r['duplicates']++; return; }
         $r['events']++;
         self::bump($stats, $e['ts'], (int) $msg['domain_id'], 'complaints');
+        $this->events->message('message.complained', $msg, ['source' => 'abuse_report', 'occurred_at' => $e['ts']]);
         // A complaint is permanent and outranks any earlier reason, so add() overwrites.
+        $before = $this->suppressions->among([$email])[$email] ?? null;
         $this->suppressions->add($email, 'complaint', 'arf', null, $e['reply'] ?? null);
+        if ($before !== 'complaint') $this->suppressionAdded($email, 'complaint', 'arf', (int) $msg['domain_id'], $e['reply'] ?? null);
         $this->db->query("UPDATE messages SET detail = 'complaint', updated_at = ? WHERE id = ?", [$e['ts'], $msg['id']]);
         $r['suppressed']++;
     }
@@ -188,8 +207,16 @@ final class LogProcessor
         if ($row === null || (int) $row['n'] < self::SOFT_STREAK) return;
         $span = strtotime($row['last_at'] . ' UTC') - strtotime($row['first_at'] . ' UTC');
         if ($span < self::SOFT_DAYS * 86400) return;
-        $this->suppressions->addTemporary($email, 'soft_bounce', 'bounce', null, $row['n'] . ' consecutive soft failures over ' . intdiv($span, 86400) . ' days', self::SOFT_EXPIRY_DAYS);
+        $detail = $row['n'] . ' consecutive soft failures over ' . intdiv($span, 86400) . ' days';
+        $before = $this->suppressions->among([$email])[$email] ?? null;
+        $this->suppressions->addTemporary($email, 'soft_bounce', 'bounce', null, $detail, self::SOFT_EXPIRY_DAYS);
+        if ($before === null) $this->suppressionAdded($email, 'soft_bounce', 'bounce', null, $detail);
         $r['suppressed']++;
+    }
+
+    private function suppressionAdded(string $email, string $reason, string $source, ?int $domainId, ?string $detail): void
+    {
+        $this->events->emit('suppression.added', $domainId, null, ['email' => $email, 'reason' => $reason, 'source' => $source, 'detail' => $detail]);
     }
 
     /** @param array<string,array<string,int>> $stats */

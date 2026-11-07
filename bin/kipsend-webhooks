@@ -1,0 +1,41 @@
+#!/usr/bin/env php
+<?php
+// bin/kipsend-webhooks: sends outgoing webhooks from the event outbox.
+// Usage: kipsend-webhooks [--once]
+//   --once   send everything that is due now, then exit (tests, cron fallback)
+// Run one copy only: a second one would send some events twice.
+declare(strict_types=1);
+require __DIR__ . '/../vendor/autoload.php';
+
+$once = false;
+foreach (array_slice($argv, 1) as $arg) {
+    if ($arg === '--once') $once = true;
+    elseif ($arg === '-h' || $arg === '--help') { echo "usage: kipsend-webhooks [--once]\n"; exit(0); }
+    else { fwrite(STDERR, "unknown option: $arg\nusage: kipsend-webhooks [--once]\n"); exit(2); }
+}
+
+$config = require __DIR__ . '/../config.php';
+$app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
+$db = $app->container->make(Kip\Database::class);
+(new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+
+$dispatcher = new App\Webhooks\Dispatcher($db, new App\Webhooks\UrlGuard($app));
+
+// A signal only sets a flag; the loop checks it between passes, so a pass is
+// never cut in half and no transaction is open while we wait.
+$stop = false;
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    foreach ([SIGTERM, SIGINT] as $sig) pcntl_signal($sig, function () use (&$stop): void { $stop = true; });
+}
+
+$nextPurge = 0;
+$days = (int) ($config['kipsend']['retention_days'] ?? 30);
+$dispatcher->run(
+    $once,
+    function () use (&$stop, &$nextPurge, $dispatcher, $days): bool {
+        if (time() >= $nextPurge) { $dispatcher->purge($days); $nextPurge = time() + 3600; }
+        return $stop;
+    },
+    function (int $seconds) use (&$stop): void { if (!$stop) sleep($seconds); }
+);

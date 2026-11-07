@@ -2,6 +2,8 @@
 namespace App\Controllers;
 use App\Dashboard\{Page, SuppressionList};
 use App\Mail\Suppressions;
+use App\Webhooks\Emitter;
+use Kip\Database;
 use Kip\Http\{Request, Response};
 use Kip\Routing\{Auth, Post};
 
@@ -9,7 +11,7 @@ use Kip\Routing\{Auth, Post};
 #[Auth]
 final class SuppressionsController
 {
-    public function __construct(private Page $page, private SuppressionList $list, private Suppressions $suppressions, private Request $request) {}
+    public function __construct(private Page $page, private SuppressionList $list, private Suppressions $suppressions, private Request $request, private Emitter $events, private Database $db) {}
 
     public function index(): mixed
     {
@@ -44,7 +46,17 @@ final class SuppressionsController
     {
         if ($denied = $this->page->guard()) return $denied;
         $email = strtolower($this->request->postStr('email'));
-        $this->suppressions->remove($email);
+        // The webhook event commits with the delete, and only when there was something to remove.
+        $this->db->begin();
+        try {
+            $was = $this->suppressions->among([$email])[$email] ?? null;
+            $this->suppressions->remove($email);
+            if ($was !== null) $this->events->emit('suppression.removed', null, null, ['email' => $email, 'reason' => $was, 'source' => 'dashboard']);
+            $this->db->commit();
+        } catch (\Throwable $t) {
+            $this->db->rollBack();
+            throw $t;
+        }
         return $this->page->back('/suppressions', 'ok', "$email was removed. Mail to it will be sent again.");
     }
 

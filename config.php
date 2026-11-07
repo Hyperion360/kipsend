@@ -35,6 +35,8 @@ return [
         'alert_webhook_url' => getenv('KIPSEND_ALERT_WEBHOOK_URL') ?: '',
         // Generated Postfix throttle files land here; the deploy script reloads Postfix.
         'postfix_dir' => getenv('KIPSEND_POSTFIX_DIR') ?: $dataDir . '/postfix',
+        // Outgoing webhooks require https. Set true only on a dev machine to allow http:// URLs.
+        'webhooks_allow_http' => (bool) getenv('KIPSEND_WEBHOOKS_ALLOW_HTTP'),
         'retention_days' => 30, // messages and delivery events; suppressions and daily_stats are kept
         'warmup_start' => 50,    // first daily cap; doubles after each healthy day that used 80 percent of it
         'warmup_max' => 20000,
