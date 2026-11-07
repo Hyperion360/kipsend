@@ -1,0 +1,47 @@
+#!/usr/bin/env php
+<?php
+// bin/loadtest: measures this machine, with throw-away data directories and no real mail.
+// Usage: loadtest api|ingest|scale|webhooks|pragma|all [--quick] [--port=8100] [--json=file]
+//   api       POST /v1/send throughput and latency at 1, 4 and 16 clients
+//   ingest    the log follower on a 200,000 line log, alone and beside API sends
+//   scale     dashboard pages, plans and cron at 1,000,000 messages and 200,000 suppressions
+//   webhooks  outgoing webhook fan-out and delivery rate
+//   pragma    single-row commit cost with synchronous FULL and NORMAL
+//   --quick   small sizes, to check the harness itself in about a minute
+// Servers bind 127.0.0.1 on --port and up (default 8100). See docs/performance.md.
+declare(strict_types=1);
+require __DIR__ . '/../vendor/autoload.php';
+
+use App\Tests\Load\{ApiScenario, IngestScenario, PragmaScenario, ScaleScenario, WebhookScenario};
+
+$root = dirname(__DIR__);
+$args = array_slice($argv, 1);
+$quick = in_array('--quick', $args, true);
+$port = 8100;
+$json = null;
+foreach ($args as $a) {
+    if (str_starts_with($a, '--port=')) $port = (int) substr($a, 7);
+    if (str_starts_with($a, '--json=')) $json = substr($a, 7);
+}
+$what = array_values(array_filter($args, fn ($a) => !str_starts_with($a, '--')))[0] ?? '';
+if (!in_array($what, ['api', 'ingest', 'scale', 'webhooks', 'pragma', 'all'], true)) { echo "usage: loadtest api|ingest|scale|webhooks|pragma|all [--quick] [--port=8100] [--json=file]\n"; exit($what === '' ? 2 : 0); }
+if (version_compare(PHP_VERSION, '8.3.0', '<')) { fwrite(STDERR, "needs PHP 8.3 or newer\n"); exit(2); }
+if ($port === 8090) { fwrite(STDERR, "port 8090 is reserved\n"); exit(2); }
+
+$all = [];
+$sections = [
+    'api' => fn () => (new ApiScenario($root, PHP_BINARY, $quick, $port))->run(),
+    'ingest' => fn () => (new IngestScenario($root, PHP_BINARY, $quick, $port))->run(),
+    'scale' => fn () => (new ScaleScenario($root, PHP_BINARY, $quick, $port))->run(),
+    'webhooks' => fn () => (new WebhookScenario($root, PHP_BINARY, $quick, $port))->run(),
+    'pragma' => fn () => (new PragmaScenario($quick))->run(),
+];
+echo 'machine: ', php_uname('s') . ' ' . php_uname('r') . ' ' . php_uname('m'), ', PHP ', PHP_VERSION, ', SQLite ', (new PDO('sqlite::memory:'))->query('select sqlite_version()')->fetchColumn(), ', quick=', $quick ? 'yes' : 'no', "\n";
+foreach ($sections as $name => $run) {
+    if ($what !== 'all' && $what !== $name) continue;
+    echo "\n== $name ==\n";
+    $r = $run();
+    echo $r['text'];
+    $all[$name] = $r;
+}
+if ($json !== null) file_put_contents($json, json_encode($all, JSON_PRETTY_PRINT | JSON_PARTIAL_OUTPUT_ON_ERROR));
