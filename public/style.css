@@ -132,6 +132,8 @@ main.wide code { font-family: var(--ks-mono); font-size: .9em; overflow-wrap: an
 .ks-flash--error { border-left-color: var(--ks-danger); background: var(--ks-danger-soft); }
 
 .ks-panel { background: var(--ks-panel); border: 1px solid var(--border); padding: 1.5rem; }
+/* The panel padding is the bottom edge; a last paragraph's margin would double it. */
+.ks-panel > :last-child, .ks-record > :last-child { margin-bottom: 0; }
 .ks-grid { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 
 .ks-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 1rem; margin: 0; }
