@@ -86,14 +86,9 @@ final class DomainsController
     public function add(): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        $name = strtolower($this->request->postStr('name'));
-        $bounce = strtolower($this->request->postStr('bounce_domain')) ?: "bounces.$name";
-        if (!DomainList::validName($name) || !DomainList::validName($bounce)) {
-            return $this->page->back('/domains', 'error', 'Enter a domain name such as example.com. The bounce domain, if you set one, must be a domain name too.');
-        }
-        if (!$this->list->add($name, $bounce)) {
-            return $this->page->back('/domains', 'error', "$name is already on the list.");
-        }
+        $name = strtolower(trim($this->request->postStr('name')));
+        $error = $this->list->register($name, $this->request->postStr('bounce_domain'));
+        if ($error !== null) return $this->page->back('/domains', 'error', $error);
         return $this->page->back('/domains', 'ok', "$name was added as pending. It sends nothing until you activate it.");
     }
 

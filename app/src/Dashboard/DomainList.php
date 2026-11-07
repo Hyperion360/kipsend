@@ -37,8 +37,37 @@ final class DomainList
         return preg_match(self::NAME, $name) === 1;
     }
 
+    /**
+     * The one way to add a domain, for the web screen and the command line: normalizes the
+     * names, checks them, and inserts a pending row. Returns an error message, or null on success.
+     * A bounce domain receives mail for the whole name, so it must not equal or sit under any
+     * existing sending domain or bounce domain, and must not be the new domain itself.
+     */
+    public function register(string $name, ?string $bounceInput): ?string
+    {
+        $name = strtolower(trim($name));
+        $bounce = strtolower(trim((string) $bounceInput));
+        if ($bounce === '') $bounce = "bounces.$name";
+        if (!self::validName($name) || !self::validName($bounce)) {
+            return 'Enter a domain name such as example.com. The bounce domain, if you set one, must be a domain name too.';
+        }
+        $taken = [];
+        foreach ($this->db->all('SELECT name, bounce_domain FROM domains WHERE name != ?', [$name]) as $r) {
+            $taken[] = $r['name'];
+            $taken[] = $r['bounce_domain'];
+        }
+        // Under its own domain is the normal case (bounces.example.com); only equal is wrong.
+        if ($bounce === $name) return "The bounce domain cannot be the sending domain itself. Use a name such as bounces.$name.";
+        foreach ($taken as $other) {
+            if ($bounce === $other || str_ends_with($bounce, '.' . $other)) {
+                return "The bounce domain $bounce overlaps $other. Pick one that is not a sending domain or a bounce domain, or under one.";
+            }
+        }
+        return $this->add($name, $bounce) ? null : "$name is already on the list.";
+    }
+
     /** Adds a pending domain. False when it already exists. */
-    public function add(string $name, string $bounceDomain): bool
+    private function add(string $name, string $bounceDomain): bool
     {
         return $this->db->query(
             "INSERT INTO domains (name, bounce_domain, status, created_at) VALUES (?, ?, 'pending', ?) ON CONFLICT(name) DO NOTHING",

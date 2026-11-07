@@ -36,4 +36,32 @@ final class DomainsTest extends DashboardTestCase
         $this->admin->postWithToken('/domains/activate/99');
         $this->assertStringContainsString('no longer exists', $this->ok($this->admin->get('/domains')));
     }
+
+    public function test_a_bounce_domain_that_overlaps_another_domain_is_refused(): void
+    {
+        $count = fn () => (int) $this->db->one('SELECT COUNT(*) AS n FROM domains')['n'];
+        $before = $count();
+        // Equal to, or under, an existing sending domain or bounce domain; equal to the domain itself.
+        foreach (['example.com', 'mail.example.com', 'bounces.example.com', 'x.bounces.example.com', 'newsletter.test', 'shop.example.org'] as $bounce) {
+            $this->admin->postWithToken('/domains/add', ['name' => 'shop.example.org', 'bounce_domain' => $bounce]);
+        }
+        $this->assertSame($before, $count());
+        $this->assertStringContainsString('bounce domain', $this->ok($this->admin->get('/domains')));
+        // A sibling that merely shares a suffix string is fine.
+        $this->admin->postWithToken('/domains/add', ['name' => 'shop.example.org', 'bounce_domain' => 'bounces.shop.example.org']);
+        $this->assertSame($before + 1, $count());
+        $this->admin->postWithToken('/domains/add', ['name' => 'other.org', 'bounce_domain' => 'notexample.com']);
+        $this->assertSame($before + 2, $count());
+    }
+
+    public function test_the_shared_validator_serves_the_command_line_too(): void
+    {
+        $list = new \App\Dashboard\DomainList($this->db);
+        $this->assertNull($list->register('a.example.org', null));
+        $this->assertSame('bounces.a.example.org', $this->db->one("SELECT bounce_domain FROM domains WHERE name = 'a.example.org'")['bounce_domain']);
+        $this->assertStringContainsString('domain name', (string) $list->register('Bad Name', null));
+        $this->assertStringContainsString('domain name', (string) $list->register('b.example.org', 'no spaces'));
+        $this->assertStringContainsString('bounce domain', (string) $list->register('b.example.org', 'bounces.example.com'));
+        $this->assertStringContainsString('already on the list', (string) $list->register('example.com', null));
+    }
 }
