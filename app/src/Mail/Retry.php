@@ -66,6 +66,11 @@ final class Retry
         $stamp = gmdate('Y-m-d H:i:s', $now);
         \App\Support\Tx::beginWrite($this->db);
         try {
+            // The warm-up cap again, now that sends racing us have committed.
+            if ($cap !== null && WarmUp::sentToday($this->db, $now) + 1 > $cap) {
+                $this->db->rollBack();
+                return self::no("The warm-up limit of $cap messages for today is used up. Try again tomorrow.");
+            }
             // Only the retry that still finds the status it checked may proceed: a competing retry
             // that got here first has already queued the message, and sending twice is the failure.
             $won = $this->db->query("UPDATE messages SET status = 'queued', detail = NULL, updated_at = ? WHERE id = ? AND status = ?", [$stamp, $m['id'], $m['status']]);

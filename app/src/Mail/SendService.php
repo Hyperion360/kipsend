@@ -36,6 +36,14 @@ final class SendService
         $this->warn = $warn !== null ? \Closure::fromCallable($warn) : static function (string $m): void { error_log($m); };
     }
 
+    private function assertUnderWarmupCap(int $adding): void
+    {
+        $cap = WarmUp::currentCap($this->db);
+        if ($cap !== null && $adding > 0 && WarmUp::sentToday($this->db, time()) + $adding > $cap) {
+            throw new ApiError(429, 'warmup_limit', "The server is still warming up and has reached today's sending limit of $cap. Try again tomorrow.");
+        }
+    }
+
     /**
      * @param array<string,mixed> $key the authenticated api_keys row
      * @param array<string,mixed> $in  the decoded request body
@@ -102,10 +110,7 @@ final class SendService
 
         $this->assertUnderDailyLimit($key, count($sendable));
         // The warm-up cap is global: a new IP earns volume day by day. Null means switched off.
-        $cap = WarmUp::currentCap($this->db);
-        if ($cap !== null && $sendable !== [] && WarmUp::sentToday($this->db, time()) + count($sendable) > $cap) {
-            throw new ApiError(429, 'warmup_limit', "The server is still warming up and has reached today's sending limit of $cap. Try again tomorrow.");
-        }
+        $this->assertUnderWarmupCap(count($sendable));
         $this->enforceRecipientCap($sendable);
 
         $now = time();
@@ -117,6 +122,8 @@ final class SendService
             // Checked again now that we hold the write lock: two requests that both passed the early
             // check cannot both fit under the limit.
             $this->assertUnderDailyLimit($key, count($sendable));
+            // And the global warm-up cap, with today's count read after the lock.
+            $this->assertUnderWarmupCap(count($sendable));
             // Same for the per-address hourly cap: the early check is only a cheap refusal.
             $this->enforceRecipientCap($sendable);
             foreach ($recipients as $to) {

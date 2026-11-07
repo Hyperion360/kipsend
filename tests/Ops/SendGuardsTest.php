@@ -60,6 +60,23 @@ final class SendGuardsTest extends OpsTestCase
         $this->assertSame('warmup_limit', $body['error']['code']);
     }
 
+    public function test_the_warmup_cap_is_rechecked_under_the_write_lock(): void
+    {
+        (new WarmUp($this->db))->set(2);
+        $seen = 0;
+        // A competing request uses up the day's cap after our early check but before we hold the lock.
+        $this->db->onQuery(function (string $sql) use (&$seen): void {
+            if ($sql === 'DELETE FROM settings WHERE 0' && ++$seen === 1) {
+                $this->msg(gmdate('Y-m-d H:i:s'), 'queued');
+                $this->msg(gmdate('Y-m-d H:i:s'), 'queued', null, 1, 'b@dest.test');
+            }
+        });
+        [$status, $body] = $this->send('c@dest.test');
+        $this->assertSame(429, $status);
+        $this->assertSame('warmup_limit', $body['error']['code']);
+        $this->assertSame(0, (int) $this->db->one("SELECT COUNT(*) AS n FROM messages WHERE public_id LIKE 'msg_%' AND to_email = 'c@dest.test'")['n']);
+    }
+
     public function test_suppressed_and_failed_rows_do_not_use_up_the_cap(): void
     {
         (new WarmUp($this->db))->set(2);

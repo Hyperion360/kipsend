@@ -117,6 +117,19 @@ final class RetryTest extends DashboardTestCase
         $this->assertSame(0, (int) $this->db->one("SELECT COUNT(*) n FROM message_events WHERE message_id = ? AND kind = 'queued'", [$id])['n']);
     }
 
+    public function test_the_warm_up_cap_is_rechecked_under_the_write_lock(): void
+    {
+        $this->failed();
+        $this->db->query("INSERT INTO settings (\"key\", value, updated_at) VALUES ('warmup_cap', '1', '2026-11-07 00:00:00')");
+        $seen = 0;
+        $this->db->onQuery(function (string $sql) use (&$seen): void {
+            if ($sql === 'DELETE FROM settings WHERE 0' && ++$seen === 1) $this->seedMessage('pub-race', 'x@dest.test', 'delivered', gmdate('Y-m-d H:i:s'));
+        });
+        $this->assertStringContainsString('warm-up limit', $this->retry());
+        $this->assertSame('failed', $this->db->one("SELECT status FROM messages WHERE public_id = 'pub-r'")['status']);
+        $this->assertSame([], glob($this->spool . '/*.eml'));
+    }
+
     public function test_a_message_whose_stored_copy_is_gone_says_so(): void
     {
         $id = $this->failed();
