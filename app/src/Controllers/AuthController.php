@@ -39,7 +39,9 @@ final class AuthController
                 429
             );
         }
-        $ok = $this->auth->attempt($email, $this->request->postStr('password'), $this->request->ip);
+        $password = $this->request->postStr('password');
+        // Hashing stops reading at a NUL byte, so "right-password\0junk" would match "right-password".
+        $ok = !str_contains($password, "\0") && $this->auth->attempt($email, $password, $this->request->ip);
         $this->guard->settle($email, $this->request->ip, $ok);
         if ($ok) {
             return Response::redirect('/');

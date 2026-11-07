@@ -83,6 +83,14 @@ final class AuthControllerEdgeCasesTest extends TestCase
         }
     }
 
+    public function test_the_right_password_followed_by_a_nul_byte_and_junk_does_not_log_in(): void
+    {
+        $c = $this->fresh();
+        $r = $c->postWithToken('/auth/attempt', ['email' => 'boss@example.com', 'password' => "right-password\0junk"]);
+        $this->assertSame('Wrong email or password', $this->error($r));
+        $this->assertNull($c->session->get('user_id'));
+    }
+
     public function test_an_empty_form_is_a_failure_and_a_login_is_not_case_folded(): void
     {
         $c = $this->fresh();
