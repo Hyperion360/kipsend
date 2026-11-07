@@ -1,6 +1,7 @@
 <?php // app/src/Mail/SendService.php
 namespace App\Mail;
 use App\Ops\WarmUp;
+use App\Webhooks\Emitter;
 use Kip\Database;
 
 /**
@@ -19,7 +20,10 @@ final class SendService
         private RecipientDomains $recipientDomains,
         private int $recipientHourlyCap = 5,
         private ?UnsubscribeTokens $unsubscribeTokens = null,
-    ) {}
+        private ?Emitter $events = null,
+    ) {
+        $this->events ??= new Emitter($db);
+    }
 
     /**
      * @param array<string,mixed> $key the authenticated api_keys row
@@ -127,6 +131,8 @@ final class SendService
                     [$pid, $domain['id'], $key['id'], $pid . '@' . $domainName, $fromEmail, $to, substr($subject, 0, 255),
                      $status, $detail, strlen($raw), $stamp, $stamp]
                 );
+                // Receivers hear that we skipped this address, committed with the row that says so.
+                if ($status === 'suppressed') $this->events->emit('message.suppressed', (int) $domain['id'], $pid, ['message_id' => $pid, 'to' => $to, 'reason' => $detail]);
                 $row = ['id' => $pid, 'to' => $to, 'status' => $status];
                 if ($detail !== null) $row['reason'] = $detail;
                 $out[$pid] = $row;

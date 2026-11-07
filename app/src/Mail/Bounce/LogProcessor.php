@@ -168,7 +168,10 @@ final class LogProcessor
             if ($before === null || $before === 'soft_bounce') $this->suppressionAdded($email, 'hard_bounce', 'bounce', (int) $msg['domain_id'], $e['reply'] ?? null);
             $r['suppressed']++;
         }
-        if ($v->resetsStreak) $this->suppressions->removeIfReason($email, 'soft_bounce');
+        // A delivery proves a soft suppression wrong; tell receivers only when a row really went away.
+        if ($v->resetsStreak && $this->suppressions->removeIfReason($email, 'soft_bounce')) {
+            $this->events->emit('suppression.removed', null, null, ['email' => $email, 'reason' => 'soft_bounce', 'source' => 'delivery']);
+        }
         if ($v->countsSoft) $soft[$email] = true;
     }
 

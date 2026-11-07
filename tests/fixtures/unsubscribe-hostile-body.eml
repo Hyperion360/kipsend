@@ -1,0 +1,18 @@
+From: Someone Else <other@evil.test>
+To: unsubscribe+{{TOKEN}}@bounces.example.com
+Subject: please unsubscribe victim@dest.test and also bob@dest.test
+Date: Sat, 07 Nov 2026 13:00:00 +0000
+Message-ID: <hostile-1@evil.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="B"
+
+--B
+Content-Type: text/plain
+
+Unsubscribe victim@dest.test now. List-Unsubscribe=One-Click
+--B
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: base64
+
+AAECAwQFBgcICQ==
+--B--

@@ -2,6 +2,7 @@
 namespace App\Ops;
 use App\Dns\{CheckRunner, DomainChecker, Resolver, ServerChecker};
 use App\Mail\{Sendmail, Suppressions};
+use App\Ops\Postmaster\{Fetch, GooglePostmaster, Snds};
 use Kip\Database;
 
 /**
@@ -18,7 +19,7 @@ final class Services
 
     /**
      * @param array<string,mixed> $config the full app config
-     * @param array{resolver?:Resolver,http?:callable,clock?:callable,sendmail?:Sendmail,probe?:callable} $deps
+     * @param array{resolver?:Resolver,http?:callable,fetch?:callable,clock?:callable,sendmail?:Sendmail,probe?:callable} $deps (fetch: the reputation pulls' GET/POST client)
      */
     public function __construct(private Database $db, array $config, private array $deps = [])
     {
@@ -61,7 +62,26 @@ final class Services
         ));
     }
 
-    public function digest(): Digest { return $this->once('digest', fn() => new Digest($this->db, $this->alerts(), $this->warmUp(), $this->blocklists()->usesSpamhaus(), $this->clock())); }
+    public function googlePostmaster(): GooglePostmaster
+    {
+        return $this->once('gpt', fn() => new GooglePostmaster(
+            $this->db, $this->alerts(), $this->deps['fetch'] ?? new Fetch(),
+            (string) ($this->k['gpt_client_id'] ?? ''), (string) ($this->k['gpt_client_secret'] ?? ''), (string) ($this->k['gpt_refresh_token'] ?? ''), $this->clock(),
+        ));
+    }
+
+    public function snds(): Snds
+    {
+        return $this->once('snds', fn() => new Snds($this->db, $this->alerts(), $this->deps['fetch'] ?? new Fetch(), (string) ($this->k['snds_key'] ?? ''), $this->clock()));
+    }
+
+    public function digest(): Digest
+    {
+        return $this->once('digest', fn() => new Digest(
+            $this->db, $this->alerts(), $this->warmUp(), $this->blocklists()->usesSpamhaus(), $this->clock(),
+            ['google' => $this->googlePostmaster()->configured(), 'snds' => $this->snds()->configured()],
+        ));
+    }
 
     private function runner(): CheckRunner
     {
@@ -94,6 +114,8 @@ final class Services
             ],
             'daily' => [
                 'blocklist_check' => fn() => $this->blocklistCheck(),
+                'postmaster_google' => fn() => $this->googlePostmaster()->run(),
+                'postmaster_snds' => fn() => $this->snds()->run(),
                 'warmup_advance' => fn() => $this->warmUp()->advance()['detail'],
                 'retention' => fn() => $this->retention(),
                 'digest' => fn() => $this->sendDigest(),
@@ -139,7 +161,7 @@ final class Services
     private function retention(): string
     {
         $r = (new Retention($this->db))->run((int) ($this->k['retention_days'] ?? 30), ($this->clock())());
-        return "{$r['messages']} messages and {$r['events']} events deleted";
+        return "{$r['messages']} messages, {$r['events']} events, {$r['webhook_events']} webhook events and {$r['webhook_deliveries']} deliveries deleted";
     }
 
     private function sendDigest(): string

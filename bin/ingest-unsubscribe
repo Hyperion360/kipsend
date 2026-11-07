@@ -1,0 +1,40 @@
+#!/usr/bin/env php
+<?php
+// bin/ingest-unsubscribe: Postfix pipe transport for unsubscribe+*@<bounce domain>,
+// the mailto: target in List-Unsubscribe. Reads (and discards) one message on stdin;
+// argv[1] is the full recipient address. Exit 0 for anything wrong with the message
+// itself, so Postfix never bounces our mailbox. Exit 75 (try again later) only when
+// the database is unavailable.
+//
+// Postfix wiring (the deploy script writes the real files):
+//   master.cf:
+//     kipsend-unsub unix - n n - - pipe
+//       flags=Fq user=kipsend argv=/path/to/bin/ingest-unsubscribe ${original_recipient}
+//   main.cf:
+//     transport_maps = regexp:/etc/postfix/kipsend_transport
+//   /etc/postfix/kipsend_transport:
+//     /^unsubscribe\+.*@/i   kipsend-unsub:
+//   The bounce domain must already be in virtual_mailbox_domains or relay_domains,
+//   as it is for bounce+*@.
+declare(strict_types=1);
+require __DIR__ . '/../vendor/autoload.php';
+
+$recipient = $argv[1] ?? '';
+// The body is never used; drain a bounded amount so the pipe closes cleanly.
+stream_get_contents(STDIN, 1_000_001);
+
+try {
+    $config = require __DIR__ . '/../config.php';
+    $app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
+    $db = $app->container->make(Kip\Database::class);
+    (new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+    $tokens = new App\Mail\UnsubscribeTokens($config['kipsend']['secret'] ?? null, $config['base_url']);
+    $result = (new App\Mail\UnsubscribeIngest($db, new App\Mail\Suppressions($db), $tokens))->handle($recipient);
+    if (getenv('KIPSEND_DEBUG')) fwrite(STDERR, $result . "\n");
+} catch (PDOException $e) {
+    fwrite(STDERR, 'ingest-unsubscribe: database unavailable: ' . $e->getMessage() . "\n");
+    exit(75);
+} catch (Throwable $e) {
+    fwrite(STDERR, 'ingest-unsubscribe: ' . $e->getMessage() . "\n");
+}
+exit(0);

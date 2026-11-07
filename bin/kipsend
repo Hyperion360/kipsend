@@ -11,6 +11,7 @@
 //   kipsend server:check
 //   kipsend resume domain|key <name>
 //   kipsend warmup:status | warmup:set <n> | warmup:off
+//   kipsend blocklist:status | blocklist:check   (runbook: docs/blocklist-runbook.md)
 declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -107,8 +108,26 @@ switch ($cmd) {
         (new App\Ops\Services($db, $config))->warmUp()->off();
         echo "daily cap is off: nothing limits sending except each key's own limit\n";
         break;
+    case 'blocklist:status':
+        // Reads the last stored answers only; nothing is queried.
+        $rows = $db->all('SELECT zone, listed, return_code, reason, error, checked_at, first_seen_listed FROM blocklist_checks ORDER BY listed DESC, zone');
+        if ($rows === []) { echo "no blocklist check has run yet: run kipsend blocklist:check\n"; break; }
+        foreach ($rows as $r) {
+            $state = (int) $r['listed'] === 1 ? 'LISTED' : ($r['error'] !== null ? 'UNKNOWN' : 'clear');
+            printf("%-8s %-28s checked %s\n", $state, $r['zone'], $r['checked_at']);
+            if ((int) $r['listed'] === 1) echo "         since {$r['first_seen_listed']}: {$r['reason']} (answer {$r['return_code']})\n";
+            if ($r['error'] !== null) echo "         last attempt got no answer: {$r['error']}\n";
+        }
+        break;
+    case 'blocklist:check':
+        // Asks every list now and records the answers; exit 1 if any list has us listed.
+        if (($config['kipsend']['server_ip'] ?? '') === '') { fwrite(STDERR, "set KIPSEND_SERVER_IP first\n"); exit(1); }
+        $results = (new App\Ops\Services($db, $config))->blocklists()->check();
+        foreach ($results as $zone => $r) printf("%-8s %-28s %s\n", strtoupper($r['status']), $zone, $r['reason'] ?? '');
+        if (in_array('listed', array_column($results, 'status'), true)) exit(1);
+        break;
     default:
-        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, resume, warmup:status, warmup:set, warmup:off\n");
+        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, resume, warmup:status, warmup:set, warmup:off, blocklist:status, blocklist:check\n");
         exit(2);
 }
 

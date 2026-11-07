@@ -37,6 +37,8 @@ final class BlocklistsTest extends OpsTestCase
         $this->assertStringContainsString('dnsbl.dronebl.org', $mail);
         $this->assertStringContainsString('https://remove.example.net/drone', $mail);
         $this->assertStringContainsString('192.0.2.10', $mail);
+        $this->assertStringContainsString('docs/blocklist-runbook.md', $mail);
+        $this->assertStringContainsString('blocklist:status', $mail);
         $row = $this->db->one("SELECT * FROM blocklist_checks WHERE zone = 'dnsbl.dronebl.org'");
         $this->assertSame(1, (int) $row['listed']);
         $this->assertNotNull($row['first_seen_listed']);

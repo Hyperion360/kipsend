@@ -5,7 +5,12 @@ use Kip\Database;
 /** The once-a-day summary email. Short, plain, no secrets. */
 final class Digest
 {
-    public function __construct(private Database $db, private Alerts $alerts, private WarmUp $warmUp, private bool $usesSpamhaus, private ?\Closure $clock = null) {}
+    public function __construct(
+        private Database $db, private Alerts $alerts, private WarmUp $warmUp, private bool $usesSpamhaus,
+        private ?\Closure $clock = null,
+        /** @var array{google?:bool,snds?:bool} which reputation pulls are switched on */
+        private array $reputationOn = [],
+    ) {}
 
     /** @return array{subject:string,body:string} */
     public function build(): array
@@ -43,6 +48,8 @@ final class Digest
         }
         if (!$this->usesSpamhaus) $lines[] = '- Spamhaus: not checked. Set spamhaus_dqs_key to include it (public resolvers are refused by that list).';
 
+        array_push($lines, '', 'Reputation signals', ...$this->reputation());
+
         $lines[] = '';
         $lines[] = 'DNS checks that need attention';
         $dns = $this->db->all(
@@ -61,5 +68,34 @@ final class Digest
 
         $subject = 'Daily summary: ' . $m['sends'] . ' sent' . ($open !== [] ? ', ' . count($open) . ' open problem' . (count($open) === 1 ? '' : 's') : ', all quiet');
         return ['subject' => $subject, 'body' => implode("\n", $lines) . "\n"];
+    }
+
+    /** @return list<string> the newest Gmail and Microsoft readings in plain words */
+    private function reputation(): array
+    {
+        $out = [];
+        if (empty($this->reputationOn['google'])) {
+            $out[] = 'Gmail: not configured (needs the Google Postmaster Tools keys).';
+        } else {
+            $rows = $this->db->all("SELECT domain, day, domain_reputation, spam_rate FROM postmaster_stats p WHERE source = 'google'
+                AND day = (SELECT MAX(day) FROM postmaster_stats WHERE source = 'google' AND domain = p.domain) ORDER BY domain");
+            if ($rows === []) $out[] = 'Gmail: no data yet.';
+            foreach ($rows as $r) {
+                $out[] = '- Gmail, ' . $r['domain'] . ' (' . $r['day'] . '): reputation ' . ($r['domain_reputation'] ?? 'not rated')
+                    . ', spam reports ' . ($r['spam_rate'] === null ? 'no data' : round((float) $r['spam_rate'] * 100, 3) . ' percent');
+            }
+        }
+        if (empty($this->reputationOn['snds'])) {
+            $out[] = 'Microsoft: not configured (needs the SNDS key).';
+        } else {
+            $rows = $this->db->all("SELECT domain, day, domain_reputation, raw FROM postmaster_stats p WHERE source = 'snds'
+                AND day = (SELECT MAX(day) FROM postmaster_stats WHERE source = 'snds' AND domain = p.domain) ORDER BY domain");
+            if ($rows === []) $out[] = 'Microsoft: no data yet.';
+            foreach ($rows as $r) {
+                $traps = (int) (json_decode($r['raw'], true)['trap hits'] ?? 0);
+                $out[] = '- Microsoft, ' . $r['domain'] . ' (' . $r['day'] . '): filter ' . ($r['domain_reputation'] ?? 'unrated') . ', spam trap hits ' . $traps;
+            }
+        }
+        return $out;
     }
 }

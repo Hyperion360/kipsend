@@ -13,7 +13,7 @@ final class Emitter
     /** Events an endpoint can subscribe to. webhook.test is sent only by the test button. */
     public const EVENTS = [
         'message.delivered', 'message.deferred', 'message.bounced', 'message.expired',
-        'message.complained', 'suppression.added', 'suppression.removed',
+        'message.complained', 'message.suppressed', 'suppression.added', 'suppression.removed',
     ];
 
     /** @var array<int,string> domain id => name, so a batch looks each domain up once */

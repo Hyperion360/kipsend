@@ -18,7 +18,7 @@ final class RetentionTest extends OpsTestCase
 
         $r = (new Retention($this->db))->run(30, $this->now);
 
-        $this->assertSame(['messages' => 1, 'events' => 1], $r);
+        $this->assertSame(['messages' => 1, 'events' => 1, 'webhook_deliveries' => 0, 'webhook_events' => 0], $r);
         $this->assertSame([$newId], array_map('intval', array_column($this->db->all('SELECT id FROM messages'), 'id')));
         $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM message_events')['n']);
         $this->assertSame('QNEW', $this->db->one('SELECT queue_id FROM queue_links')['queue_id']);
@@ -38,6 +38,50 @@ final class RetentionTest extends OpsTestCase
     public function test_nothing_old_means_nothing_deleted(): void
     {
         $this->msg($this->stamp(-86400));
-        $this->assertSame(['messages' => 0, 'events' => 0], (new Retention($this->db))->run(30, $this->now));
+        $this->assertSame(['messages' => 0, 'events' => 0, 'webhook_deliveries' => 0, 'webhook_events' => 0], (new Retention($this->db))->run(30, $this->now));
+    }
+
+    private function hookEvent(string $at, bool $fanned = true): int
+    {
+        static $n = 0;
+        $n++;
+        $this->db->query('INSERT INTO webhook_events (public_id, event, payload, fanned_out_at, created_at) VALUES (?,?,?,?,?)', ["evt_$n", 'message.delivered', '{}', $fanned ? $at : null, $at]);
+        return (int) $this->db->lastInsertId();
+    }
+
+    private function hookDelivery(int $hook, int $event, string $state, string $at): void
+    {
+        $this->db->query('INSERT INTO webhook_deliveries (webhook_id, event_id, state, next_attempt_at, created_at) VALUES (?,?,?,?,?)', [$hook, $event, $state, $at, $at]);
+    }
+
+    public function test_old_finished_webhook_rows_go_deliveries_before_events(): void
+    {
+        $old = $this->stamp(-31 * 86400);
+        $this->db->query("INSERT INTO webhooks (url, secret, events, created_at) VALUES ('https://h.example.org','s','[]',?)", [$old]);
+        $hook = (int) $this->db->lastInsertId();
+        $e = $this->hookEvent($old);
+        $this->hookDelivery($hook, $e, 'failed', $old);
+        $this->hookDelivery($hook, $e, 'delivered', $old);
+        $r = (new Retention($this->db))->run(30, $this->now);
+        $this->assertSame(2, $r['webhook_deliveries']);
+        $this->assertSame(1, $r['webhook_events']);
+    }
+
+    public function test_pending_deliveries_unsent_and_recent_rows_are_kept(): void
+    {
+        $old = $this->stamp(-31 * 86400);
+        $new = $this->stamp(-86400);
+        $this->db->query("INSERT INTO webhooks (url, secret, events, created_at) VALUES ('https://h.example.org','s','[]',?)", [$old]);
+        $hook = (int) $this->db->lastInsertId();
+        $pending = $this->hookEvent($old);
+        $this->hookDelivery($hook, $pending, 'pending', $old);
+        $this->hookEvent($old, false);                       // not yet fanned out
+        $recentRedelivery = $this->hookEvent($old);
+        $this->hookDelivery($hook, $recentRedelivery, 'delivered', $new);
+        $this->hookDelivery($hook, $recentRedelivery, 'dead', $old);
+        $r = (new Retention($this->db))->run(30, $this->now);
+        $this->assertSame(1, $r['webhook_deliveries']);   // only the old dead one
+        $this->assertSame(0, $r['webhook_events']);
+        $this->assertSame(3, (int) $this->db->one('SELECT COUNT(*) n FROM webhook_events')['n']);
     }
 }

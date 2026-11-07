@@ -1,5 +1,6 @@
 <?php // app/src/Mail/Suppressions.php
 namespace App\Mail;
+use App\Webhooks\Emitter;
 use Kip\Database;
 
 /** The do-not-send list. Addresses are compared lowercased. */
@@ -75,15 +76,34 @@ final class Suppressions
         );
     }
 
-    /** Lifts a suppression only if it is the given reason (a delivery proves a soft one wrong). */
-    public function removeIfReason(string $email, string $reason): void
+    /**
+     * Lifts a suppression only if it is the given reason (a delivery proves a soft one wrong).
+     *
+     * @return bool true when a row was actually removed, so callers emit the event only for real changes
+     */
+    public function removeIfReason(string $email, string $reason): bool
     {
-        $this->db->query('DELETE FROM suppressions WHERE email = ? AND reason = ?', [strtolower($email), $reason]);
+        return $this->db->query('DELETE FROM suppressions WHERE email = ? AND reason = ?', [strtolower($email), $reason])->rowCount() > 0;
     }
 
-    /** Deletes lapsed rows. Lookups already ignore them, this just keeps the table small. */
+    /**
+     * Deletes lapsed rows. Lookups already ignore them, this just keeps the table small.
+     * Each one is announced as suppression.removed (source "expired"), in the same transaction as the delete.
+     */
     public function purgeExpired(): int
     {
-        return $this->db->query('DELETE FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [gmdate('Y-m-d H:i:s')])->rowCount();
+        $now = gmdate('Y-m-d H:i:s');
+        $events = new Emitter($this->db);
+        $this->db->begin();
+        try {
+            $rows = $this->db->all('SELECT email, reason FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [$now]);
+            $n = $this->db->query('DELETE FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [$now])->rowCount();
+            foreach ($rows as $r) $events->emit('suppression.removed', null, null, ['email' => $r['email'], 'reason' => $r['reason'], 'source' => 'expired']);
+            $this->db->commit();
+        } catch (\Throwable $t) {
+            $this->db->rollBack();
+            throw $t;
+        }
+        return $n;
     }
 }

@@ -84,7 +84,7 @@ final class CronTest extends OpsTestCase
         $t = $this->services()->tasks();
         $this->assertSame(['purge_suppressions', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck'], array_keys($t['hourly']));
         $this->assertSame(['domain_checks', 'server_checks'], array_keys($t['sixhourly']));
-        $this->assertSame(['blocklist_check', 'warmup_advance', 'retention', 'digest'], array_keys($t['daily']));
+        $this->assertSame(['blocklist_check', 'postmaster_google', 'postmaster_snds', 'warmup_advance', 'retention', 'digest'], array_keys($t['daily']));
     }
 
     public function test_the_hourly_task_runs_all_five_jobs_even_when_one_table_is_gone(): void
@@ -104,7 +104,9 @@ final class CronTest extends OpsTestCase
         $svc = $this->services();
         $code = (new Cron($svc->tasks(), $svc->alerts(), function (string $l): void { $this->log[] = $l; }))->run('daily');
         $this->assertSame(0, $code, implode("\n", $this->log));
-        $this->assertCount(4, $this->log);
+        $this->assertCount(6, $this->log);
+        $this->assertStringContainsString('daily postmaster_google ok', $this->log[1]);
+        $this->assertStringContainsString('skipped: not configured', $this->log[2]);
         $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) n FROM messages')['n'], 'retention ran');
         $this->assertStringContainsString('Daily summary', implode("\n", $this->emails()));
     }

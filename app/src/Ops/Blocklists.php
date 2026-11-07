@@ -13,6 +13,7 @@ use Kip\Database;
 final class Blocklists
 {
     public const DEFAULT_ZONES = ['b.barracudacentral.org', 'bl.spamcop.net', 'dnsbl.dronebl.org', 'psbl.surriel.com'];
+    public const RUNBOOK = 'docs/blocklist-runbook.md';
     public const SPAMHAUS_ZONE = 'zen.dq.spamhaus.net';
     /** Where to ask for removal. Left blank where we are not sure of the address. */
     public const DEFAULT_REMOVAL_URLS = [
@@ -148,7 +149,8 @@ final class Blocklists
             . "2. Check that reverse DNS, SPF and DKIM still pass (kipsend server:check).\n"
             . "3. Make sure no API key is sending something it should not. Pause it if so.\n"
             . "4. Only then ask for removal. A request without a fix gets listed again.\n"
-            . "5. Sending to the big mailbox providers may be slowed or paused until this clears.";
+            . "5. Sending to the big mailbox providers may be slowed or paused until this clears.\n\n"
+            . 'Full walkthrough: ' . self::RUNBOOK . '. Check the current state any time with: bin/kipsend blocklist:status';
     }
 
     public static function reason(string $zone, string $code): string

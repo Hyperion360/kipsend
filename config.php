@@ -46,6 +46,13 @@ return [
         'spamhaus_dqs_key' => getenv('KIPSEND_SPAMHAUS_DQS_KEY') ?: '',
         'blocklist_zones' => ['b.barracudacentral.org', 'bl.spamcop.net', 'dnsbl.dronebl.org', 'psbl.surriel.com'],
         'blocklist_removal_urls' => [], // zone => page, merged over the built-in defaults
+        // Reputation pulls. Each is off (the daily job says "skipped: not configured") until its keys are set.
+        // Google Postmaster Tools: an OAuth client plus a refresh token with the postmaster.readonly scope.
+        'gpt_client_id' => getenv('KIPSEND_GPT_CLIENT_ID') ?: '',
+        'gpt_client_secret' => getenv('KIPSEND_GPT_CLIENT_SECRET') ?: '',
+        'gpt_refresh_token' => getenv('KIPSEND_GPT_REFRESH_TOKEN') ?: '',
+        // Microsoft SNDS: the automated data access key from the SNDS portal.
+        'snds_key' => getenv('KIPSEND_SNDS_KEY') ?: '',
     ],
     'admin'   => ['enabled' => true],   // /admin CRUD panel, gate: users.is_admin = 1
     'uploads' => ['dir' => __DIR__ . '/public/uploads'],

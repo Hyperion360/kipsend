@@ -26,8 +26,9 @@ Run one copy only.
 | `message.bounced` | The message was refused, now or in a late bounce report. |
 | `message.expired` | We gave up retrying and returned the message. |
 | `message.complained` | The recipient reported the message as abuse. |
+| `message.suppressed` | A recipient was skipped at send time because the address is on the do-not-send list. Nothing was sent. |
 | `suppression.added` | An address was added to the do-not-send list by a bounce, a complaint or a run of soft failures. |
-| `suppression.removed` | An address was removed from the list in the dashboard. |
+| `suppression.removed` | An address left the list: removed in the dashboard, lifted by a later delivery (soft bounce), or expired. |
 | `webhook.test` | Sent only by the Send Test Event button, to that webhook alone. |
 
 An event is recorded in the same database transaction as the change it describes, so you never hear about something that did not happen. A new webhook only receives events that happen after it was created. Events that happen while a webhook is switched off are not sent to it later.
@@ -54,7 +55,7 @@ Every request is a `POST` with a JSON body:
 
 `id` is unique per event and does not change between retries. `type` is `hard`, `soft` or `none`. `occurred_at` is UTC. The subject and body of the message are never included.
 
-`suppression.added` carries `email`, `reason`, `source` and a short `detail`. `suppression.removed` carries `email`, the earlier `reason` and `source`. `message.complained` carries the message fields and `source`, with no delivery reply.
+`suppression.added` carries `email`, `reason`, `source` and a short `detail`. `suppression.removed` carries `email`, the earlier `reason` and a `source` of `dashboard`, `delivery` or `expired`. `message.suppressed` carries the message fields and the suppression `reason`. `message.complained` carries the message fields and `source`, with no delivery reply.
 
 ## Headers
 
