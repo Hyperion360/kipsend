@@ -8,12 +8,12 @@ final class ApiKeys
     public function __construct(private Database $db) {}
 
     /** Creates a key and returns the plaintext, which is never stored. */
-    public function create(string $name, ?int $domainId = null, int $dailyLimit = 200): string
+    public function create(string $name, ?int $domainId = null, int $dailyLimit = 200, string $spamPolicy = 'off', int $spamMinScore = 40): string
     {
         $plain = 'ks_' . bin2hex(random_bytes(20));
         $this->db->query(
-            'INSERT INTO api_keys (name, key_prefix, key_hash, domain_id, daily_limit, created_at) VALUES (?,?,?,?,?,?)',
-            [$name, substr($plain, 0, 9), hash('sha256', $plain), $domainId, $dailyLimit, gmdate('Y-m-d H:i:s')]
+            'INSERT INTO api_keys (name, key_prefix, key_hash, domain_id, daily_limit, created_at, spam_policy, spam_min_score) VALUES (?,?,?,?,?,?,?,?)',
+            [$name, substr($plain, 0, 9), hash('sha256', $plain), $domainId, $dailyLimit, gmdate('Y-m-d H:i:s'), $spamPolicy, $spamMinScore]
         );
         return $plain;
     }

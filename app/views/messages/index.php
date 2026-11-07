@@ -33,7 +33,7 @@ $this->layout('layout');
 <div class="ks-tablewrap">
   <table>
     <caption class="ks-sr">Messages, newest first. Page <?= (int) $page ?>.</caption>
-    <thead><tr><th scope="col">Status</th><th scope="col">Recipient</th><th scope="col">Subject</th><th scope="col">Domain</th><th scope="col">Sent (UTC)</th></tr></thead>
+    <thead><tr><th scope="col">Status</th><th scope="col">Recipient</th><th scope="col">Subject</th><th scope="col">Domain</th><th scope="col">Content</th><th scope="col">Sent (UTC)</th></tr></thead>
     <tbody>
       <?php foreach ($rows as $m): ?>
       <tr>
@@ -41,6 +41,7 @@ $this->layout('layout');
         <td><a href="/messages/show/<?= $this->e($m['a']) ?>"><?= $this->e($m['b']) ?></a></td>
         <td class="ks-wrap"><?= $this->e($m['c']) ?></td>
         <td><?= $this->e($m['e']) ?></td>
+        <td><span class="ks-badge ks-badge--<?= Fmt::ratingTone($m['i']) ?>"><?= $this->e(Fmt::scoreText($m['h'], $m['i'])) ?></span></td>
         <td><time datetime="<?= $this->e(str_replace(' ', 'T', $m['f'])) ?>Z"><?= $this->e($m['f']) ?></time></td>
       </tr>
       <?php endforeach; ?>

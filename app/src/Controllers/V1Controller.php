@@ -20,7 +20,7 @@ final class V1Controller
             if ($in === null) throw new ApiError(400, 'invalid_json', 'The request body must be a JSON object.');
             return self::json($this->service->send($key, $in), 202);
         } catch (ApiError $e) {
-            return self::json(['error' => ['code' => $e->errorCode, 'message' => $e->getMessage()]], $e->status);
+            return self::json(['error' => ['code' => $e->errorCode, 'message' => $e->getMessage()] + ($e->details !== [] ? ['details' => $e->details] : [])], $e->status);
         }
     }
 

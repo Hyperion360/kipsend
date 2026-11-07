@@ -1,5 +1,6 @@
 <?php // app/src/Mail/SendService.php
 namespace App\Mail;
+use App\Mail\Content\{ContentScore, ContentScorer, NullScorer};
 use App\Ops\WarmUp;
 use App\Webhooks\Emitter;
 use Kip\Database;
@@ -12,6 +13,8 @@ use Kip\Database;
 final class SendService
 {
     private const MAX_RECIPIENTS = 50;
+    private ContentScorer $scorer;
+    private \Closure $warn;
     /** Largest message kept for a later retry; a bigger one is sent normally but cannot be retried. */
     public const RAW_KEEP_BYTES = 262144;
 
@@ -23,14 +26,20 @@ final class SendService
         private int $recipientHourlyCap = 5,
         private ?UnsubscribeTokens $unsubscribeTokens = null,
         private ?Emitter $events = null,
+        // Typed loosely on purpose: the container cannot autowire an interface, and a builtin type falls back to null.
+        ?object $scorer = null,
+        ?callable $warn = null,
     ) {
+        if ($scorer !== null && !$scorer instanceof ContentScorer) throw new \InvalidArgumentException('The scorer must implement ' . ContentScorer::class . '.');
+        $this->scorer = $scorer ?? new NullScorer();
         $this->events ??= new Emitter($db);
+        $this->warn = $warn !== null ? \Closure::fromCallable($warn) : static function (string $m): void { error_log($m); };
     }
 
     /**
      * @param array<string,mixed> $key the authenticated api_keys row
      * @param array<string,mixed> $in  the decoded request body
-     * @return array{messages: list<array{id:string,to:string,status:string,reason?:string}>}
+     * @return array{messages: list<array{id:string,to:string,status:string,reason?:string}>, content?: array<string,mixed>, warnings?: list<array{code:string,message:string}>}
      */
     public function send(array $key, array $in): array
     {
@@ -81,6 +90,9 @@ final class SendService
             throw new ApiError(500, 'unsubscribe_unavailable', 'Unsubscribe links need KIPSEND_SECRET to be set on the server.');
         }
 
+        // Scored once per request, before anything is recorded, so a block leaves no rows behind.
+        $content = $this->scoreContent($key, $subject, $text, $html);
+
         $suppressed = $this->suppressions->among($recipients);
         $live = array_values(array_filter($recipients, fn($r) => !isset($suppressed[$r])));
         // Only addresses that could actually be sent to are looked up or counted.
@@ -128,10 +140,11 @@ final class SendService
                     $queued[$pid] = [$to, $raw, 'bounce+' . $pid . '@' . $domain['bounce_domain']];
                 }
                 $this->db->query(
-                    'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at, raw_message)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at, raw_message, spam_score, spam_rating, spam_categories)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     [$pid, $domain['id'], $key['id'], $pid . '@' . $domainName, $fromEmail, $to, substr($subject, 0, 255),
-                     $status, $detail, strlen($raw), $stamp, $stamp, $raw !== '' && strlen($raw) <= self::RAW_KEEP_BYTES ? $raw : null]
+                     $status, $detail, strlen($raw), $stamp, $stamp, $raw !== '' && strlen($raw) <= self::RAW_KEEP_BYTES ? $raw : null,
+                     $content?->score, $content?->rating, $content === null ? null : json_encode((object) $content->categories)]
                 );
                 // Receivers hear that we skipped this address, committed with the row that says so.
                 if ($status === 'suppressed') $this->events->emit('message.suppressed', (int) $domain['id'], $pid, ['message_id' => $pid, 'to' => $to, 'reason' => $detail]);
@@ -160,7 +173,34 @@ final class SendService
         if (count($recipients) === 1 && array_values($out)[0]['status'] === 'suppressed') {
             throw new ApiError(422, 'recipient_suppressed', 'That address is on the suppression list: ' . array_values($out)[0]['reason']);
         }
-        return ['messages' => array_values($out)];
+        $result = ['messages' => array_values($out)];
+        // Only a key that opted in sees its score; 'off' keys get the same response as before.
+        if ($content !== null && in_array($key['spam_policy'] ?? 'off', ['warn', 'block'], true)) {
+            $result['content'] = $content->toArray();
+            if ($content->rating === ContentScore::POOR) {
+                $result['warnings'] = [['code' => 'content_poor', 'message' => 'This message reads like spam to common filters. Soften urgency, money and hype wording.']];
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Scores the wording once. A failing scorer never stops a send. Under the 'block'
+     * policy a score under the key's minimum is refused with the flagged phrases.
+     */
+    private function scoreContent(array $key, string $subject, ?string $text, ?string $html): ?ContentScore
+    {
+        try {
+            $score = $this->scorer->score($subject, $text, $html);
+        } catch (\Throwable $e) {
+            // Class name only: the message could quote the text that was being scored.
+            ($this->warn)('Kipsend content scorer failed (' . get_class($e) . '); the message was sent unscored.');
+            return null;
+        }
+        if ($score !== null && ($key['spam_policy'] ?? 'off') === 'block' && $score->score < (int) ($key['spam_min_score'] ?? 40)) {
+            throw new ApiError(422, 'content_flagged', 'The wording scores ' . $score->score . ' (' . $score->rating . '), under this key\'s minimum of ' . (int) $key['spam_min_score'] . '. Soften the flagged wording and try again.', $score->toArray() + ['min_score' => (int) $key['spam_min_score']]);
+        }
+        return $score;
     }
 
     /**

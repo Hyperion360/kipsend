@@ -16,6 +16,8 @@ $m = $message;
     <div><dt>Domain</dt><dd><?= $this->e($m['domain']) ?></dd></div>
     <div><dt>API key</dt><dd><?= $m['key_name'] === null ? '<span class="muted">None</span>' : $this->e($m['key_name']) . ' <code>' . $this->e($m['key_prefix']) . '</code>' ?></dd></div>
     <div><dt>Message-ID</dt><dd><code><?= $this->e($m['message_id']) ?></code></dd></div>
+    <div><dt>Content score</dt><dd><span class="ks-badge ks-badge--<?= Fmt::ratingTone($m['spam_rating']) ?>"><?= $this->e(Fmt::scoreText($m['spam_score'], $m['spam_rating'])) ?></span>
+      <?php foreach (json_decode((string) $m['spam_categories'], true) ?: [] as $cat => $n): ?><small class="muted"><?= $this->e(Fmt::label((string) $cat)) ?>: <?= (int) $n ?></small> <?php endforeach; ?></dd></div>
     <div><dt>Size</dt><dd><?= Fmt::num($m['size']) ?> bytes</dd></div>
     <div><dt>Accepted</dt><dd><?= $this->e($m['created_at']) ?> UTC</dd></div>
     <div><dt>Last change</dt><dd><?= $this->e($m['updated_at']) ?> UTC</dd></div>

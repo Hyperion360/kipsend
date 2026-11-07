@@ -14,10 +14,10 @@ final class KeyList
             "SELECT 'k' AS k, a.id AS id, a.name AS n, a.key_prefix AS prefix, d.name AS domain, a.daily_limit AS lim,
                     (SELECT COUNT(*) FROM messages m WHERE m.api_key_id = a.id AND m.created_at >= ?
                         AND m.status != 'suppressed' AND COALESCE(m.detail, '') != 'recipient_domain_invalid') AS used,
-                    a.last_used_at AS last_used_at, a.revoked_at AS revoked_at, a.created_at AS created_at
+                    a.last_used_at AS last_used_at, a.revoked_at AS revoked_at, a.created_at AS created_at, a.spam_policy AS spam_policy, a.spam_min_score AS spam_min
                FROM api_keys a LEFT JOIN domains d ON d.id = a.domain_id
              UNION ALL
-             SELECT 'd', id, name, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM domains",
+             SELECT 'd', id, name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM domains",
             [gmdate('Y-m-d', $now ?? time()) . ' 00:00:00']
         );
         $keys = [];

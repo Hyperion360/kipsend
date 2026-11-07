@@ -19,6 +19,10 @@ return [
         'sendmail' => getenv('KIPSEND_SENDMAIL') ?: '/usr/sbin/sendmail',
         // Signs unsubscribe links. Unset, requests with "unsubscribe": true are refused.
         'secret' => getenv('KIPSEND_SECRET') ?: null,
+        // Optional content scorer: a class implementing App\Mail\Content\ContentScorer (docs/content-scoring.md).
+        // Unset, scoring is off. The bundled App\Mail\Content\PhraseListScorer reads the phrase list below.
+        'content_scorer' => getenv('KIPSEND_CONTENT_SCORER') ?: null,
+        'spam_phrases_file' => getenv('KIPSEND_SPAM_PHRASES_FILE') ?: null,
         'recipient_hourly_cap' => 5, // messages to one address per rolling hour, all keys together
         // DNS and server health checks. server_ip is the public address mail leaves from;
         // helo_name is the name Postfix announces (its reverse DNS must match it).

@@ -25,7 +25,8 @@ $c->instance(App\Mail\UnsubscribeTokens::class, new App\Mail\UnsubscribeTokens($
 $c->instance(App\Mail\SendService::class, new App\Mail\SendService(
     $c->make(Kip\Database::class), $c->make(App\Mail\Suppressions::class), $c->make(App\Mail\Sendmail::class),
     $c->make(App\Mail\RecipientDomains::class), (int) ($config['kipsend']['recipient_hourly_cap'] ?? 5),
-    $c->make(App\Mail\UnsubscribeTokens::class),
+    $c->make(App\Mail\UnsubscribeTokens::class), null,
+    App\Mail\Content\ScorerFactory::make($config['kipsend']['content_scorer'] ?? null, $config['kipsend']),
 ));
 $c->instance(App\Ops\Services::class, new App\Ops\Services($c->make(Kip\Database::class), $config));
 $app->handle($request, $session)->send();

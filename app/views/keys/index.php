@@ -11,7 +11,7 @@ $this->layout('layout');
 <div class="ks-tablewrap">
   <table>
     <caption class="ks-sr">API keys. Active keys first.</caption>
-    <thead><tr><th scope="col">Name</th><th scope="col">Key starts with</th><th scope="col">Domain</th><th scope="col" class="ks-num">Used today</th><th scope="col">Daily limit</th><th scope="col">Last used (UTC)</th><th scope="col">State</th><th scope="col"><span class="ks-sr">Revoke</span></th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Key starts with</th><th scope="col">Domain</th><th scope="col" class="ks-num">Used today</th><th scope="col">Daily limit</th><th scope="col">Content policy</th><th scope="col">Last used (UTC)</th><th scope="col">State</th><th scope="col"><span class="ks-sr">Revoke</span></th></tr></thead>
     <tbody>
       <?php foreach ($keys as $k):
         $revoked = $k['revoked_at'] !== null;
@@ -28,6 +28,21 @@ $this->layout('layout');
             <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
             <label><span class="ks-sr">Daily limit for <?= $this->e($k['n']) ?></span>
               <input type="number" name="daily_limit" value="<?= (int) $k['lim'] ?>" min="1" max="1000000" required class="ks-narrow"></label>
+            <button>Save</button>
+          </form>
+          <?php endif; ?>
+        </td>
+        <td>
+          <?php if ($revoked): ?><?= $this->e(Fmt::label($k['spam_policy'])) ?>
+          <?php else: ?>
+          <form method="post" action="/keys/spam/<?= (int) $k['id'] ?>" class="ks-inline">
+            <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+            <label><span class="ks-sr">Content policy for <?= $this->e($k['n']) ?></span>
+              <select name="spam_policy">
+                <?php foreach (['off' => 'Off', 'warn' => 'Warn', 'block' => 'Block'] as $v => $l): ?><option value="<?= $v ?>"<?= $k['spam_policy'] === $v ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?>
+              </select></label>
+            <label><span class="ks-sr">Minimum content score for <?= $this->e($k['n']) ?></span>
+              <input type="number" name="spam_min_score" value="<?= (int) $k['spam_min'] ?>" min="0" max="100" required class="ks-narrow"></label>
             <button>Save</button>
           </form>
           <?php endif; ?>
@@ -62,6 +77,14 @@ $this->layout('layout');
     </label>
     <label>Daily limit <small>(messages per UTC day; start low and raise it later)</small>
       <input type="number" name="daily_limit" value="<?= (int) $defaultLimit ?>" min="1" max="1000000" required></label>
+    <label>Content policy <small>(needs a content scorer; Off never acts, Warn reports the score, Block refuses wording under the minimum)</small>
+      <select name="spam_policy">
+        <option value="off" selected>Off</option>
+        <option value="warn">Warn</option>
+        <option value="block">Block</option>
+      </select></label>
+    <label>Minimum content score <small>(0 to 100, used by Block)</small>
+      <input type="number" name="spam_min_score" value="40" min="0" max="100" required></label>
     <button>Create Key</button>
   </form>
 </section>

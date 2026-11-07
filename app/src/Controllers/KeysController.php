@@ -10,6 +10,7 @@ use Kip\Routing\{Auth, Post};
 final class KeysController
 {
     private const MAX_LIMIT = 1_000_000;
+    private const POLICIES = ['off', 'warn', 'block'];
 
     public function __construct(private Page $page, private KeyList $list, private ApiKeys $keys, private Database $db, private Request $request) {}
 
@@ -29,16 +30,21 @@ final class KeysController
         if ($name === '' || $limit === null) {
             return $this->page->back('/keys', 'error', 'Give the key a name and a daily limit between 1 and ' . number_format(self::MAX_LIMIT) . '.');
         }
+        $policy = $this->request->postStr('spam_policy') ?: 'off';
+        $minScore = $this->request->postStr('spam_min_score') === '' ? 40 : $this->minScoreValue($this->request->postStr('spam_min_score'));
+        if (!in_array($policy, self::POLICIES, true) || $minScore === null) {
+            return $this->page->back('/keys', 'error', 'The content policy must be Off, Warn or Block, with a minimum score from 0 to 100.');
+        }
         $domain = null;
         if ($domainId !== '') {
             $domain = $this->db->one('SELECT id, name FROM domains WHERE id = ?', [(int) $domainId]);
             if ($domain === null) return $this->page->back('/keys', 'error', 'That domain no longer exists.');
         }
-        $plain = $this->keys->create($name, $domain === null ? null : (int) $domain['id'], $limit);
+        $plain = $this->keys->create($name, $domain === null ? null : (int) $domain['id'], $limit, $policy, $minScore);
         // Rendered straight from this POST, never redirected: the key is not in a URL,
         // the session or the database, so a reload cannot show it again.
         $html = $this->page->render('keys/created', 'keys', 'New API Key', [
-            'plain' => $plain, 'name' => $name, 'limit' => $limit, 'domain' => $domain['name'] ?? null,
+            'plain' => $plain, 'name' => $name, 'limit' => $limit, 'policy' => $policy, 'minScore' => $minScore, 'domain' => $domain['name'] ?? null,
         ]);
         return new Response($html, 200, ['Cache-Control' => 'no-store']);
     }
@@ -61,6 +67,25 @@ final class KeysController
         }
         $this->db->query('UPDATE api_keys SET daily_limit = ? WHERE id = ? AND revoked_at IS NULL', [$limit, (int) $id]);
         return $this->page->back('/keys', 'ok', 'The daily limit is now ' . number_format($limit) . '.');
+    }
+
+    /** Changes how a key treats wording that scores badly. */
+    #[Post]
+    public function spam(string $id = ''): mixed
+    {
+        if ($denied = $this->page->guard()) return $denied;
+        $policy = $this->request->postStr('spam_policy');
+        $min = $this->minScoreValue($this->request->postStr('spam_min_score'));
+        if (!in_array($policy, self::POLICIES, true) || $min === null) {
+            return $this->page->back('/keys', 'error', 'The content policy must be Off, Warn or Block, with a minimum score from 0 to 100.');
+        }
+        $this->db->query('UPDATE api_keys SET spam_policy = ?, spam_min_score = ? WHERE id = ? AND revoked_at IS NULL', [$policy, $min, (int) $id]);
+        return $this->page->back('/keys', 'ok', 'The content policy is now ' . $policy . ($policy === 'block' ? ', minimum score ' . $min : '') . '.');
+    }
+
+    private function minScoreValue(string $s): ?int
+    {
+        return preg_match('/^\d{1,3}$/', $s) === 1 && (int) $s <= 100 ? (int) $s : null;
     }
 
     private function limitValue(string $s): ?int

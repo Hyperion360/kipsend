@@ -33,7 +33,7 @@ final class AccessTest extends DashboardTestCase
         $key = $this->key('keep');
         $this->db->query("INSERT INTO suppressions (email, reason, source, created_at) VALUES ('keep@x.test','manual','test','2026-11-01 00:00:00')");
         $writes = [['/suppressions/add', ['email' => 'a@x.test']], ['/suppressions/remove', ['email' => 'keep@x.test']],
-            ['/keys/create', ['name' => 'n', 'daily_limit' => '5']], ['/keys/revoke/1', []], ['/keys/limit/1', ['daily_limit' => '9']],
+            ['/keys/create', ['name' => 'n', 'daily_limit' => '5']], ['/keys/revoke/1', []], ['/keys/limit/1', ['daily_limit' => '9']], ['/keys/spam/1', ['spam_policy' => 'block', 'spam_min_score' => '90']],
             ['/domains/add', ['name' => 'evil.test']], ['/domains/activate/2', []], ['/domains/deactivate/1', []],
             ['/domains/check/1', []], ['/domains/generatekey/1', []], ['/domains/activatekey/1', []],
             ['/settings/resume', ['kind' => 'domain', 'id' => '1']], ['/settings/checks', []], ['/messages/retry/pub-x', []]];
@@ -49,7 +49,7 @@ final class AccessTest extends DashboardTestCase
 
     public function test_a_post_without_the_csrf_token_is_refused(): void
     {
-        foreach (['/domains/add', '/domains/check/1', '/domains/generatekey/1', '/domains/activatekey/1', '/settings/resume', '/settings/checks', '/messages/retry/pub-x'] as $path) {
+        foreach (['/domains/add', '/domains/check/1', '/domains/generatekey/1', '/domains/activatekey/1', '/settings/resume', '/settings/checks', '/messages/retry/pub-x', '/keys/spam/1'] as $path) {
             $this->assertSame(403, $this->admin->post($path, ['name' => 'nope.test'])->status, $path);
         }
     }

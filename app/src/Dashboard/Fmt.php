@@ -32,6 +32,18 @@ final class Fmt
         };
     }
 
+    /** Badge tone for a content rating; the badge always carries the rating word and the number. */
+    public static function ratingTone(?string $rating): string
+    {
+        return match ($rating) { 'Great' => 'ok', 'Okay' => 'warn', 'Poor' => 'bad', default => 'mute' };
+    }
+
+    /** "Great (92)", or "Not scored" when no scorer was active. */
+    public static function scoreText(mixed $score, ?string $rating): string
+    {
+        return $score === null || $rating === null ? 'Not scored' : $rating . ' (' . (int) $score . ')';
+    }
+
     /**
      * One word and a tone for a DNS check status. A missing status means it was never checked.
      *

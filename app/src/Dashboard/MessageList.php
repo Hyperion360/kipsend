@@ -34,11 +34,11 @@ final class MessageList
         if (($f['domain'] ?? '') !== '') { $where[] = 'domain_id = (SELECT id FROM domains WHERE name = ?)'; $p[] = strtolower($f['domain']); }
         if (($f['from'] ?? '') !== '') { $where[] = 'created_at >= ?'; $p[] = $f['from'] . ' 00:00:00'; }
         if (($f['until'] ?? '') !== '') { $where[] = 'created_at < ?'; $p[] = gmdate('Y-m-d', strtotime($f['until'] . ' UTC') + 86400) . ' 00:00:00'; }
-        $sql = "SELECT 'm' AS k, m.id AS id, m.public_id AS a, m.to_email AS b, m.subject AS c, m.status AS d, d.name AS e, m.created_at AS f, m.detail AS g
+        $sql = "SELECT 'm' AS k, m.id AS id, m.public_id AS a, m.to_email AS b, m.subject AS c, m.status AS d, d.name AS e, m.created_at AS f, m.detail AS g, m.spam_score AS h, m.spam_rating AS i
                   FROM (SELECT * FROM messages" . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
                 . ' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?) m JOIN domains d ON d.id = m.domain_id
                 UNION ALL
-                SELECT \'d\', id, name, NULL, NULL, NULL, NULL, NULL, NULL FROM domains';
+                SELECT \'d\', id, name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM domains';
         // One extra row tells us whether an older page exists, so no COUNT(*) is needed.
         $rows = $this->db->all($sql, [...$p, self::PER_PAGE + 1, max(0, $page - 1) * self::PER_PAGE]);
 
@@ -57,7 +57,7 @@ final class MessageList
     public function find(string $publicId): ?array
     {
         $rows = $this->db->all(
-            'SELECT m.id, m.domain_id, (m.raw_message IS NOT NULL) AS has_raw, m.public_id, m.message_id, m.from_email, m.to_email, m.subject, m.status, m.detail, m.size, m.created_at, m.updated_at,
+            'SELECT m.id, m.domain_id, (m.raw_message IS NOT NULL) AS has_raw, m.public_id, m.message_id, m.from_email, m.to_email, m.subject, m.status, m.detail, m.size, m.created_at, m.updated_at, m.spam_score, m.spam_rating, m.spam_categories,
                     d.name AS domain, k.name AS key_name, k.key_prefix,
                     e.id AS event_id, e.kind, e.queue_id, e.dsn, e.smtp_reply, e.relay, e.type, e.reputation, e.event_at
                FROM messages m
