@@ -59,15 +59,10 @@ final class Rotation
         $this->keys->activate($domainId, $pending['selector']);
         if ($active !== null) {
             // The new key now answers the main check; drop the old verdict and promote the passing one.
-            \App\Support\Tx::beginWrite($this->db);
-            try {
+            \App\Support\Tx::run($this->db, function () use ($domainId) {
                 $this->db->query('DELETE FROM dns_checks WHERE domain_id = ? AND "check" = ?', [$domainId, 'dkim']);
                 $this->db->query('UPDATE dns_checks SET "check" = ? WHERE domain_id = ? AND "check" = ?', ['dkim', $domainId, 'dkim_next']);
-                $this->db->commit();
-            } catch (\Throwable $e) {
-                $this->db->rollBack();
-                throw $e;
-            }
+            });
         }
         $this->keys->writeConfig();
         return ['ok' => true, 'message' => "{$pending['selector']} is now the signing key. The signer reads its new tables the next time it is reloaded. Keep the old DKIM record published for a few days, then delete it."];
