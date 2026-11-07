@@ -229,6 +229,14 @@ final class DeployTest extends TestCase
         rmdir($dir . '/sub'); rmdir($dir);
     }
 
+    public function testTheApplyServiceCannotBeLockedOutByTheAppUserTouchingWatchedFiles(): void
+    {
+        $unit = $this->read('deploy/systemd/kipsend-apply.service');
+        $this->assertMatchesRegularExpression('/^StartLimitIntervalSec=0$/m', $unit);
+        $this->assertDoesNotMatchRegularExpression('/^StartLimitBurst=/m', $unit);
+        $this->assertStringContainsString('OnCalendar=*-*-* *:12:00', $this->read('deploy/systemd/kipsend-apply.timer'));
+    }
+
     public function testSmtpUserNamesAreMatchedLiterallyNotAsARegex(): void
     {
         if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');

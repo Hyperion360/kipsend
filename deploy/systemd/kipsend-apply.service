@@ -2,9 +2,10 @@
 # Sample unit; started by kipsend-apply.path and kipsend-apply.timer.
 [Unit]
 Description=Kipsend apply generated Postfix and OpenDKIM files
-# The path unit can fire several times in a burst while the app writes its files.
-StartLimitIntervalSec=60
-StartLimitBurst=20
+# The app user can touch the watched files at will, so any start limit could be tripped on
+# purpose and leave the service refusing to run. The work is idempotent and cheap, and the
+# hourly timer stays as the backstop.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
