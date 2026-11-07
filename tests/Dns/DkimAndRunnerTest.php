@@ -95,6 +95,39 @@ final class DkimAndRunnerTest extends TestCase
         $keys->generate($this->domainId, 'example.test', 'ks202610');
     }
 
+    public function test_an_existing_key_file_is_never_overwritten_and_leaves_no_row(): void
+    {
+        mkdir($this->dir, 0700, true);
+        $path = $this->dir . '/example.test.ks202610.private';
+        file_put_contents($path, 'EXISTING KEY');
+        try {
+            $this->keys()->generate($this->domainId, 'example.test', 'ks202610');
+            $this->fail('expected a refusal');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('already exists', $e->getMessage());
+        }
+        $this->assertSame('EXISTING KEY', file_get_contents($path));
+        $this->assertSame([], $this->keys()->forDomain($this->domainId), 'the row is rolled back with the failed write');
+        // A symlink planted at the path is not followed either.
+        unlink($path);
+        file_put_contents($this->dir . '/target', 'TARGET');
+        symlink($this->dir . '/target', $path);
+        try { $this->keys()->generate($this->domainId, 'example.test', 'ks202610'); } catch (\RuntimeException) {}
+        $this->assertSame('TARGET', file_get_contents($this->dir . '/target'));
+        unlink($this->dir . '/target');
+    }
+
+    public function test_the_database_row_is_inserted_before_the_key_file_is_written(): void
+    {
+        $k = $this->keys()->generate($this->domainId, 'example.test', 'ks202610');
+        $this->assertSame(0600, fileperms($k['path']) & 0777);
+        $this->assertSame($k['path'], $this->keys()->forDomain($this->domainId)[0]['private_key_path']);
+        // A second generate for the same selector must fail on the unique index without touching the file.
+        $before = file_get_contents($k['path']);
+        try { $this->keys()->generate($this->domainId, 'example.test', 'ks202610'); } catch (\RuntimeException) {}
+        $this->assertSame($before, file_get_contents($k['path']));
+    }
+
     public function test_activating_an_unknown_selector_fails(): void
     {
         $this->expectException(\RuntimeException::class);

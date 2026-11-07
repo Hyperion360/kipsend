@@ -58,16 +58,33 @@ final class DkimKeys
             throw new \RuntimeException('Cannot create the DKIM directory.');
         }
         $path = rtrim($this->dir, '/') . '/' . $domain . '.' . $selector . '.private';
-        // Create the file closed to others first, so the key is never briefly readable.
-        $old = umask(0177);
-        try { $ok = file_put_contents($path, $pem) !== false; } finally { umask($old); }
-        if (!$ok) throw new \RuntimeException('Cannot write the private key file.');
-        chmod($path, 0600);
 
-        $this->db->query(
-            "INSERT INTO dkim_keys (domain_id, selector, private_key_path, public_key, status, created_at) VALUES (?,?,?,?,'pending',?)",
-            [$domainId, $selector, $path, $public, gmdate('Y-m-d H:i:s')]
-        );
+        // The row goes in first: the unique (domain, selector) index is the real guard against
+        // two generates racing for one selector. Only the winner reaches the file write.
+        try {
+            $this->db->query(
+                "INSERT INTO dkim_keys (domain_id, selector, private_key_path, public_key, status, created_at) VALUES (?,?,?,?,'pending',?)",
+                [$domainId, $selector, $path, $public, gmdate('Y-m-d H:i:s')]
+            );
+        } catch (\PDOException $e) {
+            throw new \RuntimeException("Selector $selector already exists for $domain. Pick another with the selector argument.", 0, $e);
+        }
+        $rowId = (int) $this->db->lastInsertId();
+
+        // Exclusive create ('x') fails if anything is at the path, a symlink included, so an
+        // existing key file is never overwritten or followed. umask makes it 0600 from the start.
+        $old = umask(0177);
+        try {
+            $fh = @fopen($path, 'x');
+            $ok = $fh !== false && fwrite($fh, $pem) === strlen($pem) && fclose($fh);
+        } finally { umask($old); }
+        if (!$ok) {
+            $this->db->query('DELETE FROM dkim_keys WHERE id = ?', [$rowId]);
+            if ($fh !== false) @unlink($path); // ours: we created it, and the write did not finish
+            throw new \RuntimeException($fh === false
+                ? "A key file already exists at $path. It was left untouched; pick another selector."
+                : 'Cannot write the private key file.');
+        }
         return ['selector' => $selector, 'host' => "$selector._domainkey.$domain", 'txt' => self::txtValue($public), 'path' => $path];
     }
 
