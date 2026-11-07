@@ -151,7 +151,7 @@ final class DomainChecker
                 case 'mx':
                     $ctx['lookups']++;
                     if ($allows && !$ctx['found']) {
-                        [$host, $cidr] = self::hostAndCidr($arg, $domain);
+                        [$host, $cidr] = self::hostAndCidr($arg, $domain, str_contains($this->serverIp, ':'));
                         if ($this->hostMatches($mech, $host, $cidr, $ctx)) $ctx['found'] = true;
                     }
                     break;
@@ -302,10 +302,15 @@ final class DomainChecker
     }
 
     /** @return array{0: string, 1: ?int} host and optional prefix length of an a/mx argument */
-    private static function hostAndCidr(string $arg, string $default): array
+    private static function hostAndCidr(string $arg, string $default, bool $ipv6 = false): array
     {
+        // Dual form "host/v4len//v6len": the server's address family picks which length applies.
         $cidr = null;
-        if (preg_match('/^(.*?)\/(\d{1,3})(?:\/\d{1,3})?$/', $arg, $m)) { $arg = $m[1]; $cidr = (int) $m[2]; }
+        if (preg_match('~^(.*?)(?:/(\d{1,3}))?(?://(\d{1,3}))?$~', $arg, $m) && (($m[2] ?? '') !== '' || ($m[3] ?? '') !== '')) {
+            $arg = $m[1];
+            $pick = $ipv6 ? ($m[3] ?? '') : ($m[2] ?? '');
+            $cidr = $pick === '' ? null : (int) $pick;
+        }
         $host = str_starts_with($arg, ':') ? strtolower(substr($arg, 1)) : $default;
         return [$host, $cidr];
     }
@@ -314,6 +319,7 @@ final class DomainChecker
     public static function ipInNet(string $ip, string $net): bool
     {
         [$addr, $prefix] = array_pad(explode('/', $net, 2), 2, null);
+        if ($prefix !== null && !ctype_digit($prefix)) return false; // a garbled prefix must not read as /0
         $a = @inet_pton($ip);
         $b = @inet_pton((string) $addr);
         if ($a === false || $b === false || strlen($a) !== strlen($b)) return false;

@@ -41,7 +41,7 @@ final class DkimKeys
     public function generate(int $domainId, string $domain, ?string $selector = null): array
     {
         $selector = strtolower($selector ?? self::defaultSelector());
-        if (!preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/', $selector)) {
+        if (!preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/D', $selector)) {
             throw new \InvalidArgumentException("Invalid selector: $selector");
         }
         if ($this->db->one('SELECT id FROM dkim_keys WHERE domain_id = ? AND selector = ?', [$domainId, $selector]) !== null) {
