@@ -12,10 +12,14 @@ name=${2:-}
 valid_name() { [[ $1 =~ ^[a-z0-9][a-z0-9._-]{2,63}$ ]]; }
 touch "$FILE"
 
+# Match the login name literally against the first field. A regex would let the dots in
+# "a.b" match any character and drop or block a different user.
+has_user() { awk -F: -v n="$1" '$1 == n { found = 1 } END { exit !found }' "$FILE"; }
+
 drop_user() {
     local tmp
     tmp=$(mktemp)
-    grep -v "^$1:" "$FILE" >"$tmp" || true
+    awk -F: -v n="$1" '$1 != n' "$FILE" >"$tmp"
     install -m 0640 -o root -g dovecot "$tmp" "$FILE"
     rm -f "$tmp"
 }
@@ -23,7 +27,7 @@ drop_user() {
 case "$cmd" in
     add|passwd)
         valid_name "$name" || { echo "name must be 3-64 chars of a-z 0-9 . _ -" >&2; exit 2; }
-        if [[ $cmd == add ]] && grep -q "^$name:" "$FILE"; then echo "$name exists; use passwd" >&2; exit 1; fi
+        if [[ $cmd == add ]] && has_user "$name"; then echo "$name exists; use passwd" >&2; exit 1; fi
         # doveadm asks for the password twice and prints the hash, so it never sits in shell history.
         hash=$(doveadm pw -s SHA512-CRYPT)
         drop_user "$name"

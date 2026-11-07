@@ -228,4 +228,25 @@ final class DeployTest extends TestCase
         foreach (['plain', 'link', 'linkdir'] as $n) @unlink($dir . '/' . $n);
         rmdir($dir . '/sub'); rmdir($dir);
     }
+
+    public function testSmtpUserNamesAreMatchedLiterallyNotAsARegex(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $src = $this->read('deploy/dovecot/kipsend-smtp-user');
+        $this->assertStringNotContainsString('grep', $src);
+        preg_match('/^has_user\(\).*$/m', $src, $h);
+        preg_match('/^drop_user\(\) \{.*?^}/ms', $src, $d);
+        $file = tempnam(sys_get_temp_dir(), 'ks-users');
+        file_put_contents($file, "alice:{X}1\nabc:{X}2\n");
+        // Install is root-only, so swap in a plain copy for the test.
+        $drop = str_replace('install -m 0640 -o root -g dovecot "$tmp" "$FILE"', 'cp "$tmp" "$FILE"', $d[0]);
+        $script = 'FILE=' . escapeshellarg($file) . '; ' . $h[0] . "\n" . $drop . "\n"
+            . 'has_user a.c && echo DOTMATCH; has_user abc && echo EXACT; drop_user a.c; drop_user nobody; cat "$FILE"';
+        $out = (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
+        unlink($file);
+        $this->assertStringNotContainsString('DOTMATCH', $out);
+        $this->assertStringContainsString('EXACT', $out);
+        $this->assertStringContainsString('abc:{X}2', $out, 'a.c must not drop abc');
+        $this->assertStringContainsString('alice:{X}1', $out);
+    }
 }
