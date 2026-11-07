@@ -39,15 +39,7 @@ final class Maintenance
                 for ($i = 0; $i < self::MAX_CHUNKS; $i++) {
                     $free = (int) $this->db->one('PRAGMA freelist_count')['freelist_count'];
                     if ($free === 0) break;
-                    // Lock first (Tx::beginWrite) so a busy writer makes us wait our turn instead of failing midway.
-                    Tx::beginWrite($this->db);
-                    try {
-                        $this->db->all('PRAGMA incremental_vacuum(' . self::CHUNK_PAGES . ')');
-                        $this->db->commit();
-                    } catch (\Throwable $t) {
-                        $this->db->rollBack();
-                        throw $t;
-                    }
+                    Tx::run($this->db, fn () => $this->db->all('PRAGMA incremental_vacuum(' . self::CHUNK_PAGES . ')'));
                     $pages += min($free, self::CHUNK_PAGES);
                 }
             }
