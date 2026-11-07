@@ -52,16 +52,11 @@ final class Retention
         $doomed = 'SELECT id FROM messages WHERE created_at < ? ORDER BY created_at, id LIMIT ' . $this->chunk;
         $total = 0;
         do {
-            Tx::beginWrite($this->db);
-            try {
+            $n = Tx::run($this->db, function () use ($cutoff, $doomed, &$events) {
                 $events += $this->db->query("DELETE FROM message_events WHERE message_id IN ($doomed)", [$cutoff])->rowCount();
                 $this->db->query("DELETE FROM queue_links WHERE message_id IN ($doomed)", [$cutoff]);
-                $n = $this->db->query("DELETE FROM messages WHERE id IN ($doomed)", [$cutoff])->rowCount();
-                $this->db->commit();
-            } catch (\Throwable $e) {
-                $this->db->rollBack();
-                throw $e;
-            }
+                return $this->db->query("DELETE FROM messages WHERE id IN ($doomed)", [$cutoff])->rowCount();
+            });
             $total += $n;
         } while ($n === $this->chunk);
         return $total;
@@ -80,19 +75,14 @@ final class Retention
         $total = 0;
         $after = 0;
         do {
-            Tx::beginWrite($this->db);
-            try {
+            Tx::run($this->db, function () use ($table, $where, $params, $statement, &$ids, &$after, &$total) {
                 $ids = $this->db->query("SELECT id FROM $table WHERE id > ? AND ($where) ORDER BY id LIMIT " . $this->chunk, [$after, ...$params])->fetchAll(\PDO::FETCH_COLUMN);
                 if ($ids !== []) {
                     $first = (int) $ids[0];
                     $after = (int) end($ids);
                     $total += $this->db->query("$statement WHERE id BETWEEN ? AND ? AND ($where)", [$first, $after, ...$params])->rowCount();
                 }
-                $this->db->commit();
-            } catch (\Throwable $e) {
-                $this->db->rollBack();
-                throw $e;
-            }
+            });
         } while (count($ids) === $this->chunk);
         return $total;
     }
