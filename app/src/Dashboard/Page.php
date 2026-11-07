@@ -30,7 +30,7 @@ final class Page
     }
 
     /** Shown once on the next page, then gone. Never carried in a URL. */
-    public function flash(string $kind, string $text): void
+    private function flash(string $kind, string $text): void
     {
         $this->session->set(self::FLASH, ['kind' => $kind, 'text' => $text]);
     }
