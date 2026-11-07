@@ -16,6 +16,8 @@ $_SERVER['REQUEST_URI'] = App\Mail\UnsubscribeTokens::routeUri($_SERVER['REQUEST
 
 $request = Kip\Http\Request::fromGlobals(trustedProxy: $config['trusted_proxy']);
 $session = App\Mail\ApiSession::for($request, Kip\Session::lazy(new Kip\SessionStarter($https, $config['session_cookie_samesite'] ?? 'Lax')));
+// The /admin row editor has none of the dashboard's checks, so it is closed for the tables that need them.
+if (($refused = App\Ops\AdminGuard::refuse($request)) !== null) { $refused->send(); ob_end_flush(); exit; }
 $app = new Kip\App($config, $session);
 $app->container->instance(App\Mail\Sendmail::class, new App\Mail\Sendmail($config['kipsend']['sendmail']));
 // The hourly per-recipient cap comes from config, which the container cannot inject.
