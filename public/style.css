@@ -210,6 +210,7 @@ main.wide input.ks-narrow { width: 6rem; flex: none; }
 .ks-secret { border: 2px solid var(--ks-accent); background: var(--ks-accent-soft); padding: 1.25rem; }
 .ks-secret p { margin: 0 0 .75rem; }
 .ks-keytext { display: block; padding: .75rem; background: var(--ks-panel); font-size: 1.05rem; user-select: all; }
+.ks-panel .ks-keytext { background: var(--ks-wash); }   /* on a panel the panel color would hide the copy box */
 .ks-placeholder { border-style: dashed; }
 
 @media (max-width: 40rem) {
