@@ -21,9 +21,11 @@ final class LogTailerTest extends BounceTestCase
         rmdir($this->dir);
     }
 
-    private function tailer(int $batch = 2000): LogTailer
+    private function tailer(?int $batch = null): LogTailer
     {
-        return new LogTailer($this->log, $this->db, $this->processor, $this->parser, $batch);
+        return $batch === null
+            ? new LogTailer($this->log, $this->db, $this->processor, $this->parser)
+            : new LogTailer($this->log, $this->db, $this->processor, $this->parser, $batch);
     }
 
     private function drain(LogTailer $t): void { $t->run(true, fn() => false, function (): void { $this->fail('must not sleep with --once'); }); }
@@ -147,5 +149,24 @@ final class LogTailerTest extends BounceTestCase
         $calls = 0;
         $t->run(false, function () use (&$calls): bool { return ++$calls > 2; }, function (int $s) use (&$slept): void { $slept += $s; $this->assertSame(0, $this->db->transactionDepth()); });
         $this->assertGreaterThan(0, $slept);
+    }
+
+    public function test_a_big_backlog_is_applied_in_small_transactions_each_saving_its_own_offset(): void
+    {
+        $text = '';
+        $lineBytes = [];
+        for ($i = 1; $i <= 600; $i++) {
+            $line = self::qmgr(sprintf('Q%08d', $i), $this->message($i, 'a@dest.test')) . "\n";
+            $text .= $line;
+            $lineBytes[] = strlen($line);
+        }
+        file_put_contents($this->log, $text);
+        $commits = 0;
+        $this->db->onQuery(function (string $q) use (&$commits): void { if (str_contains($q, 'INSERT INTO log_offsets')) $commits++; });
+
+        $this->assertSame(500, $this->tailer()->step(), 'the default is 500 lines per transaction');
+        $this->assertSame(array_sum(array_slice($lineBytes, 0, 500)), (int) $this->db->one('SELECT offset FROM log_offsets')['offset'], 'offset committed with that batch');
+        $this->assertSame(100, $this->tailer()->step());
+        $this->assertSame(2, $commits);
     }
 }

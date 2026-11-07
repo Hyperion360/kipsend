@@ -164,4 +164,43 @@ final class SuppressMapTest extends OpsTestCase
         $this->assertSame('raw', $this->db->one('SELECT raw_message FROM messages WHERE id = ?', [$new])['raw_message']);
         $this->assertSame(2, (int) $this->db->one('SELECT COUNT(*) n FROM messages')['n']);
     }
+
+    public function test_case_variants_of_one_address_are_written_once_and_in_sorted_order(): void
+    {
+        $this->add('B@x.test');
+        $this->add('b@x.test ', null); // trailing space: unsafe, skipped
+        $this->add('a@x.test');
+        $this->add('Zed@x.test');
+        $w = $this->map()->write($this->stamp());
+        $this->assertSame(3, $w['count']);
+        $this->assertSame(1, $w['skipped']);
+        $body = (string) file_get_contents($w['path']);
+        $this->assertLessThan(strpos($body, 'b@x.test'), strpos($body, 'a@x.test'));
+        $this->assertLessThan(strpos($body, 'zed@x.test'), strpos($body, 'b@x.test'));
+        $this->assertSame([], glob($this->dir . '/*.body*'), 'no scratch file left behind');
+    }
+
+    public function test_a_large_list_is_written_in_flat_memory(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $db = $this->spool . '/big.sqlite';
+        $pdo = new \PDO('sqlite:' . $db);
+        $pdo->exec('CREATE TABLE suppressions (email TEXT PRIMARY KEY, reason TEXT, source TEXT, dsn TEXT, detail TEXT, created_at TEXT, expires_at TEXT)');
+        $pdo->exec('PRAGMA synchronous = OFF');
+        $pdo->beginTransaction();
+        $ins = $pdo->prepare("INSERT INTO suppressions (email, reason, source, created_at) VALUES (?, 'hard_bounce', 't', '2026-01-01 00:00:00')");
+        for ($i = 0; $i < 120000; $i++) $ins->execute(["person-number-$i@some-long-destination-domain-name.test"]);
+        $pdo->commit();
+        $pdo = null;
+        $script = 'require ' . var_export($root . '/vendor/autoload.php', true) . ';'
+            . '$m = new App\\Mail\\SuppressMap(new Kip\\Database("sqlite:" . $argv[1]), $argv[2]);'
+            . '$w = $m->write("2026-11-07 12:00:00"); $w2 = $m->write("2026-11-07 12:00:00");'
+            . 'echo $w["count"], " ", var_export($w["changed"], true), " ", var_export($w2["changed"], true);';
+        $cmd = [PHP_BINARY, '-d', 'memory_limit=24M', '-r', $script, $db, $this->spool . '/big'];
+        $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        $this->assertSame(0, proc_close($p), $err);
+        $this->assertSame('120000 true false', $out);
+    }
 }

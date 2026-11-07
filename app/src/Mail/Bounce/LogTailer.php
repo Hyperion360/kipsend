@@ -11,13 +11,15 @@ use Kip\Database;
 final class LogTailer
 {
     private const LINE_CAP = 65536;
+    /** Lines per transaction. Each batch holds the write lock, so a backlog is applied in small steps and API sends slip in between. */
+    public const BATCH_LINES = 500;
 
     public function __construct(
         private string $path,
         private Database $db,
         private LogProcessor $processor,
         private LogParser $parser,
-        private int $batchLines = 2000,
+        private int $batchLines = self::BATCH_LINES,
     ) {}
 
     /**

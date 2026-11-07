@@ -26,18 +26,26 @@ final class SuppressionList
         return ['rows' => array_slice($rows, 0, self::PER_PAGE), 'more' => count($rows) > self::PER_PAGE];
     }
 
-    /** The whole list as CSV text, read with one query. */
+    /**
+     * The whole list as CSV text, read with one query and one row in memory at a time. The framework's
+     * response body is a string, so the finished text is held once (and only once: the rows go through
+     * an unlinked temp file, read back in a single allocation of the exact size).
+     */
     public function csv(): string
     {
-        $out = fopen('php://temp', 'w+');
+        $out = tmpfile();
         fputcsv($out, self::COLUMNS, ',', '"', '');
         $stmt = $this->db->query('SELECT ' . implode(', ', self::COLUMNS) . ' FROM suppressions ORDER BY email');
         while (($r = $stmt->fetch(\PDO::FETCH_NUM)) !== false) {
             // A cell starting with = + - @ would run as a formula in a spreadsheet; the quote defuses it.
             fputcsv($out, array_map(fn ($v) => $v !== null && preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'" . $v : $v, $r), ',', '"', '');
         }
+        fflush($out);
+        $size = (int) (fstat($out)['size'] ?? 0);
         rewind($out);
-        return (string) stream_get_contents($out);
+        $text = $size > 0 ? (string) fread($out, $size) : '';
+        fclose($out);
+        return $text;
     }
 
     /**
@@ -77,7 +85,7 @@ final class SuppressionList
             $good[] = [$email, $reason, trim((string) ($cells[$map['dsn'] ?? 99] ?? '')) ?: null, trim((string) ($cells[$map['detail'] ?? 99] ?? '')) ?: null];
         }
         // One transaction: per-row commits would pay one disk sync per address.
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db);
         try {
             foreach ($good as [$email, $reason, $dsn, $detail]) $this->suppressions->addPermanent($email, $reason, 'import', $dsn, $detail);
             $this->db->commit();

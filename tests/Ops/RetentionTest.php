@@ -84,4 +84,52 @@ final class RetentionTest extends OpsTestCase
         $this->assertSame(0, $r['webhook_events']);
         $this->assertSame(3, (int) $this->db->one('SELECT COUNT(*) n FROM webhook_events')['n']);
     }
+
+    public function test_small_chunks_give_the_same_result_and_release_the_write_lock_between_them(): void
+    {
+        $old = $this->stamp(-40 * 86400);
+        $mid = $this->stamp(-10 * 86400);
+        $kept = [];
+        for ($i = 0; $i < 7; $i++) {
+            $id = $this->msg($old);
+            $this->event($id, 'sent', '2.0.0', $old);
+            $this->db->query('INSERT INTO queue_links (queue_id, message_id, created_at) VALUES (?,?,?)', ["QL$id", $id, $old]);
+        }
+        for ($i = 0; $i < 3; $i++) {
+            $id = $this->msg($mid);
+            $this->db->query("UPDATE messages SET raw_message = 'raw' WHERE id = ?", [$id]);
+            $kept[] = $id;
+        }
+        $orphanOld = $this->msg($this->stamp(-5 * 86400));
+        $this->event($orphanOld, 'sent', '2.0.0', $old); // an old event on a young message goes on its own
+        for ($i = 0; $i < 5; $i++) $this->hookEvent($old);
+
+        $locks = 0;
+        $this->db->onQuery(function (string $q) use (&$locks): void { if (str_contains($q, 'DELETE FROM settings WHERE 0')) $locks++; });
+        $r = (new Retention($this->db, 2))->run(30, $this->now);
+
+        $this->assertSame(['messages' => 7, 'events' => 8, 'webhook_deliveries' => 0, 'webhook_events' => 5], $r);
+        $this->assertGreaterThanOrEqual(10, $locks, 'many short transactions, not one long one');
+        $this->assertSame(4, (int) $this->db->one('SELECT COUNT(*) n FROM messages')['n']);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) n FROM queue_links')['n']);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) n FROM message_events')['n']);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) n FROM messages WHERE raw_message IS NOT NULL')['n'], 'raw bodies older than 7 days are dropped');
+    }
+
+    public function test_the_chunked_run_equals_the_single_pass_run(): void
+    {
+        $build = function (): void {
+            $this->db->query('DELETE FROM messages');
+            for ($i = 0; $i < 25; $i++) {
+                $id = $this->msg($this->stamp(-($i + 20) * 86400));
+                $this->event($id, 'sent', '2.0.0', $this->stamp(-$i * 86400));
+            }
+        };
+        $build();
+        $big = (new Retention($this->db))->run(30, $this->now);
+        $this->db->query('DELETE FROM message_events');
+        $build();
+        $small = (new Retention($this->db, 3))->run(30, $this->now);
+        $this->assertSame($big, $small);
+    }
 }

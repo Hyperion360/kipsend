@@ -22,37 +22,64 @@ final class SuppressMap
 
     public function path(): string { return rtrim($this->dir, '/') . '/' . self::FILE; }
 
-    /** @return array{path:string,count:int,skipped:int,changed:bool} */
+    /**
+     * Streams the rows from the database cursor straight into a temp file, so memory stays flat
+     * whatever the list size. lower(email) orders them exactly as sorting the lowercased keys would
+     * (only ASCII survives escape(), and SQLite lowercases ASCII only), so repeats of one address in
+     * different cases are neighbours and are written once. The result is compared to the current
+     * file by hash and only moved into place when it differs.
+     *
+     * @return array{path:string,count:int,skipped:int,changed:bool}
+     */
     public function write(?string $now = null): array
     {
-        $rows = $this->db->all(
-            'SELECT email FROM suppressions WHERE expires_at IS NULL OR expires_at > ? ORDER BY email',
-            [$now ?? gmdate('Y-m-d H:i:s')]
-        );
-        $lines = [];
-        $skipped = 0;
-        foreach ($rows as $r) {
-            $e = self::escape((string) $r['email']);
-            if ($e === null) { $skipped++; continue; }
-            $lines[$e] = $e . ' ' . self::ACTION;
+        if (!is_dir($this->dir) && !@mkdir($this->dir, 0755, true) && !is_dir($this->dir)) {
+            throw new \RuntimeException('Cannot create the Postfix directory.');
         }
-        ksort($lines, SORT_STRING);
-        $text = $this->header(count($lines)) . ($lines === [] ? '' : implode("\n", $lines) . "\n");
-
         $path = $this->path();
-        $changed = !is_file($path) || file_get_contents($path) !== $text;
-        if ($changed) {
-            if (!is_dir($this->dir) && !@mkdir($this->dir, 0755, true) && !is_dir($this->dir)) {
-                throw new \RuntimeException('Cannot create the Postfix directory.');
+        $body = $path . '.body' . getmypid();
+        $tmp = $path . '.tmp' . getmypid();
+        try {
+            $count = 0;
+            $skipped = 0;
+            $fh = fopen($body, 'wb');
+            if ($fh === false) throw new \RuntimeException("Cannot write $path.");
+            $stmt = $this->db->query(
+                'SELECT email FROM suppressions WHERE expires_at IS NULL OR expires_at > ? ORDER BY lower(email)',
+                [$now ?? gmdate('Y-m-d H:i:s')]
+            );
+            $last = null;
+            while (($email = $stmt->fetchColumn()) !== false) {
+                $e = self::escape((string) $email);
+                if ($e === null) { $skipped++; continue; }
+                if ($e === $last) continue;
+                $last = $e;
+                $count++;
+                if (fwrite($fh, $e . ' ' . self::ACTION . "\n") === false) throw new \RuntimeException("Cannot write $path.");
             }
-            $tmp = $path . '.tmp' . getmypid();
-            // Postfix reads this as another user, so it must not be left at the 0600 a temp file might get.
-            if (file_put_contents($tmp, $text) === false || !chmod($tmp, 0644) || !rename($tmp, $path)) {
-                @unlink($tmp);
-                throw new \RuntimeException("Cannot write $path.");
+            $stmt->closeCursor();
+            fclose($fh);
+
+            $header = $this->header($count);
+            $ctx = hash_init('sha256');
+            hash_update($ctx, $header);
+            hash_update_file($ctx, $body);
+            $changed = !is_file($path) || !hash_equals(hash_final($ctx), (string) hash_file('sha256', $path));
+            if ($changed) {
+                $out = fopen($tmp, 'wb');
+                $in = fopen($body, 'rb');
+                if ($out === false || $in === false || fwrite($out, $header) === false || stream_copy_to_stream($in, $out) === false || !fclose($out)) {
+                    throw new \RuntimeException("Cannot write $path.");
+                }
+                fclose($in);
+                // Postfix reads this as another user, so it must not be left at the 0600 a temp file might get.
+                if (!chmod($tmp, 0644) || !rename($tmp, $path)) throw new \RuntimeException("Cannot write $path.");
             }
+        } finally {
+            @unlink($body);
+            @unlink($tmp);
         }
-        return ['path' => $path, 'count' => count($lines), 'skipped' => $skipped, 'changed' => $changed];
+        return ['path' => $path, 'count' => $count, 'skipped' => $skipped, 'changed' => $changed];
     }
 
     /**

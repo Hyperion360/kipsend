@@ -26,7 +26,7 @@ final class Registry
 
     public function delete(int $id): void
     {
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db);
         try {
             $this->db->query('DELETE FROM webhook_deliveries WHERE webhook_id = ?', [$id]);
             $this->db->query('DELETE FROM webhooks WHERE id = ?', [$id]);
@@ -44,7 +44,7 @@ final class Registry
     public function sendTest(int $id): bool
     {
         if ($this->db->one('SELECT id FROM webhooks WHERE id = ?', [$id]) === null) return false;
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db);
         try {
             $e = $this->emitter->emit('webhook.test', null, null, ['message' => 'This is a test event from Kipsend.', 'webhook_id' => $id]);
             $now = gmdate('Y-m-d H:i:s');

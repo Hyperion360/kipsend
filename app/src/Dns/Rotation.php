@@ -59,7 +59,7 @@ final class Rotation
         $this->keys->activate($domainId, $pending['selector']);
         if ($active !== null) {
             // The new key now answers the main check; drop the old verdict and promote the passing one.
-            $this->db->begin();
+            \App\Support\Tx::beginWrite($this->db);
             try {
                 $this->db->query('DELETE FROM dns_checks WHERE domain_id = ? AND "check" = ?', [$domainId, 'dkim']);
                 $this->db->query('UPDATE dns_checks SET "check" = ? WHERE domain_id = ? AND "check" = ?', ['dkim', $domainId, 'dkim_next']);

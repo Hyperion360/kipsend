@@ -58,4 +58,15 @@ final class TxTest extends TestCase
         $a->commit();
         $this->assertSame(0, $a->transactionDepth());
     }
+
+    public function test_no_application_class_opens_a_plain_transaction(): void
+    {
+        $plain = [];
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(dirname(__DIR__, 2) . '/app/src', \FilesystemIterator::SKIP_DOTS));
+        foreach ($it as $f) {
+            if ($f->getExtension() !== 'php' || $f->getFilename() === 'Tx.php') continue;
+            if (preg_match('/->db->begin\(\)|\$db->begin\(\)/', (string) file_get_contents($f->getPathname())) === 1) $plain[] = $f->getFilename();
+        }
+        $this->assertSame([], $plain, 'use Tx::beginWrite: a plain begin fails at once if another writer commits after our first read');
+    }
 }

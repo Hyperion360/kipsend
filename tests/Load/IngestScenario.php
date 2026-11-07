@@ -35,7 +35,7 @@ final class IngestScenario
         $env = $p['env'];
         try {
             $before = $env->dbMb();
-            $r = $env->run([$this->php, '-d', 'opcache.enable_cli=1', $this->root . '/bin/kipsend-logd', '--once', $p['log']]);
+            $r = $env->run([$this->php, '-d', 'opcache.enable_cli=1', '-d', 'memory_limit=64M', $this->root . '/bin/kipsend-logd', '--once', $p['log']]);
             $c = $this->counts($env);
             return $r + ['lines' => $p['lines'], 'msgs' => $p['msgs'], 'logmb' => $p['bytes'] / 1048576, 'lps' => $p['lines'] / max($r['secs'], 1e-9),
                 'growth' => $env->dbMb() - $before, 'wal' => $env->walMb()] + $c;

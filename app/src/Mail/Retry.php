@@ -64,7 +64,7 @@ final class Retry
 
         $now = time();
         $stamp = gmdate('Y-m-d H:i:s', $now);
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db);
         try {
             $this->db->query("UPDATE messages SET status = 'queued', detail = NULL, updated_at = ? WHERE id = ?", [$stamp, $m['id']]);
             // A placeholder queue id: it keeps the timeline honest and the unique key happy until the tailer learns the real one.

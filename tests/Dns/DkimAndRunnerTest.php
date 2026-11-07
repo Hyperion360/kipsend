@@ -16,7 +16,7 @@ final class DkimAndRunnerTest extends TestCase
         $root = dirname(__DIR__, 2);
         $app = new App(['env' => 'dev', 'db' => ['dsn' => 'sqlite::memory:'], 'app_dir' => $root . '/app']);
         $this->db = $app->container->make(Database::class);
-        foreach (['011_create_domains', '040_create_dkim_keys', '041_create_dns_checks'] as $m) {
+        foreach (['011_create_domains', '040_create_dkim_keys', '041_create_dns_checks', '056_create_settings'] as $m) {
             (require "$root/app/migrations/$m.php")->up($this->db);
         }
         $this->db->query("INSERT INTO domains (name, bounce_domain, created_at) VALUES ('example.test','bounces.example.test','2026-01-01 00:00:00')");

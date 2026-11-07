@@ -47,7 +47,7 @@ final class CheckRunner
     private function store(?int $domainId, array $results): void
     {
         $now = gmdate('Y-m-d H:i:s');
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db);
         try {
             foreach ($results as $r) {
                 $this->db->query(

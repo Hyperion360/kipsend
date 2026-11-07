@@ -151,12 +151,12 @@ Recommendations:
 
 1. **Keep WAL.** It is 2.5 times faster for a single writer here, and readers (the dashboard) never block the writer.
 2. **Keep the 5 second busy timeout.** Without it, 92 percent of concurrent writes failed.
-3. **Start any transaction that reads and then writes with the write lock already taken.** With a plain BEGIN, most transactions fail immediately with "database is locked" even with the timeout set, because SQLite refuses to upgrade a read into a write once someone else wrote in between, and never waits. This is what `App\Support\Tx::beginWrite` does, and it is why the API runs without a single busy error above. The remaining places that open a transaction directly (`Mail/Retry`, `Ops/Retention`, `Webhooks/Dispatcher`, `Webhooks/Registry`, `Dns/Rotation`, `Dns/DkimKeys`, `Dns/CheckRunner`, `Dashboard/SuppressionList`) are worth checking for a read before the first write.
+3. **Start any transaction that reads and then writes with the write lock already taken.** With a plain BEGIN, most transactions fail immediately with "database is locked" even with the timeout set, because SQLite refuses to upgrade a read into a write once someone else wrote in between, and never waits. This is what `App\Support\Tx::beginWrite` does, and it is why the API runs without a single busy error above. Every other transaction in the application now starts the same way, and a test fails if a plain begin comes back.
 4. **`synchronous=NORMAL` is the one real tuning knob.** In the micro-test it adds 70 percent for one writer and about three times for four writers. In the end-to-end API test it made no measurable difference, because process start dominates. The cost is durability: after a power cut (not an application crash) the last few commits can be lost, though the database is never corrupted. For a sender that means a message could be delivered but have no record, and a retry could send it twice. The default (FULL) is the safe choice. Turn on NORMAL only if you measure a write bottleneck on your own disk. Fsync is far cheaper here than on most servers, so run `php bin/loadtest pragma` on yours.
 
-## Bottlenecks found, and the exact change proposed
+## Bottlenecks found, and the change proposed
 
-These are proposals. No existing file was changed.
+These are the proposals made after the first measurements. Items 1, 2, 4 and 5 were then acted on; see "Fixed after measuring" below for what happened.
 
 1. **The hourly cron fails at 200,000 suppressions under PHP's stock 128 MB limit.** `SuppressMap::write()` loads every row into one array, then builds a second keyed array and a joined string. It died allocating 13 MB at the first `$this->db->all(...)` call and the whole hourly run stopped (exit 255), so the circuit breaker and throttle jobs after it never ran. With the limit off it needed 172 MB. The php-fpm pool sets 128 MB too, though cron uses the command-line PHP, whose limit depends on the distribution. Proposed change: read rows one at a time from a prepared statement and write lines straight to the temporary file, comparing to the old file by hash instead of holding both texts. The smallest stopgap is one line near the top of `bin/kipsend-cron`, `ini_set('memory_limit', '512M');`, as `bin/ingest-bounce` already does for its own job.
 2. **Settings page scans the whole `messages` table** (30 ms at a million rows, linear in size). The query is the "used today" count in `Dashboard/SendingHealth.php`, `COUNT(*) FROM messages WHERE created_at >= ? AND status NOT IN (...)`. Proposed change: add `INDEXED BY idx_messages_created`, or a covering index on `(created_at, status)`. I did not test this change.
@@ -165,3 +165,31 @@ These are proposals. No existing file was changed.
 5. **Retention in one transaction.** A first run after a long gap holds the write lock for several seconds. Proposed change: delete in chunks of 50,000 rows per transaction.
 
 Lower priority, not shown to matter in these numbers: the framework writes one row to its request log for every request, including each send (an extra write on the hot path), and `public/index.php` builds the content scorer, and so compiles its phrase patterns, on each request. The scorer cost was not measurable in the API test above, so I would leave both alone unless your own measurements say otherwise.
+
+## Fixed after measuring
+
+The target here is a small server (one or two vCPUs, one or two GB of memory, shared with Postfix), so the second run used a 64 MB PHP memory limit, half of the stock 128 MB. Same machine, same 1,000,000 message dataset, so the numbers compare with the tables above, not with a small server's speed.
+
+**Hourly cron no longer dies.** `SuppressMap::write()` now reads suppressions from a cursor, one row at a time, and writes them straight to a temporary file. It compares the finished file to the current one by hash and only moves it into place when they differ. Output is byte for byte what it was. At 200,000 suppressions the hourly task now passes under a 64 MB limit (exit 0, 2.1 s on the first run, which also rewrites the file; 1.1 s when nothing changed). A unit test runs a 120,000 row list in a child process capped at 24 MB, which fails with the old code. A job that throws never stopped the jobs after it (`Ops/Cron` catches each one, logs it and exits 1 at the end); only a PHP out-of-memory abort could, and that is what this fix removes.
+
+**Settings page query.** Migration 110 adds an index on `messages (created_at, status)`. A test checks the plan: the used-today count is a range search on a covering index, no table scan. In a separate in-process timing of just that query at one million rows it went from 1.2 ms to 0.5 ms. The page itself did not get faster: it still takes about 28 ms (27.8 ms against 29.7 ms before). So the scan was not what made the page slow, and I have not found what does. The queue size lookup, which starts the mail server's queue command, is my first suspect, but I did not test it.
+
+**Retention deletes in chunks.** Each transaction removes up to 10,000 messages (with their events and queue links), or 10,000 rows of the other tables, and takes the write lock for that chunk only. Results are the same. On the same data, a daily run took 10.9 s in total, against 5.2 to 7.0 s as one transaction, because it now commits about 80 times. The trade is a longer run for a lock that is held for roughly 0.15 s at a time instead of for the whole run, which was the thing that could pass the 5 second wait limit. A profiling pass before the final shape found that choosing rows by id made the database re-read most of the index for every chunk and took 20 s, so messages are taken in date order straight off the index.
+
+**Log follower batches.** The follower now applies 500 log lines per transaction instead of 2,000, and saves its file position in the same transaction each time. The effect on sends is mixed. With one and four senders running beside a 200,000 line backlog, throughput was 15.7 and 44.4 requests per second (9.4 and 20.1 before), but the "follower off" baselines also differed between runs (39.0 against 32.9, and 86.2 against 71.3), so I would not call that a measured gain. With 16 senders the slowest request was 4.0 s, no better than the 3.1 s before. The batch size alone does not remove the stall after a long outage; treat it as a mitigation, not a cure. No busy errors in any run.
+
+**Transactions that read before writing.** All the places listed in item 3 above now use `Tx::beginWrite`. Most of them wrote first and read nothing inside the transaction, so this changes little in practice; it removes the trap if someone adds a read later.
+
+### Memory under a 64 MB limit
+
+| Job | Result at 1M messages and 200k suppressions |
+|---|---|
+| Hourly cron | Passes. Peak process size 54 MB (it died at 128 MB before). |
+| Daily cron with retention | Passes. Peak process size 38 MB. |
+| Six-hourly cron | Passes, 35 MB. |
+| Suppressions CSV export (20.7 MB file) | Passes. PHP peak 24 MB, process size 53 MB. |
+| Log follower on a 200,004 line backlog | Passes. Peak 38 MB. |
+| Webhook fan-out and delivery (quick run) | Passes. Each pass reads at most 200 events or 20 deliveries. |
+| Dashboard lists | Not run separately. Every list page reads one page of at most 50 to 100 rows. |
+
+Sizes are the "peak" columns the load tool prints (process size is what the operating system reports, so it includes PHP itself). The one limit left: the framework builds a response as one string, so the CSV export holds the whole file once. Under 64 MB that is fine up to roughly 400,000 to 500,000 suppressions (about 100 bytes a row); a list of a million would need a higher limit for that one page.

@@ -156,10 +156,10 @@ final class ScaleScenario
             $text .= "\nFull plans:\n";
             foreach ($plans as $label => $p) $text .= "[$label]\n" . $p['plan'] . "\n";
 
-            // 3. CSV export memory, under the memory limit the shipped FPM pool uses.
+            // 3. CSV export memory, under 64M, a small server's budget.
             $probe = '$_SERVER["argv"]=[];require "vendor/autoload.php";putenv("KIP_ENV=prod");$cfg=require "config.php";$app=new Kip\App($cfg+["views"=>$cfg["app_dir"]."/views"]);'
                 . '$r=(new Kip\Testing\TestClient($app))->actingAs(1)->get("/suppressions/export");echo $r->status," ",strlen($r->body)," ",round(memory_get_peak_usage(true)/1048576)," MB\n";';
-            foreach (['128M', '-1'] as $lim) {
+            foreach (['64M', '-1'] as $lim) {
                 $e = $env->run([$this->php, '-d', "memory_limit=$lim", '-r', $probe]);
                 $out['export_' . $lim] = $e;
                 $text .= sprintf("\nCSV export with memory_limit=%s: exit %d, %s, %.1f s, peak RSS %.0f MB%s\n", $lim, $e['code'], trim($e['out']) ?: 'no output', $e['secs'], $e['rss_mb'] ?? -1, $e['code'] !== 0 ? ' | ' . trim(substr($e['err'], 0, 160)) : '');
@@ -167,8 +167,8 @@ final class ScaleScenario
 
             // 4. Cron at this scale.
             $cron = [];
-            // hourly runs twice: under PHP's stock 128M limit, then unlimited, so a memory failure still leaves the timings.
-            foreach (['hourly:128M', 'hourly:-1', 'sixhourly:128M', 'daily:128M'] as $spec) {
+            // hourly runs twice: under a 64M limit (a small server), then unlimited, so a memory failure still leaves the timings.
+            foreach (['hourly:64M', 'hourly:-1', 'sixhourly:64M', 'daily:64M'] as $spec) {
                 [$task, $lim] = explode(':', $spec);
                 $e = $env->run([$this->php, '-d', 'opcache.enable_cli=1', '-d', "memory_limit=$lim", $this->root . '/bin/kipsend-cron', $task]);
                 $cron[$task . ($lim === '-1' ? '_nolimit' : '')] = $e;

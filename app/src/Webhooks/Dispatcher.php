@@ -44,7 +44,7 @@ final class Dispatcher
         $events = $this->db->all('SELECT id, event, domain_id FROM webhook_events WHERE fanned_out_at IS NULL ORDER BY id LIMIT 200');
         if ($events === []) return 0;
         $hooks = $this->db->all('SELECT id, events, domain_id, since_event_id FROM webhooks WHERE active = 1');
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db);
         try {
             foreach ($events as $e) {
                 foreach ($hooks as $h) {
@@ -148,7 +148,7 @@ final class Dispatcher
     {
         $attempt = (int) $d['attempt'];
         $state = $r['ok'] ? 'delivered' : ($attempt >= self::MAX_ATTEMPTS ? 'dead' : 'failed');
-        $this->db->begin();
+        \App\Support\Tx::beginWrite($this->db);
         try {
             $this->db->query(
                 'UPDATE webhook_deliveries SET status_code = ?, response_excerpt = ?, error = ?, duration_ms = ?, state = ?, attempted_at = ? WHERE id = ?',
