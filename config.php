@@ -35,6 +35,11 @@ return [
         'alert_webhook_url' => getenv('KIPSEND_ALERT_WEBHOOK_URL') ?: '',
         // Generated Postfix throttle files land here; the deploy script reloads Postfix.
         'postfix_dir' => getenv('KIPSEND_POSTFIX_DIR') ?: $dataDir . '/postfix',
+        // Suppression table for Postfix (postfix_dir/kipsend-suppressed). Set postmap_bin
+        // (for example /usr/sbin/postmap) to let the hourly cron rebuild its hash file;
+        // left empty the app only writes the text file and never runs postmap.
+        'postmap_bin' => getenv('KIPSEND_POSTMAP_BIN') ?: '',
+        'postqueue_bin' => getenv('KIPSEND_POSTQUEUE_BIN') ?: 'postqueue', // read-only queue size on the health page
         // Outgoing webhooks require https. Set true only on a dev machine to allow http:// URLs.
         'webhooks_allow_http' => (bool) getenv('KIPSEND_WEBHOOKS_ALLOW_HTTP'),
         'retention_days' => 30, // messages and delivery events; suppressions and daily_stats are kept

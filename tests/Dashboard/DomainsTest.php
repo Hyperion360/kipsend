@@ -3,14 +3,14 @@ namespace App\Tests\Dashboard;
 
 final class DomainsTest extends DashboardTestCase
 {
-    public function test_the_list_shows_status_volume_and_the_dns_placeholder(): void
+    public function test_the_list_shows_status_volume_and_a_dns_status_link(): void
     {
         $this->seedStats(gmdate('Y-m-d'), 12, 10, 1);
         $body = $this->ok($this->admin->get('/domains'));
         foreach (['example.com', 'Active', 'Pending', 'newsletter.test', 'bounces.example.com'] as $s) $this->assertStringContainsString($s, $body);
         $this->assertStringContainsString('<td class="ks-num">12</td>', $body);
-        $this->assertStringContainsString('DNS checks appear here after the next update', $body);
-        $this->assertStringContainsString('data-slot="dns-checks"', $body);
+        $this->assertStringContainsString('href="/domains/show/1"', $body);
+        $this->assertStringContainsString('Not checked', $body);
     }
 
     public function test_add_creates_a_pending_domain_and_refuses_duplicates_and_junk(): void

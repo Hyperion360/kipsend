@@ -1,0 +1,167 @@
+<?php // tests/Ops/SuppressMapTest.php
+namespace App\Tests\Ops;
+use App\Mail\{SuppressMap, Suppressions};
+use App\Ops\{Retention, Services, Settings};
+
+final class SuppressMapTest extends OpsTestCase
+{
+    private string $dir;
+    /** @var list<list<string>> */
+    private array $ran = [];
+    private int $postmapCode = 0;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->dir = $this->spool . '/postfix';
+    }
+
+    private function map(): SuppressMap { return new SuppressMap($this->db, $this->dir); }
+
+    private function services(string $postmap = ''): Services
+    {
+        return new Services($this->db, ['kipsend' => [
+            'server_ip' => '', 'helo_name' => '', 'dkim_dir' => $this->spool . '/dkim', 'postfix_dir' => $this->dir, 'postmap_bin' => $postmap,
+            'sendmail' => dirname(__DIR__, 2) . '/bin/fake-sendmail', 'breaker' => [], 'warmup_start' => 50,
+        ]], ['clock' => fn() => $this->now, 'shell' => function (array $argv): array { $this->ran[] = $argv; return ['code' => $this->postmapCode, 'out' => 'boom']; }]);
+    }
+
+    private function add(string $email, ?string $expires = null): void
+    {
+        $this->db->query("INSERT INTO suppressions (email, reason, source, created_at, expires_at) VALUES (?, 'hard_bounce', 't', ?, ?)", [$email, $this->stamp(), $expires]);
+    }
+
+    public function test_it_writes_one_reject_line_per_active_address_sorted(): void
+    {
+        $this->add('zed@dest.test');
+        $this->add('Ann@Dest.test');
+        $this->add('old@dest.test', $this->stamp(-60));
+        $this->add('later@dest.test', $this->stamp(3600));
+        $w = $this->map()->write($this->stamp());
+        $this->assertSame(['count' => 3, 'skipped' => 0, 'changed' => true], ['count' => $w['count'], 'skipped' => $w['skipped'], 'changed' => $w['changed']]);
+        $lines = array_values(array_filter(explode("\n", (string) file_get_contents($w['path'])), fn ($l) => $l !== '' && $l[0] !== '#'));
+        $this->assertSame([
+            'ann@dest.test REJECT 5.7.1 Recipient suppressed by policy',
+            'later@dest.test REJECT 5.7.1 Recipient suppressed by policy',
+            'zed@dest.test REJECT 5.7.1 Recipient suppressed by policy',
+        ], $lines);
+        $this->assertSame('0644', substr(sprintf('%o', fileperms($w['path'])), -4));
+        $this->assertSame([], glob($this->dir . '/*.tmp*'), 'no temp file left behind');
+    }
+
+    public function test_an_unchanged_list_does_not_touch_the_file(): void
+    {
+        $this->add('a@dest.test');
+        $first = $this->map()->write($this->stamp());
+        $past = time() - 5000;
+        touch($first['path'], $past);
+        clearstatcache();
+        $second = $this->map()->write($this->stamp());
+        $this->assertFalse($second['changed']);
+        clearstatcache();
+        $this->assertSame($past, filemtime($first['path']), 'not rewritten');
+        $this->add('b@dest.test');
+        $this->assertTrue($this->map()->write($this->stamp())['changed']);
+    }
+
+    public function test_output_is_deterministic_whatever_the_insert_order(): void
+    {
+        foreach (['c@x.test', 'a@x.test', 'b@x.test'] as $e) $this->add($e);
+        $a = $this->map()->write($this->stamp());
+        $one = file_get_contents($a['path']);
+        $this->db->query('DELETE FROM suppressions');
+        foreach (['b@x.test', 'c@x.test', 'a@x.test'] as $e) $this->add($e);
+        $this->map()->write($this->stamp());
+        $this->assertSame($one, file_get_contents($a['path']));
+    }
+
+    public function test_addresses_that_could_change_the_meaning_of_a_line_are_left_out(): void
+    {
+        $bad = ["a b@x.test", "#hash@x.test", "q\"uote@x.test", "back\\slash@x.test", "two@@x.test", "nonascii\u{e9}@x.test", "tab\t@x.test", "nl\n@x.test", '@x.test', 'user@', 'noat'];
+        foreach ($bad as $e) $this->add($e);
+        $this->add('fine+tag@x.test');
+        $w = $this->map()->write($this->stamp());
+        $this->assertSame(1, $w['count']);
+        $this->assertSame(count($bad), $w['skipped']);
+        $body = (string) file_get_contents($w['path']);
+        $this->assertStringContainsString("fine+tag@x.test REJECT", $body);
+        $this->assertSame(1, substr_count($body, "\n" . 'fine+tag@x.test'), 'exactly one data line');
+        foreach (['a b', "\t", 'nonascii', 'noat'] as $s) $this->assertStringNotContainsString($s, $body);
+    }
+
+    public function test_sync_without_postmap_bin_writes_the_file_and_skips_postmap_with_a_message(): void
+    {
+        $this->add('a@dest.test');
+        $msg = $this->services()->suppressSync();
+        $this->assertStringContainsString('postmap skipped (postmap_bin not set)', $msg);
+        $this->assertSame([], $this->ran, 'the app never runs postmap on its own');
+        $this->assertFileExists($this->dir . '/kipsend-suppressed');
+    }
+
+    public function test_sync_runs_postmap_only_when_something_changed_or_is_dirty(): void
+    {
+        $this->add('a@dest.test');
+        $svc = $this->services('/usr/sbin/postmap');
+        $this->assertStringContainsString('postmap ran', $svc->suppressSync());
+        $this->assertSame([['/usr/sbin/postmap', 'hash:' . $this->dir . '/kipsend-suppressed']], $this->ran);
+        touch($this->dir . '/kipsend-suppressed.db');
+
+        $this->assertStringContainsString('postmap not needed', $svc->suppressSync());
+        $this->assertCount(1, $this->ran);
+
+        // Any add through the app marks the list dirty, so the next sync runs even if the text came out identical.
+        (new Suppressions($this->db))->add('b@dest.test', 'manual', 'test');
+        $this->assertNotNull((new Settings($this->db))->get(SuppressMap::DIRTY_KEY));
+        $this->assertStringContainsString('postmap ran', $svc->suppressSync());
+        $this->assertCount(2, $this->ran);
+        $this->assertNull((new Settings($this->db))->get(SuppressMap::DIRTY_KEY));
+    }
+
+    public function test_a_postmap_failure_keeps_the_dirty_flag_for_the_next_run(): void
+    {
+        $svc = $this->services('/usr/sbin/postmap');
+        (new Suppressions($this->db))->add('b@dest.test', 'manual', 'test');
+        $this->postmapCode = 1;
+        try {
+            $svc->suppressSync();
+            $this->fail('expected a failure');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('postmap failed', $e->getMessage());
+        }
+        $this->assertNotNull((new Settings($this->db))->get(SuppressMap::DIRTY_KEY));
+        $this->postmapCode = 0;
+        touch($this->dir . '/kipsend-suppressed.db');
+        $this->assertStringContainsString('postmap ran', $svc->suppressSync());
+        $this->assertNull((new Settings($this->db))->get(SuppressMap::DIRTY_KEY));
+    }
+
+    public function test_every_suppression_change_marks_the_list_dirty(): void
+    {
+        $s = new Suppressions($this->db);
+        $settings = new Settings($this->db);
+        $s->add('a@dest.test', 'manual', 'test');
+        $this->assertNotNull($settings->get(SuppressMap::DIRTY_KEY));
+        $settings->delete(SuppressMap::DIRTY_KEY);
+        $s->remove('a@dest.test');
+        $this->assertNotNull($settings->get(SuppressMap::DIRTY_KEY));
+    }
+
+    public function test_the_hourly_cron_runs_the_sync(): void
+    {
+        $this->add('a@dest.test');
+        $t = $this->services()->tasks();
+        $this->assertArrayHasKey('suppress_map', $t['hourly']);
+        $this->assertStringContainsString('1 addresses', $t['hourly']['suppress_map']());
+    }
+
+    public function test_retention_drops_stored_raw_copies_after_a_week_but_keeps_the_message(): void
+    {
+        $old = $this->msg($this->stamp(-8 * 86400));
+        $new = $this->msg($this->stamp(-2 * 86400));
+        $this->db->query("UPDATE messages SET raw_message = 'raw'");
+        (new Retention($this->db))->run(30, $this->now);
+        $this->assertNull($this->db->one('SELECT raw_message FROM messages WHERE id = ?', [$old])['raw_message']);
+        $this->assertSame('raw', $this->db->one('SELECT raw_message FROM messages WHERE id = ?', [$new])['raw_message']);
+        $this->assertSame(2, (int) $this->db->one('SELECT COUNT(*) n FROM messages')['n']);
+    }
+}

@@ -87,7 +87,7 @@ final class SuppressionsTest extends DashboardTestCase
         $this->assertStringContainsString('Imported 3 addresses. Rejected 2.', $body);
         $this->assertStringContainsString('Line 3: not an email address', $body);
         $this->assertStringContainsString('Line 5: reason must be', $body);
-        $this->assertCount(3, array_filter($queries, fn ($q) => str_starts_with(ltrim($q), 'INSERT')), 'one write per good line, no more');
+        $this->assertCount(3, array_filter($queries, fn ($q) => str_starts_with(ltrim($q), 'INSERT INTO suppressions')), 'one write per good line, no more');
     }
 
     public function test_the_export_round_trips_through_import(): void

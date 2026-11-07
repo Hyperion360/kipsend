@@ -208,3 +208,8 @@ main.wide button:hover { filter: brightness(1.1); }
 @media (prefers-reduced-motion: no-preference) {
   main.wide button { transition: filter .15s; }
 }
+.ks-record { padding: 1rem 0; border-top: 1px solid var(--border); }
+.ks-record h3 { margin: 0 0 .5rem; font-size: 1rem; }
+.ks-panel .ks-inline { flex-wrap: wrap; margin-top: 1rem; }
+.ks-panel button[disabled] { opacity: .5; cursor: not-allowed; }
+.ks-state { margin: 0 0 1rem; }

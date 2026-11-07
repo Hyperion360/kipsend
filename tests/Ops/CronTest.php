@@ -82,20 +82,20 @@ final class CronTest extends OpsTestCase
     public function test_every_real_task_lists_its_jobs(): void
     {
         $t = $this->services()->tasks();
-        $this->assertSame(['purge_suppressions', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck'], array_keys($t['hourly']));
+        $this->assertSame(['purge_suppressions', 'suppress_map', 'bounce_domains', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck'], array_keys($t['hourly']));
         $this->assertSame(['domain_checks', 'server_checks'], array_keys($t['sixhourly']));
         $this->assertSame(['blocklist_check', 'postmaster_google', 'postmaster_snds', 'warmup_advance', 'retention', 'digest'], array_keys($t['daily']));
     }
 
-    public function test_the_hourly_task_runs_all_five_jobs_even_when_one_table_is_gone(): void
+    public function test_the_hourly_task_runs_all_seven_jobs_even_when_one_table_is_gone(): void
     {
         $this->db->query('DROP TABLE dns_cache');
         $svc = $this->services();
         $code = (new Cron($svc->tasks(), $svc->alerts(), function (string $l): void { $this->log[] = $l; }))->run('hourly');
         $this->assertSame(1, $code);
-        $this->assertCount(5, $this->log);
-        $this->assertStringContainsString('hourly purge_dns_cache failed', $this->log[1]);
-        $this->assertStringContainsString('hourly blocklist_recheck ok', $this->log[4]);
+        $this->assertCount(7, $this->log);
+        $this->assertStringContainsString('hourly purge_dns_cache failed', $this->log[3]);
+        $this->assertStringContainsString('hourly blocklist_recheck ok', $this->log[6]);
     }
 
     public function test_the_daily_task_runs_every_job_and_sends_the_digest(): void

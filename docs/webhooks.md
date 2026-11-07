@@ -27,7 +27,7 @@ Run one copy only.
 | `message.expired` | We gave up retrying and returned the message. |
 | `message.complained` | The recipient reported the message as abuse. |
 | `message.suppressed` | A recipient was skipped at send time because the address is on the do-not-send list. Nothing was sent. |
-| `suppression.added` | An address was added to the do-not-send list by a bounce, a complaint or a run of soft failures. |
+| `suppression.added` | An address was added to the do-not-send list by a bounce, a complaint, a run of soft failures or a one-click unsubscribe. |
 | `suppression.removed` | An address left the list: removed in the dashboard, lifted by a later delivery (soft bounce), or expired. |
 | `webhook.test` | Sent only by the Send Test Event button, to that webhook alone. |
 

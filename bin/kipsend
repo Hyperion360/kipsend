@@ -9,6 +9,7 @@
 //   kipsend dkim:write-config
 //   kipsend domain:check <domain>
 //   kipsend server:check
+//   kipsend suppress:sync   (rewrite the Postfix suppression table; runs postmap only if postmap_bin is set)
 //   kipsend resume domain|key <name>
 //   kipsend warmup:status | warmup:set <n> | warmup:off
 //   kipsend blocklist:status | blocklist:check   (runbook: docs/blocklist-runbook.md)
@@ -126,25 +127,23 @@ switch ($cmd) {
         foreach ($results as $zone => $r) printf("%-8s %-28s %s\n", strtoupper($r['status']), $zone, $r['reason'] ?? '');
         if (in_array('listed', array_column($results, 'status'), true)) exit(1);
         break;
+    case 'suppress:sync':
+        try { echo (new App\Ops\Services($db, $config))->suppressSync(), "\n"; }
+        catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
+        break;
     default:
-        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, resume, warmup:status, warmup:set, warmup:off, blocklist:status, blocklist:check\n");
+        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, suppress:sync, resume, warmup:status, warmup:set, warmup:off, blocklist:status, blocklist:check\n");
         exit(2);
 }
 
 function kipsendDkim(Kip\Database $db, array $config): App\Dns\DkimKeys
 {
-    return new App\Dns\DkimKeys($db, $config['kipsend']['dkim_dir']);
+    return (new App\Ops\Services($db, $config))->dkim();
 }
 
 function kipsendRunner(Kip\Database $db, array $config): App\Dns\CheckRunner
 {
-    $k = $config['kipsend'];
-    $dns = new App\Dns\Resolver();
-    return new App\Dns\CheckRunner(
-        $db,
-        new App\Dns\DomainChecker($dns, $k['server_ip'], $k['helo_name']),
-        new App\Dns\ServerChecker($dns, $k['server_ip'], $k['helo_name'], $k['probe_hosts'] ?? App\Dns\ServerChecker::DEFAULT_PROBES),
-    );
+    return (new App\Ops\Services($db, $config))->checkRunner();
 }
 
 /** @param list<App\Dns\CheckResult> $results */

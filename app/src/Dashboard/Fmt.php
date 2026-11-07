@@ -31,4 +31,20 @@ final class Fmt
             default => 'mute',
         };
     }
+
+    /**
+     * One word and a tone for a DNS check status. A missing status means it was never checked.
+     *
+     * @return array{0:string,1:string} label, tone
+     */
+    public static function check(?string $status): array
+    {
+        return match ($status) {
+            'pass' => ['OK', 'ok'],
+            'warn' => ['Warning', 'warn'],
+            'fail' => ['Failing', 'bad'],
+            'unknown' => ['Unknown', 'mute'],
+            default => ['Not checked', 'mute'],
+        };
+    }
 }

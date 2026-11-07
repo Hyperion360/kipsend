@@ -1,0 +1,61 @@
+<?php // app/src/Controllers/SettingsController.php
+namespace App\Controllers;
+use App\Dashboard\{Page, SendingHealth};
+use App\Ops\{Services, WarmUp};
+use Kip\Http\Request;
+use Kip\Routing\{Auth, Post};
+
+/** Sending health in plain words, plus the two safe actions on it: resume a paused sender, run every check now. Admins only. */
+#[Auth]
+final class SettingsController
+{
+    public function __construct(private Page $page, private SendingHealth $health, private Services $services, private Request $request) {}
+
+    public function index(): mixed
+    {
+        if ($denied = $this->page->guard()) return $denied;
+        // The send path reads the cap the same way (WarmUp::currentCap), so the page shows the number actually enforced.
+        $h = $this->health->load(WarmUp::DEFAULT_START);
+        return $this->page->render('settings/index', 'settings', 'Settings', $h + [
+            // Asked of the mail server, not the database; null means it could not be read.
+            'queue' => $this->services->queueSize()->count(),
+            'retentionDays' => (int) $this->services->setting('retention_days', 30),
+            'postmap' => (string) $this->services->setting('postmap_bin', '') !== '',
+        ]);
+    }
+
+    /** Lifts a circuit-breaker pause. Rates are judged only on mail sent from now on. */
+    #[Post]
+    public function resume(): mixed
+    {
+        if ($denied = $this->page->guard()) return $denied;
+        $kind = $this->request->postStr('kind');
+        $id = (int) $this->request->postStr('id');
+        $table = ['domain' => 'domains', 'key' => 'api_keys'][$kind] ?? null;
+        $name = $table === null ? null : $this->health->nameOf($table, $id);
+        if ($name === null) return $this->page->back('/settings', 'error', 'That sender no longer exists.');
+        // Resume works by name, so two keys with one name would both be lifted. Key names are labels the operator chose.
+        $n = $this->services->breaker()->resume($kind, $name);
+        if ($n === 0) return $this->page->back('/settings', 'error', "$name was not paused.");
+        return $this->page->back('/settings', 'ok', "$name is sending again. Rates are judged only on mail sent from now on.");
+    }
+
+    /** Runs the DNS checks (server and every domain) and the blocklist check now, instead of waiting for cron. */
+    #[Post]
+    public function checks(): mixed
+    {
+        if ($denied = $this->page->guard()) return $denied;
+        $jobs = $this->services->tasks();
+        $lines = [];
+        $failed = false;
+        foreach (['server_checks' => $jobs['sixhourly']['server_checks'], 'domain_checks' => $jobs['sixhourly']['domain_checks'], 'blocklist_check' => $jobs['daily']['blocklist_check']] as $name => $job) {
+            try {
+                $lines[] = str_replace('_', ' ', $name) . ': ' . $job();
+            } catch (\Throwable $e) {
+                $failed = true;
+                $lines[] = str_replace('_', ' ', $name) . ' failed: ' . substr($e->getMessage(), 0, 160);
+            }
+        }
+        return $this->page->back('/settings', $failed ? 'error' : 'ok', implode('. ', $lines) . '.');
+    }
+}

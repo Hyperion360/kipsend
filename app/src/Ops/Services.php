@@ -1,7 +1,7 @@
 <?php // app/src/Ops/Services.php
 namespace App\Ops;
-use App\Dns\{CheckRunner, DomainChecker, Resolver, ServerChecker};
-use App\Mail\{Sendmail, Suppressions};
+use App\Dns\{CheckRunner, DkimKeys, DomainChecker, Resolver, ServerChecker};
+use App\Mail\{BounceDomains, Sendmail, SuppressMap, Suppressions};
 use App\Ops\Postmaster\{Fetch, GooglePostmaster, Snds};
 use Kip\Database;
 
@@ -19,7 +19,7 @@ final class Services
 
     /**
      * @param array<string,mixed> $config the full app config
-     * @param array{resolver?:Resolver,http?:callable,fetch?:callable,clock?:callable,sendmail?:Sendmail,probe?:callable} $deps (fetch: the reputation pulls' GET/POST client)
+     * @param array{resolver?:Resolver,http?:callable,fetch?:callable,clock?:callable,sendmail?:Sendmail,probe?:callable,shell?:\Closure} $deps (fetch: the reputation pulls' GET/POST client; shell: runs postmap and postqueue)
      */
     public function __construct(private Database $db, array $config, private array $deps = [])
     {
@@ -83,7 +83,8 @@ final class Services
         ));
     }
 
-    private function runner(): CheckRunner
+    /** The one place the DNS check runner is wired, shared by the CLI, cron and the dashboard. */
+    public function checkRunner(): CheckRunner
     {
         return $this->once('runner', function () {
             $dns = $this->resolver();
@@ -95,7 +96,54 @@ final class Services
         });
     }
 
-    private function dnsConfigured(): bool { return ($this->k['server_ip'] ?? '') !== '' && ($this->k['helo_name'] ?? '') !== ''; }
+    public function dnsConfigured(): bool { return ($this->k['server_ip'] ?? '') !== '' && ($this->k['helo_name'] ?? '') !== ''; }
+
+    /** @return array{ip:string,helo:string} the configured public address and name of this server */
+    public function server(): array { return ['ip' => (string) ($this->k['server_ip'] ?? ''), 'helo' => (string) ($this->k['helo_name'] ?? '')]; }
+
+    /** A plain value from the kipsend config block, for screens that show a setting read-only. */
+    public function setting(string $key, mixed $default = null): mixed { return $this->k[$key] ?? $default; }
+
+    public function rotation(): \App\Dns\Rotation { return $this->once('rotation', fn() => new \App\Dns\Rotation($this->db, $this->dkim(), $this->dnsConfigured() ? $this->checkRunner() : null)); }
+
+    public function dkim(): DkimKeys { return $this->once('dkim', fn() => new DkimKeys($this->db, (string) $this->k['dkim_dir'])); }
+
+    public function queueSize(): QueueSize { return $this->once('queue', fn() => new QueueSize((string) ($this->k['postqueue_bin'] ?? 'postqueue'), $this->deps['shell'] ?? null)); }
+
+    public function suppressMap(): SuppressMap { return $this->once('suppressmap', fn() => new SuppressMap($this->db, (string) ($this->k['postfix_dir'] ?? ''))); }
+
+    /**
+     * Rewrites the Postfix suppression table and, when postmap_bin is set and
+     * something changed, rebuilds its hash database. The app never runs postmap
+     * on its own authority: with no postmap_bin it only writes the text file.
+     */
+    public function suppressSync(): string
+    {
+        if (($this->k['postfix_dir'] ?? '') === '') return 'skipped, postfix_dir not set';
+        $settings = new Settings($this->db);
+        $w = $this->suppressMap()->write();
+        $msg = "{$w['count']} addresses" . ($w['skipped'] > 0 ? ", {$w['skipped']} skipped as unsafe" : '') . ($w['changed'] ? ', file rewritten' : ', file unchanged');
+        $bin = (string) ($this->k['postmap_bin'] ?? '');
+        if ($bin === '') {
+            $settings->delete(SuppressMap::DIRTY_KEY);
+            return $msg . ', postmap skipped (postmap_bin not set)';
+        }
+        $needed = $w['changed'] || $settings->get(SuppressMap::DIRTY_KEY) !== null || !is_file($w['path'] . '.db');
+        if (!$needed) return $msg . ', postmap not needed';
+        $r = ($this->deps['shell'] ?? Shell::run(...))([$bin, 'hash:' . $w['path']]);
+        // Keep the flag on failure so the next run tries again.
+        if ($r['code'] !== 0) throw new \RuntimeException('postmap failed: ' . trim(substr($r['out'], 0, 300)));
+        $settings->delete(SuppressMap::DIRTY_KEY);
+        return $msg . ', postmap ran';
+    }
+
+    /** Rewrites the bounce domain list for the root helper. Never touches /etc or Postfix itself. */
+    public function bounceDomainsSync(): string
+    {
+        if (($this->k['postfix_dir'] ?? '') === '') return 'skipped, postfix_dir not set';
+        $w = (new BounceDomains($this->db, (string) $this->k['postfix_dir']))->write();
+        return "{$w['count']} domains" . ($w['skipped'] > 0 ? ", {$w['skipped']} skipped as unsafe" : '') . ($w['changed'] ? ', file rewritten' : ', file unchanged');
+    }
 
     /** @return array<string, array<string, callable(): ?string>> */
     public function tasks(): array
@@ -103,6 +151,8 @@ final class Services
         return [
             'hourly' => [
                 'purge_suppressions' => fn() => $this->purgeSuppressions(),
+                'suppress_map' => fn() => $this->suppressSync(),
+                'bounce_domains' => fn() => $this->bounceDomainsSync(),
                 'purge_dns_cache' => fn() => $this->purgeDnsCache(),
                 'circuit_breaker' => fn() => $this->runBreaker(),
                 'throttle' => fn() => $this->runThrottle(),
@@ -180,7 +230,7 @@ final class Services
         $n = 0;
         foreach ($this->db->all('SELECT name, status FROM domains ORDER BY id') as $d) {
             try {
-                $out = $this->runner()->runDomain($d['name']);
+                $out = $this->checkRunner()->runDomain($d['name']);
                 $n++;
                 if ($out === null || $d['status'] !== 'active') continue;
                 $this->alertDomain($d['name'], $out['results']);
@@ -211,7 +261,7 @@ final class Services
     private function serverChecks(): string
     {
         if (!$this->dnsConfigured()) return 'skipped, server_ip or helo_name not set';
-        $results = $this->runner()->runServer();
+        $results = $this->checkRunner()->runServer();
         foreach ($results as $r) {
             $state = match ($r->status) { 'fail' => Alerts::FAIL, 'warn' => Alerts::WARN, 'pass' => Alerts::OK, default => null };
             if ($state === null) continue;

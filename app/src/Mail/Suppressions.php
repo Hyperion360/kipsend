@@ -1,5 +1,6 @@
 <?php // app/src/Mail/Suppressions.php
 namespace App\Mail;
+use App\Ops\Settings;
 use App\Webhooks\Emitter;
 use Kip\Database;
 
@@ -37,11 +38,13 @@ final class Suppressions
              detail = excluded.detail, expires_at = excluded.expires_at',
             [strtolower($email), $reason, $source, $dsn, $detail, gmdate('Y-m-d H:i:s'), $expiresAt]
         );
+        $this->markDirty();
     }
 
     public function remove(string $email): void
     {
         $this->db->query('DELETE FROM suppressions WHERE email = ?', [strtolower($email)]);
+        $this->markDirty();
     }
 
     /**
@@ -58,6 +61,7 @@ final class Suppressions
              WHERE suppressions.expires_at IS NOT NULL',
             [strtolower($email), $reason, $source, $dsn, $detail, $now]
         );
+        $this->markDirty();
     }
 
     /**
@@ -74,6 +78,7 @@ final class Suppressions
              WHERE suppressions.expires_at IS NOT NULL AND suppressions.expires_at <= excluded.created_at',
             [strtolower($email), $reason, $source, $dsn, $detail, $now, gmdate('Y-m-d H:i:s', time() + $days * 86400)]
         );
+        $this->markDirty();
     }
 
     /**
@@ -83,7 +88,22 @@ final class Suppressions
      */
     public function removeIfReason(string $email, string $reason): bool
     {
-        return $this->db->query('DELETE FROM suppressions WHERE email = ? AND reason = ?', [strtolower($email), $reason])->rowCount() > 0;
+        $removed = $this->db->query('DELETE FROM suppressions WHERE email = ? AND reason = ?', [strtolower($email), $reason])->rowCount() > 0;
+        if ($removed) $this->markDirty();
+        return $removed;
+    }
+
+    /**
+     * Tells the next cron run that the Postfix lookup file is out of date. It is
+     * a nudge, not a record: the hourly run rewrites the file regardless, so a
+     * database without the settings table (an old test fixture) just skips it.
+     */
+    private function markDirty(): void
+    {
+        try {
+            (new Settings($this->db))->set(SuppressMap::DIRTY_KEY, '1');
+        } catch (\PDOException) {
+        }
     }
 
     /**
@@ -99,6 +119,7 @@ final class Suppressions
             $rows = $this->db->all('SELECT email, reason FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [$now]);
             $n = $this->db->query('DELETE FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [$now])->rowCount();
             foreach ($rows as $r) $events->emit('suppression.removed', null, null, ['email' => $r['email'], 'reason' => $r['reason'], 'source' => 'expired']);
+            if ($n > 0) $this->markDirty();
             $this->db->commit();
         } catch (\Throwable $t) {
             $this->db->rollBack();

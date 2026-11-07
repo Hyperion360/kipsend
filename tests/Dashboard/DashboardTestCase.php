@@ -1,6 +1,8 @@
 <?php // tests/Dashboard/DashboardTestCase.php
 namespace App\Tests\Dashboard;
 use App\Mail\{ApiKeys, Sendmail};
+use App\Ops\Services;
+use App\Tests\Dns\FakeZone;
 use Kip\{App, Database};
 use Kip\Http\Response;
 use Kip\Testing\TestClient;
@@ -15,6 +17,10 @@ abstract class DashboardTestCase extends TestCase
     protected TestClient $member;
     protected TestClient $guest;
     protected int $domainId;
+    protected FakeZone $zone;
+    protected string $tmp;
+    /** @var list<string> argv of every shell command the app tried to run */
+    protected array $shellCalls = [];
 
     protected function setUp(): void
     {
@@ -23,6 +29,12 @@ abstract class DashboardTestCase extends TestCase
         $this->db = $this->app->container->make(Database::class);
         foreach (glob(dirname(__DIR__, 2) . '/app/migrations/*.php') as $f) (require $f)->up($this->db);
         $this->app->container->instance(Sendmail::class, new Sendmail('/bin/false'));
+        $this->tmp = sys_get_temp_dir() . '/kipsend-dash-' . bin2hex(random_bytes(4));
+        mkdir($this->tmp . '/dkim', 0777, true);
+        mkdir($this->tmp . '/postfix', 0777, true);
+        mkdir($this->tmp . '/spool', 0777, true);
+        putenv('KIPSEND_SPOOL=' . $this->tmp . '/spool');
+        $this->useServices();
 
         $this->db->query("INSERT INTO users (email, password_hash, is_admin) VALUES ('boss@example.com', 'hash-boss', 1)");
         $this->db->query("INSERT INTO users (email, password_hash, is_admin) VALUES ('guest@example.com', 'hash-guest', 0)");
@@ -33,6 +45,31 @@ abstract class DashboardTestCase extends TestCase
         $this->db->query("INSERT INTO domains (name, bounce_domain, status, created_at) VALUES ('example.com','bounces.example.com','active','2026-01-01 00:00:00')");
         $this->db->query("INSERT INTO domains (name, bounce_domain, status, created_at) VALUES ('newsletter.test','bounces.newsletter.test','pending','2026-01-02 00:00:00')");
         $this->domainId = 1;
+    }
+
+    /** Registers the ops services with a fake DNS zone, no real shell and temp directories. Pass server_ip '' to test the unconfigured notice. */
+    protected function useServices(array $kipsend = []): Services
+    {
+        $this->zone = new FakeZone();
+        $cfg = ['kipsend' => $kipsend + ['server_ip' => '192.0.2.10', 'helo_name' => 'mail.sender.test', 'dkim_dir' => $this->tmp . '/dkim',
+            'postfix_dir' => $this->tmp . '/postfix', 'postmap_bin' => '', 'sendmail' => dirname(__DIR__, 2) . '/bin/fake-sendmail', 'postqueue_bin' => 'postqueue-fake', 'breaker' => [], 'warmup_start' => 50]];
+        $svc = new Services($this->db, $cfg, [
+            'resolver' => $this->zone->resolver(), 'probe' => fn() => true,
+            'shell' => function (array $argv): array { $this->shellCalls[] = $argv; return ['code' => 0, 'out' => '{"queue_id":"A"}' . "\n" . '{"queue_id":"B"}' . "\n"]; },
+        ]);
+        $this->app->container->instance(Services::class, $svc);
+        return $svc;
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('KIPSEND_SPOOL');
+        if (isset($this->tmp) && is_dir($this->tmp)) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->tmp, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST) as $f) {
+                $f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());
+            }
+            rmdir($this->tmp);
+        }
     }
 
     protected function seedMessage(string $pid, string $to, string $status = 'delivered', string $at = '2026-11-01 10:00:00', int $domain = 1, ?int $key = null, string $subject = 'Hello'): int

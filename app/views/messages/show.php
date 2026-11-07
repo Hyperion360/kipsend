@@ -22,6 +22,19 @@ $m = $message;
   </dl>
 </section>
 
+<section aria-labelledby="rt-h" class="ks-panel">
+  <h2 id="rt-h">Retry</h2>
+  <?php if ($retryBlocker === null): ?>
+  <p>Hand the stored copy of this message back to the mail server for <?= $this->e($m['to_email']) ?>. Suppression, pauses and the warm-up cap are checked again first.</p>
+  <form method="post" action="/messages/retry/<?= $this->e($m['public_id']) ?>" class="ks-inline">
+    <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+    <button>Retry Sending</button>
+  </form>
+  <?php else: ?>
+  <p class="muted">Not retryable: <?= $this->e($retryBlocker) ?></p>
+  <?php endif; ?>
+</section>
+
 <section aria-labelledby="ev-h" class="ks-panel">
   <h2 id="ev-h">Delivery Timeline</h2>
   <?php if ($events === []): ?>

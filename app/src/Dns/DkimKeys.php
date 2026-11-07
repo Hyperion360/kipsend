@@ -13,8 +13,8 @@ use Kip\Database;
  * flight can be verified, then delete it.
  *
  * The KeyTable and SigningTable files are written but never loaded here:
- * reloading the signer is the deploy script's job. The files must be readable
- * by the signer's user; the deploy script owns that ownership change.
+ * reloading the signer is the deploy script's job. The signer runs as the same
+ * user as the app, so keys stay 0600 and the directory 0700 with no extra grants.
  */
 final class DkimKeys
 {

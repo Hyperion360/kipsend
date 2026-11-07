@@ -34,6 +34,18 @@ final class BinTest extends TestCase
 
     private function db(): \PDO { return new \PDO('sqlite:' . $this->dir . '/data.sqlite'); }
 
+    public function test_suppress_sync_writes_the_table_and_skips_postmap_when_unconfigured(): void
+    {
+        [$code, $out] = $this->exec('kipsend', ['key:create', 'x']); // creates the schema in the throwaway directory
+        $this->db()->exec("INSERT INTO suppressions (email, reason, source, created_at) VALUES ('a@dest.test','manual','t','2026-01-01 00:00:00')");
+        [$code, $out] = $this->exec('kipsend', ['suppress:sync']);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString('postmap skipped', $out);
+        $this->assertStringContainsString('a@dest.test REJECT 5.7.1 Recipient suppressed by policy', (string) file_get_contents($this->dir . '/postfix/kipsend-suppressed'));
+        array_map('unlink', glob($this->dir . '/postfix/*') ?: []);
+        @rmdir($this->dir . '/postfix');
+    }
+
     public function test_logd_once_processes_the_fixture_and_exits_zero(): void
     {
         [$code, $out] = $this->exec('kipsend-logd', ['--once', __DIR__ . '/../fixtures/postfix-mail.log']);

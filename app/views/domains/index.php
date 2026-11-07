@@ -3,7 +3,7 @@ use App\Dashboard\Fmt;
 $this->layout('layout');
 ?>
 <h1>Domains</h1>
-<p class="ks-lede">A domain sends nothing until it is active. For now you switch it on by hand once its DNS is ready.</p>
+<p class="ks-lede">A domain sends nothing until it is active. Open a domain to see the DNS records to publish and the latest check results.</p>
 
 <?php if ($domains === []): ?>
 <p class="ks-empty">No domains yet. Add the first one below.</p>
@@ -11,12 +11,14 @@ $this->layout('layout');
 <div class="ks-tablewrap">
   <table>
     <caption class="ks-sr">Sending domains</caption>
-    <thead><tr><th scope="col">Domain</th><th scope="col">Status</th><th scope="col">Bounce domain</th><th scope="col" class="ks-num">Sent, 30 days</th><th scope="col">Added (UTC)</th><th scope="col"><span class="ks-sr">Action</span></th></tr></thead>
+    <thead><tr><th scope="col">Domain</th><th scope="col">Status</th><th scope="col">DNS</th><th scope="col">Bounce domain</th><th scope="col" class="ks-num">Sent, 30 days</th><th scope="col">Added (UTC)</th><th scope="col"><span class="ks-sr">Action</span></th></tr></thead>
     <tbody>
       <?php foreach ($domains as $d): ?>
       <tr>
-        <th scope="row" class="ks-wrap"><?= $this->e($d['name']) ?></th>
+        <th scope="row" class="ks-wrap"><a href="/domains/show/<?= (int) $d['id'] ?>"><?= $this->e($d['name']) ?></a></th>
         <td><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::label($d['status'])) ?></span></td>
+        <?php [$dnsWord, $dnsTone] = Fmt::check($d['dns_status']); ?>
+        <td><a href="/domains/show/<?= (int) $d['id'] ?>"><span class="ks-badge ks-badge--<?= $dnsTone ?>"><?= $this->e($dnsWord) ?></span><span class="ks-sr"> DNS checks for <?= $this->e($d['name']) ?></span></a></td>
         <td><code><?= $this->e($d['bounce_domain']) ?></code></td>
         <td class="ks-num"><?= Fmt::num($d['sent30']) ?></td>
         <td><?= $this->e($d['created_at']) ?></td>
@@ -32,12 +34,6 @@ $this->layout('layout');
   </table>
 </div>
 <?php endif; ?>
-
-<?php /* DNS-CHECKS-PLACEHOLDER: the DNS check results get rendered here once that feature lands. Keep this section until then. */ ?>
-<section aria-labelledby="dns-h" class="ks-panel ks-placeholder" data-slot="dns-checks">
-  <h2 id="dns-h">DNS Checks</h2>
-  <p class="muted">DNS checks appear here after the next update.</p>
-</section>
 
 <section aria-labelledby="add-h" class="ks-panel">
   <h2 id="add-h">Add a Domain</h2>

@@ -8,7 +8,7 @@ final class AccessTest extends DashboardTestCase
     public static function pages(): array
     {
         return ['overview' => ['/dashboard'], 'messages' => ['/messages'], 'message' => ['/messages/show/none'],
-            'suppressions' => ['/suppressions'], 'export' => ['/suppressions/export'], 'keys' => ['/keys'], 'domains' => ['/domains']];
+            'suppressions' => ['/suppressions'], 'export' => ['/suppressions/export'], 'keys' => ['/keys'], 'domains' => ['/domains'], 'domain' => ['/domains/show/1'], 'settings' => ['/settings']];
     }
 
     #[DataProvider('pages')]
@@ -34,7 +34,9 @@ final class AccessTest extends DashboardTestCase
         $this->db->query("INSERT INTO suppressions (email, reason, source, created_at) VALUES ('keep@x.test','manual','test','2026-11-01 00:00:00')");
         $writes = [['/suppressions/add', ['email' => 'a@x.test']], ['/suppressions/remove', ['email' => 'keep@x.test']],
             ['/keys/create', ['name' => 'n', 'daily_limit' => '5']], ['/keys/revoke/1', []], ['/keys/limit/1', ['daily_limit' => '9']],
-            ['/domains/add', ['name' => 'evil.test']], ['/domains/activate/2', []], ['/domains/deactivate/1', []]];
+            ['/domains/add', ['name' => 'evil.test']], ['/domains/activate/2', []], ['/domains/deactivate/1', []],
+            ['/domains/check/1', []], ['/domains/generatekey/1', []], ['/domains/activatekey/1', []],
+            ['/settings/resume', ['kind' => 'domain', 'id' => '1']], ['/settings/checks', []], ['/messages/retry/pub-x', []]];
         foreach ($writes as [$path, $data]) {
             $this->assertSame(403, $this->member->postWithToken($path, $data)->status, $path);
             $this->assertSame(302, $this->guest->post($path, $data)->status, $path);
@@ -47,14 +49,16 @@ final class AccessTest extends DashboardTestCase
 
     public function test_a_post_without_the_csrf_token_is_refused(): void
     {
-        $this->assertSame(403, $this->admin->post('/domains/add', ['name' => 'nope.test'])->status);
+        foreach (['/domains/add', '/domains/check/1', '/domains/generatekey/1', '/domains/activatekey/1', '/settings/resume', '/settings/checks', '/messages/retry/pub-x'] as $path) {
+            $this->assertSame(403, $this->admin->post($path, ['name' => 'nope.test'])->status, $path);
+        }
     }
 
-    public function test_every_page_renders_for_an_admin_with_the_five_item_nav(): void
+    public function test_every_page_renders_for_an_admin_with_the_six_item_nav(): void
     {
-        foreach (['/dashboard', '/messages', '/suppressions', '/keys', '/domains'] as $path) {
+        foreach (['/dashboard', '/messages', '/suppressions', '/keys', '/domains', '/domains/show/1', '/settings'] as $path) {
             $body = $this->ok($this->admin->get($path));
-            foreach (['/dashboard', '/messages', '/suppressions', '/keys', '/domains'] as $link) {
+            foreach (['/dashboard', '/messages', '/suppressions', '/keys', '/domains', '/settings'] as $link) {
                 $this->assertStringContainsString('href="' . $link . '"', $body, "$path nav has $link");
             }
             $this->assertStringContainsString('aria-current="page"', $body);

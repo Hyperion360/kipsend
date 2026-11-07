@@ -12,6 +12,8 @@ use Kip\Database;
 final class SendService
 {
     private const MAX_RECIPIENTS = 50;
+    /** Largest message kept for a later retry; a bigger one is sent normally but cannot be retried. */
+    public const RAW_KEEP_BYTES = 262144;
 
     public function __construct(
         private Database $db,
@@ -126,10 +128,10 @@ final class SendService
                     $queued[$pid] = [$to, $raw, 'bounce+' . $pid . '@' . $domain['bounce_domain']];
                 }
                 $this->db->query(
-                    'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                    'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at, raw_message)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     [$pid, $domain['id'], $key['id'], $pid . '@' . $domainName, $fromEmail, $to, substr($subject, 0, 255),
-                     $status, $detail, strlen($raw), $stamp, $stamp]
+                     $status, $detail, strlen($raw), $stamp, $stamp, $raw !== '' && strlen($raw) <= self::RAW_KEEP_BYTES ? $raw : null]
                 );
                 // Receivers hear that we skipped this address, committed with the row that says so.
                 if ($status === 'suppressed') $this->events->emit('message.suppressed', (int) $domain['id'], $pid, ['message_id' => $pid, 'to' => $to, 'reason' => $detail]);

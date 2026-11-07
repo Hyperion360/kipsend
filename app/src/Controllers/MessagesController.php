@@ -1,14 +1,15 @@
 <?php // app/src/Controllers/MessagesController.php
 namespace App\Controllers;
 use App\Dashboard\{MessageList, Page};
+use App\Mail\Retry;
 use Kip\Http\{Request, Response};
-use Kip\Routing\Auth;
+use Kip\Routing\{Auth, Post};
 
 /** Message list with filters, and one message with its delivery events. Admins only. */
 #[Auth]
 final class MessagesController
 {
-    public function __construct(private Page $page, private MessageList $messages, private Request $request) {}
+    public function __construct(private Page $page, private MessageList $messages, private Request $request, private Retry $retry) {}
 
     public function index(): mixed
     {
@@ -41,7 +42,18 @@ final class MessagesController
         if ($found === null) {
             return new Response($this->page->render('dashboard/missing', 'messages', 'Message Not Found', ['what' => 'message', 'back' => '/messages']), 404);
         }
-        return $this->page->render('messages/show', 'messages', 'Message Detail', $found);
+        return $this->page->render('messages/show', 'messages', 'Message Detail', $found + ['retryBlocker' => Retry::blocker($found['message'], $found['events'])]);
+    }
+
+    /** Hands a failed message's stored copy back to the mail server for the same recipient. */
+    #[Post]
+    public function retry(string $id = ''): mixed
+    {
+        if ($denied = $this->page->guard()) return $denied;
+        $back = '/messages/show/' . rawurlencode($id);
+        if ($this->messages->find($id) === null) return $this->page->back('/messages', 'error', 'That message no longer exists.');
+        $r = $this->retry->retry($id);
+        return $this->page->back($back, $r['ok'] ? 'ok' : 'error', $r['message']);
     }
 
     /** A YYYY-MM-DD string or ''. Anything else is dropped rather than guessed at. */

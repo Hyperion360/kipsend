@@ -47,6 +47,8 @@ final class QueryBudgetTest extends DashboardTestCase
     public function test_suppressions_is_one_query(): void { $this->budget('/suppressions', ['q' => 's']); }
     public function test_keys_is_one_query(): void { $this->budget('/keys'); }
     public function test_domains_is_one_query(): void { $this->budget('/domains'); }
+    public function test_domain_detail_is_one_query(): void { $this->budget('/domains/show/1'); }
+    public function test_settings_is_one_query(): void { $this->budget('/settings'); }
 
     public function test_the_csv_export_is_one_query(): void
     {

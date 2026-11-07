@@ -27,6 +27,7 @@ $c->instance(App\Mail\SendService::class, new App\Mail\SendService(
     $c->make(App\Mail\RecipientDomains::class), (int) ($config['kipsend']['recipient_hourly_cap'] ?? 5),
     $c->make(App\Mail\UnsubscribeTokens::class),
 ));
+$c->instance(App\Ops\Services::class, new App\Ops\Services($c->make(Kip\Database::class), $config));
 $app->handle($request, $session)->send();
 ob_end_flush();
 // Work queued with App::defer() runs after the response is out. Under PHP-FPM the

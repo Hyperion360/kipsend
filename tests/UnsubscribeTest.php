@@ -156,6 +156,39 @@ final class UnsubscribeTest extends TestCase
         $this->assertStringContainsString('recipient_suppressed', $again->body);
     }
 
+    public function test_one_click_emits_suppression_added_once_even_on_a_double_post(): void
+    {
+        $pid = $this->send('who@dest.test', ['unsubscribe' => true]);
+        $uri = '/u/' . $this->tokens->sign($pid);
+        $this->call('POST', $uri, [], ['List-Unsubscribe' => 'One-Click']);
+        $this->call('POST', $uri, [], ['List-Unsubscribe' => 'One-Click']);
+        $rows = $this->db->all("SELECT * FROM webhook_events WHERE event = 'suppression.added'");
+        $this->assertCount(1, $rows);
+        $this->assertSame(1, (int) $rows[0]['domain_id']);
+        $payload = json_decode($rows[0]['payload'], true);
+        $this->assertStringContainsString('who@dest.test', json_encode($payload));
+        $this->assertStringContainsString('one_click', json_encode($payload));
+    }
+
+    public function test_the_event_and_the_suppression_commit_together(): void
+    {
+        $pid = $this->send('who@dest.test', ['unsubscribe' => true]);
+        // With the outbox gone the emit fails, so the suppression must roll back with it and the provider sees an error to retry.
+        $this->db->query('DROP TABLE webhook_events');
+        $res = $this->call('POST', '/u/' . $this->tokens->sign($pid), [], ['List-Unsubscribe' => 'One-Click']);
+        $this->assertGreaterThanOrEqual(500, $res->status);
+        $this->assertFalse($this->suppressed('who@dest.test'));
+    }
+
+    public function test_a_soft_bounced_address_that_unsubscribes_is_announced_again(): void
+    {
+        $pid = $this->send('who@dest.test', ['unsubscribe' => true]);
+        (new Suppressions($this->db))->addTemporary('who@dest.test', 'soft_bounce', 'dsn', 'full', time() + 3600);
+        $this->call('POST', '/u/' . $this->tokens->sign($pid), [], ['List-Unsubscribe' => 'One-Click']);
+        $this->assertSame(1, (int) $this->db->one("SELECT COUNT(*) n FROM webhook_events WHERE event = 'suppression.added'")['n']);
+        $this->assertNull($this->db->one("SELECT expires_at FROM suppressions WHERE email = 'who@dest.test'")['expires_at'], 'now permanent');
+    }
+
     public function test_provider_post_with_no_cookies_or_origin_headers_sets_no_cookie(): void
     {
         $pid = $this->send('who@dest.test', ['unsubscribe' => true]);

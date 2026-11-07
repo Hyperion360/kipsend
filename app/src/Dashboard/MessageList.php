@@ -57,7 +57,7 @@ final class MessageList
     public function find(string $publicId): ?array
     {
         $rows = $this->db->all(
-            'SELECT m.id, m.public_id, m.message_id, m.from_email, m.to_email, m.subject, m.status, m.detail, m.size, m.created_at, m.updated_at,
+            'SELECT m.id, m.domain_id, (m.raw_message IS NOT NULL) AS has_raw, m.public_id, m.message_id, m.from_email, m.to_email, m.subject, m.status, m.detail, m.size, m.created_at, m.updated_at,
                     d.name AS domain, k.name AS key_name, k.key_prefix,
                     e.id AS event_id, e.kind, e.queue_id, e.dsn, e.smtp_reply, e.relay, e.type, e.reputation, e.event_at
                FROM messages m

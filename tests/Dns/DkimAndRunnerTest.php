@@ -32,6 +32,13 @@ final class DkimAndRunnerTest extends TestCase
 
     private function keys(): DkimKeys { return new DkimKeys($this->db, $this->dir); }
 
+    public function test_the_key_folder_is_private_so_the_signer_must_run_as_the_app_user(): void
+    {
+        $k = $this->keys()->generate($this->domainId, 'example.test');
+        $this->assertSame('0700', substr(sprintf('%o', fileperms($this->dir)), -4));
+        $this->assertSame('0600', substr(sprintf('%o', fileperms($k['path'])), -4));
+    }
+
     public function test_generated_key_is_2048_bit_rsa_and_matches_the_dns_value(): void
     {
         $k = $this->keys()->generate($this->domainId, 'example.test');
