@@ -104,4 +104,15 @@ final class BinTest extends TestCase
         $this->assertSame(0, $code, $out);
         $this->assertStringNotContainsString('memory', $out);
     }
+
+    /** Postfix logs a pipe script's stderr, so it must never carry exception text (paths, SQL, addresses). */
+    public function test_the_ingest_scripts_log_only_the_exception_class_when_the_database_is_unusable(): void
+    {
+        file_put_contents($this->dir . '/data.sqlite', 'SECRET-MARKER this is not a sqlite database, padded to be longer than a header ' . str_repeat('x', 200));
+        foreach (['ingest-bounce' => 'bounce+msg_000000000000000000000001@bounces.example.com', 'ingest-unsubscribe' => 'unsubscribe+nonsense@bounces.example.com'] as $script => $to) {
+            [$code, $out] = $this->exec($script, [$to], "Subject: x\n\nbody\n");
+            $this->assertSame(75, $code, $out);
+            $this->assertSame("$script: db_unavailable PDOException\n", $out);
+        }
+    }
 }

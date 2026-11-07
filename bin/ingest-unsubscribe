@@ -34,9 +34,10 @@ try {
     $result = (new App\Mail\UnsubscribeIngest($db, new App\Mail\Suppressions($db), $tokens))->handle($recipient);
     if (getenv('KIPSEND_DEBUG')) fwrite(STDERR, $result . "\n");
 } catch (PDOException $e) {
-    fwrite(STDERR, 'ingest-unsubscribe: database unavailable: ' . $e->getMessage() . "\n");
+    // Class and a short code only: Postfix logs this stream, and exception text can carry paths or SQL.
+    fwrite(STDERR, 'ingest-unsubscribe: db_unavailable ' . $e::class . "\n");
     exit(75);
 } catch (Throwable $e) {
-    fwrite(STDERR, 'ingest-unsubscribe: ' . $e->getMessage() . "\n");
+    fwrite(STDERR, 'ingest-unsubscribe: failed ' . $e::class . "\n");
 }
 exit(0);

@@ -24,9 +24,10 @@ try {
     $result = $ingest->handle($raw, $recipient);
     if (getenv('KIPSEND_DEBUG')) fwrite(STDERR, $result . "\n");
 } catch (PDOException $e) {
-    fwrite(STDERR, 'ingest-bounce: database unavailable: ' . $e->getMessage() . "\n");
+    // Class and a short code only: Postfix logs this stream, and exception text can carry paths or SQL.
+    fwrite(STDERR, 'ingest-bounce: db_unavailable ' . $e::class . "\n");
     exit(75);
 } catch (Throwable $e) {
-    fwrite(STDERR, 'ingest-bounce: ' . $e->getMessage() . "\n");
+    fwrite(STDERR, 'ingest-bounce: failed ' . $e::class . "\n");
 }
 exit(0);
