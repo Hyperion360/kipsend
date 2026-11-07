@@ -31,12 +31,13 @@ This runs the app and the dashboard with a stand-in for sendmail, so nothing is 
 composer install
 export KIPSEND_SENDMAIL="$PWD/bin/fake-sendmail"     # saves each message as a file in ./spool
 export KIPSEND_SECRET="$(openssl rand -hex 32)"       # lets "unsubscribe": true work
+export KIPSEND_SKIP_RECIPIENT_DNS=1                   # DEV ONLY: skip the recipient DNS check so this works offline. Never set on a server.
 
 php bin/kipsend domain:add example.test
 php bin/kipsend domain:activate example.test
 php bin/kipsend key:create "local test" example.test   # prints the key once
 php bin/kip user:create you@example.test 'a-long-password' --admin
-php bin/kip serve                                      # http://localhost:8080
+php bin/kip serve                                      # always http://localhost:8080 (it ignores --port)
 ```
 
 Log in at `http://localhost:8080/auth/login`, then send a message:
@@ -66,6 +67,7 @@ vendor/bin/phpunit
 | --- | --- |
 | [docs/deploy.md](docs/deploy.md) | set up a server from nothing |
 | [docs/api.md](docs/api.md) | send mail or read back a message's status |
+| [docs/integration.md](docs/integration.md) | send from an old PHP app over SMTP, a Kip app, or curl, with unsubscribe links |
 | [docs/webhooks.md](docs/webhooks.md) | get delivery events pushed to your app |
 | [docs/content-scoring.md](docs/content-scoring.md) | turn on the wording check |
 | [docs/blocklist-runbook.md](docs/blocklist-runbook.md) | handle a blocklist listing or a reputation drop |

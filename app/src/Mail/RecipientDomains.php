@@ -24,6 +24,7 @@ final class RecipientDomains
 
     /** @var \Closure(string, string): (list<string>|null) */
     private \Closure $resolver;
+    private bool $skip;
 
     /**
      * The resolver takes a domain and a record type ('MX', 'A' or 'AAAA') and
@@ -31,8 +32,11 @@ final class RecipientDomains
      * name definitely has no such record; null means the lookup failed or
      * timed out and nothing can be said.
      */
-    public function __construct(private Database $db, ?callable $resolver = null)
+    public function __construct(private Database $db, ?callable $resolver = null, ?bool $skip = null)
     {
+        // DEV ONLY: with KIPSEND_SKIP_RECIPIENT_DNS on, every recipient domain counts as valid, so a machine with
+        // no DNS can run the quick start. On a server it would let mail to dead domains through. deploy/install.sh refuses it.
+        $this->skip = $skip ?? in_array(strtolower(trim((string) getenv('KIPSEND_SKIP_RECIPIENT_DNS'))), ['1', 'true', 'yes', 'on'], true);
         $this->resolver = $resolver !== null ? \Closure::fromCallable($resolver) : self::systemResolver();
     }
 
@@ -42,6 +46,7 @@ final class RecipientDomains
     {
         $out = [];
         foreach (array_unique($domains) as $domain) {
+            if ($this->skip) { $out[$domain] = self::VALID; continue; }
             $out[$domain] = $this->checkOne($domain);
         }
         return $out;

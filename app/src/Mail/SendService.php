@@ -117,6 +117,8 @@ final class SendService
             // Checked again now that we hold the write lock: two requests that both passed the early
             // check cannot both fit under the limit.
             $this->assertUnderDailyLimit($key, count($sendable));
+            // Same for the per-address hourly cap: the early check is only a cheap refusal.
+            $this->enforceRecipientCap($sendable);
             foreach ($recipients as $to) {
                 $pid = 'msg_' . bin2hex(random_bytes(12));
                 $status = isset($suppressed[$to]) ? 'suppressed' : (isset($invalid[$to]) ? 'failed' : 'queued');
@@ -155,13 +157,42 @@ final class SendService
             throw $e;
         }
 
+        // Last look before each handoff: one cheap read, no write lock held while sendmail runs (a lock
+        // here would serialize every send on a process spawn). A suppression that lands in the few
+        // milliseconds after this read can still send once; the Postfix suppression map is the backstop.
+        // Costs one extra indexed query per recipient. Outcomes are recorded together afterward.
+        $suppressedNow = [];
+        $failed = [];
         foreach ($queued as $pid => [$to, $raw, $envelope]) {
+            $reason = $this->suppressions->among([$to])[$to] ?? null;
+            if ($reason !== null) {
+                $suppressedNow[$pid] = $reason;
+                continue;
+            }
             try {
                 $this->sendmail->deliver($envelope, [$to], $raw);
             } catch (\Throwable $e) {
-                $detail = substr($e->getMessage(), 0, 300);
-                $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE public_id = ?", [$detail, gmdate('Y-m-d H:i:s'), $pid]);
-                $out[$pid]['status'] = 'failed';
+                $failed[$pid] = substr($e->getMessage(), 0, 300);
+            }
+        }
+        if ($suppressedNow !== [] || $failed !== []) {
+            \App\Support\Tx::beginWrite($this->db);
+            try {
+                $at = gmdate('Y-m-d H:i:s');
+                foreach ($suppressedNow as $pid => $reason) {
+                    $this->db->query("UPDATE messages SET status = 'suppressed', detail = ?, updated_at = ? WHERE public_id = ?", [$reason, $at, $pid]);
+                    $this->events->emit('message.suppressed', (int) $domain['id'], $pid, ['message_id' => $pid, 'to' => $out[$pid]['to'], 'reason' => $reason]);
+                    $out[$pid]['status'] = 'suppressed';
+                    $out[$pid]['reason'] = $reason;
+                }
+                foreach ($failed as $pid => $detail) {
+                    $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE public_id = ?", [$detail, $at, $pid]);
+                    $out[$pid]['status'] = 'failed';
+                }
+                $this->db->commit();
+            } catch (\Throwable $e) {
+                $this->db->rollBack();
+                throw $e;
             }
         }
         if ($invalid !== [] && count($invalid) === count($recipients)) {

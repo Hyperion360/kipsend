@@ -27,7 +27,7 @@ final class SendingHealth
      * @return array{
      *   warmup:array{cap:?int,used:int}, throttle:array<string,array{level:int,clean:int}>, domains:list<array<string,mixed>>, keys:list<array<string,mixed>>,
      *   blocklists:list<array<string,mixed>>, signals:list<array<string,mixed>>, alerts:list<array<string,mixed>>, server:list<array<string,mixed>>,
-     *   tailer:array{path:?string,ran_at:?string,last_event_at:?string,last_event_kind:?string,last_event_to:?string}, suppress_dirty:bool
+     *   tailer:array{path:?string,ran_at:?string,last_event_at:?string,last_event_kind:?string,last_event_to:?string}, suppress_dirty:bool, queue_cache:?string
      * }
      */
     public function load(int $warmupStart, ?int $now = null): array
@@ -61,7 +61,7 @@ final class SendingHealth
             'warmup' => ['cap' => $warmupStart, 'used' => 0], 'throttle' => [], 'domains' => [], 'keys' => [], 'blocklists' => [], 'signals' => [],
             'alerts' => [], 'server' => [],
             'tailer' => ['path' => null, 'ran_at' => null, 'last_event_at' => null, 'last_event_kind' => null, 'last_event_to' => null],
-            'suppress_dirty' => false,
+            'suppress_dirty' => false, 'queue_cache' => null,
         ];
         foreach (array_keys(Throttle::GROUPS) as $g) $out['throttle'][$g] = ['level' => 0, 'clean' => 0];
         foreach ($rows as $r) {
@@ -72,6 +72,7 @@ final class SendingHealth
                         $s = json_decode($r['b'], true);
                         if (is_array($s)) $out['throttle'][substr($r['a'], 9)] = ['level' => (int) ($s['level'] ?? 0), 'clean' => (int) ($s['clean'] ?? 0)];
                     } elseif ($r['a'] === 'suppress_dirty') $out['suppress_dirty'] = true;
+                    elseif ($r['a'] === \App\Ops\QueueSize::KEY) $out['queue_cache'] = $r['b'];
                     break;
                 case 'alert':
                     $out['alerts'][] = ['key' => $r['a'], 'state' => $r['b'], 'since' => $r['c'], 'detail' => $r['d']];

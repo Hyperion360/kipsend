@@ -48,7 +48,24 @@ final class QueryBudgetTest extends DashboardTestCase
     public function test_keys_is_one_query(): void { $this->budget('/keys'); }
     public function test_domains_is_one_query(): void { $this->budget('/domains'); }
     public function test_domain_detail_is_one_query(): void { $this->budget('/domains/show/1'); }
-    public function test_settings_is_one_query(): void { $this->budget('/settings'); }
+    public function test_settings_is_one_query(): void
+    {
+        // The queue size is kept for a minute; a warm entry means the page runs its one query and nothing else.
+        $this->admin->get('/settings');
+        $this->budget('/settings');
+    }
+
+    public function test_settings_asks_the_mail_server_once_a_minute_not_on_every_view(): void
+    {
+        $this->shellCalls = [];
+        $this->admin->get('/settings');
+        $this->admin->get('/settings');
+        $body = $this->ok($this->admin->get('/settings'));
+        $this->assertCount(1, $this->shellCalls);
+        $this->assertStringContainsString('<dd>2</dd>', $body);
+        $this->assertSame(1, (int) $this->db->one("SELECT COUNT(*) AS n FROM settings WHERE \"key\" = 'queue_size'")['n']);
+    }
+
 
     public function test_the_csv_export_is_one_query(): void
     {

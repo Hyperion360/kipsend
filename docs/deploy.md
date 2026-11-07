@@ -16,7 +16,11 @@ You need a small virtual private server (VPS) with:
 
 - Ubuntu 24.04 LTS. It is the only supported system: it ships PHP 8.3 in its own
   repository, which the app needs. The installer stops on anything else.
-- 1 CPU, 2 GB RAM, 20 GB disk is plenty to start.
+- 1 CPU, 2 GB RAM, 20 GB disk is plenty to start. 1 GB can run it, but it is tight:
+  Postfix, OpenDKIM, Dovecot, PHP-FPM and the log reader all sit in memory together, and
+  a mail burst or a package upgrade can push a 1 GB box into the out-of-memory killer, which
+  picks a victim at random (often Postfix). 2 GB leaves room. If you must use 1 GB, add the
+  swap file below.
 - A dedicated public IPv4 address that has never sent spam.
 - Outbound port 25 open. Many providers block it by default.
 - The ability to set reverse DNS (a PTR record) for the address.
@@ -30,6 +34,12 @@ Here is a ticket you can paste:
 > opened; (2) I can set reverse DNS (PTR) for the server's IPv4 address to
 > mail.example.com; (3) the IPv4 address is dedicated, and you can tell me whether it
 > appears on any public blocklist. Thank you.
+
+Port 25 is the one that bites. Many providers keep it closed on new accounts until you have
+paid a first invoice or opened a support ticket, so open that ticket on day one, before you
+spend an evening on DNS. Test it from the server: find the mail host of any mailbox
+provider with `dig +short mx example.net`, then run `nc -vz <that host> 25`. A prompt
+"succeeded" means open; a hang means blocked.
 
 Do not buy anything until you have an answer. Nothing in this repository buys or starts
 anything for you.
@@ -230,7 +240,15 @@ Then push the folder to another machine, nightly, with a restricted key:
 rsync -a --delete /var/backups/kipsend/ backup@other-host:kipsend/
 ```
 
-Put both steps in a script and run it from a timer. Test a restore once, on a spare
+Put both steps in a script and run it from a timer. A free way is a root crontab line
+(`sudo crontab -e`) that runs a script holding the commands above at 03:15 every night:
+
+```
+15 3 * * * /usr/local/sbin/kipsend-backup
+```
+
+Keep a few days of copies, not only the latest, so one bad night does not overwrite your
+only good snapshot. Test a restore once, on a spare
 machine, before you need it. Encrypt the copy or keep it somewhere only you can read: the
 folder holds your private signing keys and secrets.
 
@@ -257,12 +275,60 @@ Before any update, take a backup (above). Migrations only move forward. To roll 
 the services, restore the databases from the backup, and install the previous release
 tarball again.
 
+## Swap File (1 GB Servers)
+
+Swap is disk used as slow extra memory. It will not make a small server fast, but it turns
+a sudden kill into a short slowdown. Create 1 GB:
+
+```
+sudo fallocate -l 1G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swap.conf
+sudo sysctl --system
+```
+
+Check with `free -h`. Skip this on 2 GB unless you see memory kills in `dmesg`.
+
+## The Database File Does Not Shrink
+
+When old rows are deleted (see `retention_days`), SQLite keeps the freed space inside the
+file for reuse. The file stays the same size, which is normal and harmless: it will not
+grow again until that free space is used up.
+
+Kipsend does part of the job by itself. Every Sunday the daily task empties the
+write-ahead log file (`wal_checkpoint(TRUNCATE)`), skips databases under 64 MB, and takes
+the write lock the same way the rest of the app does, so it never blocks sending. It shows
+up as `database_maintenance` in the cron log.
+
+Giving space back to the system needs one more step that Kipsend does not do for you.
+SQLite only shrinks a file that was switched to incremental mode, and no database starts in
+that mode. Until you switch it, the Sunday job logs "auto_vacuum is off" and leaves the
+main file alone. Do the switch once per database. Stop the services and timers first, so
+nothing waits on the lock:
+
+```
+sudo systemctl stop kipsend-cron-hourly.timer kipsend-cron-sixhourly.timer kipsend-cron-daily.timer
+sudo systemctl stop php8.3-fpm kipsend-webhooks kipsend-logd
+sudo -u kipsend sqlite3 /var/lib/kipsend/data.sqlite 'PRAGMA auto_vacuum=INCREMENTAL; VACUUM;'
+sudo systemctl start php8.3-fpm kipsend-webhooks kipsend-logd
+sudo systemctl start kipsend-cron-hourly.timer kipsend-cron-sixhourly.timer kipsend-cron-daily.timer
+```
+
+A full `VACUUM` rewrites the whole file, so it needs free disk equal to the database size
+and locks everyone out while it runs. Do it by hand in a quiet hour, never from a timer.
+
 ## Log Rotation
 
 `deploy/logrotate/kipsend` rotates the app's logs in `/var/log/kipsend` and the panel's own
 mail file in the data folder. The system rotates `/var/log/mail.log`. Leave its naming
 alone: the log reader looks for the rotated file as `mail.log.1`, so keep the default
 numbering and keep `delaycompress`.
+
+To keep the logs from filling a small disk, `weekly` plus `rotate 8` keeps about two months
+of the app's logs. Shorten `rotate` if the disk is under 20 GB.
 
 Note that `config.php` sends the panel's own mail (such as password resets) to a log file
 instead of delivering it, until you change the mail transport. Do not expect those emails
@@ -274,6 +340,11 @@ The cron tasks do the watching. They check blocklists, the circuit breaker, DNS 
 and server health, and they send a daily digest. Alerts go to `KIPSEND_ALERT_EMAIL` and to
 `KIPSEND_ALERT_WEBHOOK_URL` if you set one. A phone push service that accepts a plain-text
 POST works well, because it does not depend on your mail server being up.
+
+The alert POST refuses addresses that point inside your own network (private ranges,
+loopback, plain `http`), the same guard the webhook sender uses. If your alert receiver
+really lives on a private address, set `KIPSEND_ALERT_ALLOW_INTERNAL=1` in the env file.
+Leave it unset when the receiver is on the public internet.
 
 Also look at these yourself in the first weeks:
 

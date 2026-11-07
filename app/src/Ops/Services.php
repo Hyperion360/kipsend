@@ -16,6 +16,8 @@ final class Services
     private array $made = [];
     /** @var array<string,mixed> */
     private array $k;
+    /** The main database file, null for an in-memory or non-file database. */
+    private ?string $dbFile;
 
     /**
      * @param array<string,mixed> $config the full app config
@@ -24,6 +26,7 @@ final class Services
     public function __construct(private Database $db, array $config, private array $deps = [])
     {
         $this->k = $config['kipsend'];
+        $this->dbFile = str_starts_with((string) ($config['db']['dsn'] ?? ''), 'sqlite:') ? substr((string) $config['db']['dsn'], 7) : null;
     }
 
     private function once(string $name, callable $make): object { return $this->made[$name] ??= $make(); }
@@ -39,7 +42,19 @@ final class Services
             (string) ($this->k['alert_webhook_url'] ?? ''),
             $this->deps['http'] ?? null,
             $this->clock(),
+            new \App\Webhooks\UrlGuard(null, $this->deps['url_resolver'] ?? null, $this->alertAllowInternal()),
         ));
+    }
+
+    /**
+     * Operator opt-in to let the alert POST reach private addresses and plain http (a push service on your own
+     * network). The config key wins; the environment variable is read here so the flag works without a config edit.
+     * Only 1, true, yes or on turn it on: a stray "0" must not.
+     */
+    private function alertAllowInternal(): bool
+    {
+        $v = $this->k['alert_allow_internal'] ?? getenv('KIPSEND_ALERT_ALLOW_INTERNAL');
+        return is_bool($v) ? $v : in_array(strtolower(trim((string) $v)), ['1', 'true', 'yes', 'on'], true);
     }
 
     public function alerts(): Alerts { return $this->once('alerts', fn() => new Alerts($this->db, $this->notifier(), $this->clock())); }
@@ -108,7 +123,7 @@ final class Services
 
     public function dkim(): DkimKeys { return $this->once('dkim', fn() => new DkimKeys($this->db, (string) $this->k['dkim_dir'])); }
 
-    public function queueSize(): QueueSize { return $this->once('queue', fn() => new QueueSize((string) ($this->k['postqueue_bin'] ?? 'postqueue'), $this->deps['shell'] ?? null)); }
+    public function queueSize(): QueueSize { return $this->once('queue', fn() => new QueueSize((string) ($this->k['postqueue_bin'] ?? 'postqueue'), $this->deps['shell'] ?? null, new Settings($this->db), $this->clock())); }
 
     public function suppressMap(): SuppressMap { return $this->once('suppressmap', fn() => new SuppressMap($this->db, (string) ($this->k['postfix_dir'] ?? ''))); }
 
@@ -168,6 +183,7 @@ final class Services
                 'postmaster_snds' => fn() => $this->snds()->run(),
                 'warmup_advance' => fn() => $this->warmUp()->advance()['detail'],
                 'retention' => fn() => $this->retention(),
+                'database_maintenance' => fn() => $this->databaseMaintenance(),
                 'digest' => fn() => $this->sendDigest(),
             ],
         ];
@@ -212,6 +228,14 @@ final class Services
     {
         $r = (new Retention($this->db))->run((int) ($this->k['retention_days'] ?? 30), ($this->clock())());
         return "{$r['messages']} messages, {$r['events']} events, {$r['webhook_events']} webhook events and {$r['webhook_deliveries']} deliveries deleted";
+    }
+
+    /** Runs on Sundays only (UTC): the daily task is the only schedule, so the weekday check lives here. */
+    private function databaseMaintenance(): string
+    {
+        if (gmdate('w', ($this->clock())()) !== '0') return 'skipped, runs on Sundays';
+        $file = $this->dbFile !== null && $this->dbFile !== ':memory:' && $this->dbFile !== '' ? $this->dbFile : null;
+        return (new Maintenance($this->db, $file, (int) ($this->k['maintenance_min_bytes'] ?? 67_108_864)))->run();
     }
 
     private function sendDigest(): string

@@ -18,7 +18,8 @@ final class SettingsController
         $h = $this->health->load(WarmUp::DEFAULT_START);
         return $this->page->render('settings/index', 'settings', 'Settings', $h + [
             // Asked of the mail server, not the database; null means it could not be read.
-            'queue' => $this->services->queueSize()->count(),
+            // The last reading rides in the page's one query; a stale one costs one postqueue call and one write, at most once a minute.
+            'queue' => $this->services->queueSize()->count($h['queue_cache'], true),
             'retentionDays' => (int) $this->services->setting('retention_days', 30),
             'postmap' => (string) $this->services->setting('postmap_bin', '') !== '',
         ]);

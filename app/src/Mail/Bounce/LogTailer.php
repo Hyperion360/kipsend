@@ -13,6 +13,10 @@ final class LogTailer
     private const LINE_CAP = 65536;
     /** Lines per transaction. Each batch holds the write lock, so a backlog is applied in small steps and API sends slip in between. */
     public const BATCH_LINES = 500;
+    /** Rest between full batches while catching up, so a backlog does not hog the write lock. */
+    public const DEFAULT_BATCH_PAUSE_MS = 50;
+
+    private \Closure $pause;
 
     public function __construct(
         private string $path,
@@ -20,7 +24,11 @@ final class LogTailer
         private LogProcessor $processor,
         private LogParser $parser,
         private int $batchLines = self::BATCH_LINES,
-    ) {}
+        private int $batchPauseMs = self::DEFAULT_BATCH_PAUSE_MS,
+        ?callable $pause = null,
+    ) {
+        $this->pause = $pause !== null ? \Closure::fromCallable($pause) : static function (int $ms): void { usleep($ms * 1000); };
+    }
 
     /**
      * Applies up to one batch of complete lines. Returns how many it consumed,
@@ -65,7 +73,12 @@ final class LogTailer
     public function run(bool $once, callable $stop, callable $sleep): void
     {
         while (!$stop()) {
-            if ($this->step() > 0) continue;
+            $n = $this->step();
+            if ($n > 0) {
+                // A full batch means more is probably waiting; a short one means we reached the end.
+                if ($n >= $this->batchLines && $this->batchPauseMs > 0) ($this->pause)($this->batchPauseMs);
+                continue;
+            }
             if ($once) return;
             $sleep(1);
         }

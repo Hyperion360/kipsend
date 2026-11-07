@@ -25,8 +25,12 @@ final class UrlGuard
     /** @var (\Closure(string):list<string>)|null */
     private $resolver;
 
-    /** @param (\Closure(string):list<string>)|null $resolver host name to its IP addresses; tests inject one */
-    public function __construct(private App $app, $resolver = null)
+    /**
+     * @param (\Closure(string):list<string>)|null $resolver host name to its IP addresses; tests inject one
+     * @param bool $allowInternal operator opt-in for the alert POST: private and reserved addresses and plain http
+     *        are accepted (a self-hosted push service on the same network). Webhooks never set it.
+     */
+    public function __construct(private ?App $app = null, $resolver = null, private bool $allowInternal = false)
     {
         $this->resolver = $resolver;
     }
@@ -39,7 +43,7 @@ final class UrlGuard
         $p = parse_url($url);
         if ($p === false || !isset($p['scheme'], $p['host'])) return $fail('That does not look like a full URL, such as https://example.com/hooks.');
         $scheme = strtolower($p['scheme']);
-        if ($scheme !== 'https' && !($scheme === 'http' && $this->allowHttp())) {
+        if ($scheme !== 'https' && !($scheme === 'http' && ($this->allowInternal || $this->httpAllowed()))) {
             return $fail('The URL must start with https://.');
         }
         if (isset($p['user']) || isset($p['pass'])) return $fail('The URL must not contain a user name or password.');
@@ -47,7 +51,7 @@ final class UrlGuard
 
         $host = strtolower(trim($p['host'], '[]'));
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            return self::isPublic($host) ? ['error' => null, 'ip' => $host] : $fail('That address is private or reserved, so it cannot be called.');
+            return $this->allowInternal || self::isPublic($host) ? ['error' => null, 'ip' => $host] : $fail('That address is private or reserved, so it cannot be called.');
         }
         // The last label must contain a letter: it keeps number-only tricks such as
         // 2130706433 or 0x7f.1 from being read as an address by the system resolver.
@@ -58,7 +62,7 @@ final class UrlGuard
         if ($ips === []) return $fail("The host name $host could not be resolved.");
         foreach ($ips as $ip) {
             // Every answer must be public: one private record is enough to refuse.
-            if (!self::isPublic($ip)) return $fail("$host points to a private or reserved address, so it cannot be called.");
+            if (!$this->allowInternal && !self::isPublic($ip)) return $fail("$host points to a private or reserved address, so it cannot be called.");
         }
         return ['error' => null, 'ip' => $ips[0]];
     }
@@ -88,9 +92,9 @@ final class UrlGuard
         return (ord($bin[$whole]) & $mask) === (ord($netBin[$whole]) & $mask);
     }
 
-    private function allowHttp(): bool
+    private function httpAllowed(): bool
     {
-        return (bool) (($this->app->config('kipsend', [])['webhooks_allow_http'] ?? false));
+        return (bool) ($this->app?->config('kipsend', [])['webhooks_allow_http'] ?? false);
     }
 
     /** @return list<string> */

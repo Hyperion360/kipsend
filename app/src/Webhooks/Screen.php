@@ -22,7 +22,7 @@ final class Screen
                     l.state AS last_state, l.status_code AS last_code, l.attempted_at AS last_at
                FROM webhooks w
                LEFT JOIN domains d ON d.id = w.domain_id
-               LEFT JOIN webhook_deliveries l ON l.id = (SELECT MAX(x.id) FROM webhook_deliveries x WHERE x.webhook_id = w.id AND x.state != 'pending')
+               LEFT JOIN webhook_deliveries l ON l.id = (SELECT MAX(x.id) FROM webhook_deliveries x WHERE x.webhook_id = w.id AND x.state NOT IN ('pending', 'cancelled'))
              UNION ALL
              SELECT 'd', id, name, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM domains"
         );

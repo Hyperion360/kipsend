@@ -9,10 +9,38 @@ namespace App\Ops;
  */
 final class QueueSize
 {
-    /** @param \Closure(list<string>):array{code:int,out:string}|null $shell a test double for Shell::run */
-    public function __construct(private string $binary = 'postqueue', private ?\Closure $shell = null) {}
+    /** A reading is reused this long: the settings page asks on every view and spawning postqueue costs milliseconds. */
+    public const CACHE_SECONDS = 60;
+    private const CACHE_KEY = 'queue_size';
 
-    public function count(): ?int
+    /**
+     * @param \Closure(list<string>):array{code:int,out:string}|null $shell a test double for Shell::run
+     * @param ?Settings $cache where the last reading is kept (the settings table); null reads fresh every time
+     * @param ?\Closure $clock () => unix time
+     */
+    public function __construct(private string $binary = 'postqueue', private ?\Closure $shell = null, private ?Settings $cache = null, private ?\Closure $clock = null) {}
+
+    /** The settings key holding the last reading, for callers that already load every setting in their own query. */
+    public const KEY = self::CACHE_KEY;
+
+    /**
+     * @param ?string $stored the value of the KEY setting when the caller already has it (saves a query); with
+     *        $storedKnown false the cache is asked itself
+     */
+    public function count(?string $stored = null, bool $storedKnown = false): ?int
+    {
+        $now = ($this->clock ?? time(...))();
+        if ($this->cache !== null) {
+            // Stored as "<count>@<unix time>". Only good readings are kept, so an outage is retried at once.
+            $hit = explode('@', (string) ($storedKnown ? $stored : $this->cache->get(self::CACHE_KEY)));
+            if (count($hit) === 2 && ctype_digit($hit[0]) && ctype_digit($hit[1]) && $now - (int) $hit[1] < self::CACHE_SECONDS && $now >= (int) $hit[1]) return (int) $hit[0];
+        }
+        $n = $this->read();
+        if ($n !== null) $this->cache?->set(self::CACHE_KEY, $n . '@' . $now, $now);
+        return $n;
+    }
+
+    private function read(): ?int
     {
         try {
             $r = ($this->shell ?? Shell::run(...))([$this->binary, '-j']);

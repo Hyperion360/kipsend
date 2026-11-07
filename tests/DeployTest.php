@@ -55,6 +55,15 @@ final class DeployTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/^(KIP_TRUSTED_PROXY|KIPSEND_WEBHOOKS_ALLOW_HTTP)=/m', (string) file_get_contents($this->root . '/deploy/env.example'));
     }
 
+    public function testDevOnlySwitchesAreOffInTheExampleAndRefusedByTheInstaller(): void
+    {
+        $example = $this->read('deploy/env.example');
+        $this->assertDoesNotMatchRegularExpression('/^(KIPSEND_SKIP_RECIPIENT_DNS|KIPSEND_ALERT_ALLOW_INTERNAL)=/m', $example);
+        $this->assertMatchesRegularExpression('/^#KIPSEND_SKIP_RECIPIENT_DNS=/m', $example);
+        $this->assertStringContainsString('KIPSEND_SKIP_RECIPIENT_DNS', $this->read('deploy/install.sh'));
+        $this->assertMatchesRegularExpression('/^#KIPSEND_LOG_BATCH_PAUSE_MS=/m', $example);
+    }
+
     private function read(string $rel): string { return (string) file_get_contents($this->root . '/' . $rel); }
 
     public function testOnlyUbuntu2404IsTargeted(): void

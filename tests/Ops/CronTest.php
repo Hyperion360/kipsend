@@ -84,7 +84,16 @@ final class CronTest extends OpsTestCase
         $t = $this->services()->tasks();
         $this->assertSame(['purge_suppressions', 'suppress_map', 'bounce_domains', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck'], array_keys($t['hourly']));
         $this->assertSame(['domain_checks', 'server_checks'], array_keys($t['sixhourly']));
-        $this->assertSame(['blocklist_check', 'postmaster_google', 'postmaster_snds', 'warmup_advance', 'retention', 'digest'], array_keys($t['daily']));
+        $this->assertSame(['blocklist_check', 'postmaster_google', 'postmaster_snds', 'warmup_advance', 'retention', 'database_maintenance', 'digest'], array_keys($t['daily']));
+    }
+
+    public function test_database_maintenance_waits_for_sunday(): void
+    {
+        $job = $this->services()->tasks()['daily']['database_maintenance'];
+        $this->now = strtotime('2026-11-07 12:00:00 UTC'); // Saturday
+        $this->assertSame('skipped, runs on Sundays', $job());
+        $this->now = strtotime('2026-11-08 12:00:00 UTC'); // Sunday; the in-memory test database has no file
+        $this->assertSame('skipped, no database file', $job());
     }
 
     public function test_the_hourly_task_runs_all_seven_jobs_even_when_one_table_is_gone(): void
@@ -104,7 +113,7 @@ final class CronTest extends OpsTestCase
         $svc = $this->services();
         $code = (new Cron($svc->tasks(), $svc->alerts(), function (string $l): void { $this->log[] = $l; }))->run('daily');
         $this->assertSame(0, $code, implode("\n", $this->log));
-        $this->assertCount(6, $this->log);
+        $this->assertCount(7, $this->log);
         $this->assertStringContainsString('daily postmaster_google ok', $this->log[1]);
         $this->assertStringContainsString('skipped: not configured', $this->log[2]);
         $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) n FROM messages')['n'], 'retention ran');

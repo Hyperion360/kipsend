@@ -158,6 +158,25 @@ final class LogParserTest extends TestCase
         $this->assertSame('2026-12-31 23:59:59', $e[0]['ts']);
     }
 
+    private const FEB29 = 'Feb 29 10:00:00 mail1 postfix/smtp[1]: ABCDEF1234: to=<a@b.test>, relay=mx.b.test[1.2.3.4]:25, delay=1, delays=1/0/0/0, dsn=2.0.0, status=sent (ok)';
+
+    public function test_feb_29_stamp_resolves_to_the_leap_year_in_the_current_year(): void
+    {
+        $e = (new LogParser(strtotime('2028-03-01 00:00:00 UTC')))->parse(self::FEB29);
+        $this->assertSame('2028-02-29 10:00:00', $e[0]['ts']);
+    }
+
+    public function test_feb_29_stamp_read_in_a_non_leap_year_falls_back_to_last_year(): void
+    {
+        $e = (new LogParser(strtotime('2029-01-10 00:00:00 UTC')))->parse(self::FEB29);
+        $this->assertSame('2028-02-29 10:00:00', $e[0]['ts']);
+    }
+
+    public function test_feb_29_stamp_with_no_leap_year_in_reach_is_rejected(): void
+    {
+        $this->assertSame([], (new LogParser(strtotime('2027-03-05 00:00:00 UTC')))->parse(self::FEB29));
+    }
+
     public function test_unrelated_and_malformed_lines_are_ignored_without_exceptions(): void
     {
         foreach ([

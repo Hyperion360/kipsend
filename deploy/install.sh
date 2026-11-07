@@ -99,6 +99,8 @@ for d in $SEED_BOUNCE_DOMAINS; do [[ $d =~ $host_re ]] || die "bad bounce domain
 [[ $(envval KIPSEND_DKIM_DIR) == "$DATA_DIR/dkim" ]] || die "KIPSEND_DKIM_DIR must be $DATA_DIR/dkim"
 [[ $(envval KIPSEND_POSTFIX_DIR) == "$DATA_DIR/postfix" ]] || die "KIPSEND_POSTFIX_DIR must be $DATA_DIR/postfix"
 grep -Eq '^(KIP_TRUSTED_PROXY|KIPSEND_WEBHOOKS_ALLOW_HTTP)=.+' "$ENV_SRC" && die "KIP_TRUSTED_PROXY and KIPSEND_WEBHOOKS_ALLOW_HTTP are on/off by presence; remove those lines unless you mean them"
+# Dev-only switch: it makes the app accept recipient domains that cannot receive mail.
+grep -Eq '^KIPSEND_SKIP_RECIPIENT_DNS=.+' "$ENV_SRC" && die "KIPSEND_SKIP_RECIPIENT_DNS is for a laptop with no DNS, never a server; remove that line"
 [[ $(envval KIP_BASE_URL) == https://* ]] || die "KIP_BASE_URL must start with https://"
 note "mail name $HELO_NAME, panel $PUBLIC_HOST"
 

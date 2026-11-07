@@ -4,7 +4,8 @@ return new class extends Kip\Migrations\Migration {
     {
         // One row per attempt. state: pending (waiting to be sent), delivered (2xx),
         // failed (this attempt failed and the next one is already queued as a new
-        // pending row), dead (the last attempt failed, nothing more is queued).
+        // pending row), dead (the last attempt failed, nothing more is queued),
+        // cancelled (the endpoint was switched off while this waited).
         $db->query("CREATE TABLE webhook_deliveries (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             webhook_id INTEGER NOT NULL REFERENCES webhooks(id),

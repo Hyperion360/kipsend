@@ -184,6 +184,64 @@ final class SendTest extends TestCase
         $svc->send($key, $in);
     }
 
+    /** Runs $act just before the Nth suppression lookup: 1 is the early check, 2+ are the per-recipient re-checks before handoff. */
+    private function onSuppressionRead(int $nth, callable $act): void
+    {
+        $seen = 0;
+        $this->db->onQuery(function (string $sql) use (&$seen, $nth, $act): void {
+            if (str_starts_with($sql, 'SELECT email, reason FROM suppressions') && ++$seen === $nth) $act();
+        });
+    }
+
+    /** Runs $act when the recording transaction takes the write lock, after the early checks passed. */
+    private function onWriteLock(int $nth, callable $act): void
+    {
+        $seen = 0;
+        $this->db->onQuery(function (string $sql) use (&$seen, $nth, $act): void {
+            if ($sql === 'DELETE FROM settings WHERE 0' && ++$seen === $nth) $act();
+        });
+    }
+
+    public function test_recipient_cap_is_rechecked_under_the_write_lock(): void
+    {
+        $big = (new ApiKeys($this->db))->create('big', null, 100);
+        $recent = gmdate('Y-m-d H:i:s');
+        // Another request lands five rows after our early check but before we hold the lock.
+        $this->onWriteLock(1, function () use ($recent): void {
+            for ($i = 0; $i < 5; $i++) {
+                $this->db->query("INSERT INTO messages (public_id, domain_id, message_id, from_email, to_email, subject, status, created_at, updated_at) VALUES (?,1,?,'hi@example.com','a@dest.test','s','queued',?,?)", ["race$i", "race$i@x", $recent, $recent]);
+            }
+        });
+        $res = $this->send([], $big);
+        $this->assertSame(429, $res->status);
+        $this->assertSame('recipient_rate', $this->errorCode($res));
+        $this->assertSame([], $this->spooled());
+        // The refused request recorded nothing (the simulated rows share its transaction, so they roll back too).
+        $this->assertSame(0, (int) $this->db->one("SELECT COUNT(*) AS n FROM messages WHERE public_id LIKE 'msg_%'")['n']);
+    }
+
+    public function test_suppression_added_just_before_handoff_stops_that_recipient_only(): void
+    {
+        $big = (new ApiKeys($this->db))->create('big', null, 100);
+        // Added after the early check, before the first handoff; the re-check before b's handoff sees it.
+        $this->onSuppressionRead(2, fn() => $this->suppress->add('b@dest.test', 'hard_bounce', 'test'));
+        $res = $this->send(['to' => ['a@dest.test', 'b@dest.test']], $big);
+        $this->assertSame(202, $res->status);
+        $this->assertSame(['queued', 'suppressed'], array_column(json_decode($res->body, true)['messages'], 'status'));
+        $this->assertCount(1, $this->spooled());
+        $row = $this->db->one("SELECT status, detail FROM messages WHERE to_email = 'b@dest.test'");
+        $this->assertSame(['suppressed', 'hard_bounce'], [$row['status'], $row['detail']]);
+    }
+
+    public function test_the_only_recipient_suppressed_before_handoff_is_422(): void
+    {
+        $this->onSuppressionRead(2, fn() => $this->suppress->add('a@dest.test', 'hard_bounce', 'test'));
+        $res = $this->send();
+        $this->assertSame(422, $res->status);
+        $this->assertSame('recipient_suppressed', $this->errorCode($res));
+        $this->assertSame([], $this->spooled());
+    }
+
     public function test_typo_domain_is_marked_failed_and_never_handed_to_postfix(): void
     {
         $this->dns['gmial.test'] = ['MX' => [], 'A' => [], 'AAAA' => []];

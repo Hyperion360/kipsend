@@ -81,4 +81,27 @@ final class RecipientDomainsTest extends TestCase
         $d->check(['bad.test']);
         $this->assertGreaterThan($before, $this->lookups, 'invalid verdict is stale after 10 minutes');
     }
+
+    public function test_the_dev_switch_accepts_every_domain_without_a_lookup_or_a_cache_row(): void
+    {
+        $d = new RecipientDomains($this->db, function (): ?array { $this->lookups++; return []; }, true);
+        $this->assertSame(['nowhere.invalid' => 'valid'], $d->check(['nowhere.invalid']));
+        $this->assertSame(0, $this->lookups);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) AS n FROM dns_cache')['n']);
+    }
+
+    public function test_the_environment_variable_turns_the_switch_on_only_for_a_clear_yes(): void
+    {
+        $lookup = fn (): ?array => [];
+        try {
+            foreach (['1' => 'valid', 'true' => 'valid', 'yes' => 'valid', 'on' => 'valid', '0' => 'invalid', 'false' => 'invalid', '' => 'invalid'] as $value => $want) {
+                putenv('KIPSEND_SKIP_RECIPIENT_DNS=' . $value);
+                $this->assertSame($want, (new RecipientDomains($this->db, $lookup))->check(['x.invalid'])['x.invalid'], "value '$value'");
+                $this->db->query('DELETE FROM dns_cache');
+            }
+        } finally {
+            putenv('KIPSEND_SKIP_RECIPIENT_DNS');
+        }
+        $this->assertSame('invalid', (new RecipientDomains($this->db, $lookup))->check(['y.invalid'])['y.invalid'], 'off by default');
+    }
 }

@@ -83,6 +83,33 @@ final class LogTailerTest extends BounceTestCase
         foreach ($ids as $pid) $this->assertSame('delivered', $this->statusOf($pid));
     }
 
+    /** @return list<int> the pauses (ms) taken while draining ten log lines in batches of four */
+    private function pausesFor(int $pauseMs): array
+    {
+        $text = '';
+        for ($i = 1; $i <= 5; $i++) $text .= $this->delivery(sprintf('Q%08d', $i), $this->message($i, 'a@dest.test'));
+        file_put_contents($this->log, $text);
+        $pauses = [];
+        $t = new LogTailer($this->log, $this->db, $this->processor, $this->parser, 4, $pauseMs, function (int $ms) use (&$pauses): void { $pauses[] = $ms; });
+        $this->drain($t);
+        return $pauses;
+    }
+
+    public function test_a_pause_follows_each_full_batch_but_not_the_short_one(): void
+    {
+        $this->assertSame([50, 50], $this->pausesFor(50)); // 4 + 4 lines are full, the last 2 are short
+    }
+
+    public function test_a_zero_pause_never_sleeps(): void
+    {
+        $this->assertSame([], $this->pausesFor(0));
+    }
+
+    public function test_the_default_pause_is_fifty_milliseconds(): void
+    {
+        $this->assertSame(50, LogTailer::DEFAULT_BATCH_PAUSE_MS);
+    }
+
     public function test_truncation_restarts_from_the_top(): void
     {
         $a = $this->message(1, 'a@dest.test');

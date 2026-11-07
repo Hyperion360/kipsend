@@ -84,6 +84,7 @@ final class LogProcessor
     }
 
     /**
+     * Only the columns the batch uses are read: raw_message can be 256 KB a row.
      * Two reads for the whole batch: messages by public id, and queue links
      * learned in earlier batches.
      *
@@ -103,7 +104,7 @@ final class LogProcessor
         $byQid = [];
         foreach (array_chunk(array_keys($qids), 400) as $chunk) {
             $in = implode(',', array_fill(0, count($chunk), '?'));
-            foreach ($this->db->all("SELECT q.queue_id AS qid, m.* FROM queue_links q JOIN messages m ON m.id = q.message_id WHERE q.queue_id IN ($in)", $chunk) as $row) {
+            foreach ($this->db->all("SELECT q.queue_id AS qid, m.id, m.public_id, m.domain_id, m.to_email, m.status FROM queue_links q JOIN messages m ON m.id = q.message_id WHERE q.queue_id IN ($in)", $chunk) as $row) {
                 $qid = $row['qid'];
                 unset($row['qid']);
                 $id = (int) $row['id'];
@@ -115,7 +116,7 @@ final class LogProcessor
         $need = array_values(array_filter(array_keys($pids), fn($p) => !isset($byPid[$p])));
         foreach (array_chunk($need, 400) as $chunk) {
             $in = implode(',', array_fill(0, count($chunk), '?'));
-            foreach ($this->db->all("SELECT * FROM messages WHERE public_id IN ($in)", $chunk) as $row) {
+            foreach ($this->db->all("SELECT id, public_id, domain_id, to_email, status FROM messages WHERE public_id IN ($in)", $chunk) as $row) {
                 $msgs[(int) $row['id']] = $row;
                 $byPid[$row['public_id']] = (int) $row['id'];
             }

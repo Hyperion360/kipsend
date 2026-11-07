@@ -19,9 +19,24 @@ final class Registry
         return ['id' => (int) $this->db->lastInsertId(), 'secret' => $secret];
     }
 
+    /** Switching off also cancels waiting deliveries, so a later switch-on does not replay stale retries. */
     public function setActive(int $id, bool $active): bool
     {
-        return $this->db->query('UPDATE webhooks SET active = ? WHERE id = ?', [$active ? 1 : 0, $id])->rowCount() > 0;
+        \App\Support\Tx::beginWrite($this->db);
+        try {
+            $changed = $this->db->query('UPDATE webhooks SET active = ? WHERE id = ?', [$active ? 1 : 0, $id])->rowCount() > 0;
+            if ($changed && !$active) {
+                $this->db->query(
+                    "UPDATE webhook_deliveries SET state = 'cancelled', error = 'Cancelled: the endpoint was switched off.', attempted_at = ? WHERE webhook_id = ? AND state = 'pending'",
+                    [gmdate('Y-m-d H:i:s'), $id]
+                );
+            }
+            $this->db->commit();
+        } catch (\Throwable $t) {
+            $this->db->rollBack();
+            throw $t;
+        }
+        return $changed;
     }
 
     public function delete(int $id): void

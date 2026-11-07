@@ -143,6 +143,29 @@ final class DispatcherTest extends WebhookTestCase
         $this->assertCount(1, $this->deliveries());
     }
 
+    public function test_switching_a_webhook_off_cancels_its_waiting_deliveries(): void
+    {
+        $h = $this->hook();
+        $other = $this->hook(['message.delivered'], null, 'https://hooks.example.org/other');
+        $this->emitDelivered();
+        $this->dispatcher->fanOut(self::NOW);
+        $this->answers = [['status' => 500, 'body' => '', 'error' => null]];
+        $this->dispatcher->deliverDue(1, self::NOW);
+        $this->assertCount(1, $this->db->all("SELECT id FROM webhook_deliveries WHERE webhook_id = ? AND state = 'pending'", [$h['id']]));
+
+        $this->registry->setActive($h['id'], false);
+
+        $this->assertSame([], $this->db->all("SELECT id FROM webhook_deliveries WHERE webhook_id = ? AND state = 'pending'", [$h['id']]), 'nothing waits to retry');
+        $this->assertCount(1, $this->db->all("SELECT id FROM webhook_deliveries WHERE webhook_id = ? AND state = 'cancelled'", [$h['id']]));
+        $this->assertCount(1, $this->db->all("SELECT id FROM webhook_deliveries WHERE webhook_id = ? AND state = 'pending'", [$other['id']]), 'other endpoints are untouched');
+
+        // Switching it back on must not resurrect the old retries.
+        $this->registry->setActive($h['id'], true);
+        $this->sent = [];
+        $this->dispatcher->tick(self::NOW + 86400);
+        $this->assertSame(['https://hooks.example.org/other'], array_column($this->sent, 'url'));
+    }
+
     public function test_a_domain_filter_matches_only_that_domain(): void
     {
         $this->hook(['message.delivered'], 2);

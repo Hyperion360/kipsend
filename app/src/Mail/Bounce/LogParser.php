@@ -90,21 +90,29 @@ final class LogParser
                 return (new \DateTimeImmutable($raw, $this->tz))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
             }
             $now = $this->now ?? time();
-            $year = (int) gmdate('Y', $now);
             $norm = preg_replace('/\s+/', ' ', $raw);
-            // createFromFormat rolls "Nov 99" over instead of failing, so require a round trip.
-            // Checked in UTC: in a local zone the round trip fails for a time inside the spring-forward gap,
-            // and that real event would be dropped.
-            $utc = new \DateTimeZone('UTC');
-            $check = \DateTimeImmutable::createFromFormat('M j H:i:s Y', $norm . ' ' . $year, $utc);
-            if ($check === false || $check->format('M j H:i:s') !== $norm) return null;
-            $d = \DateTimeImmutable::createFromFormat('M j H:i:s Y', $norm . ' ' . $year, $this->tz);
-            if ($d === false) return null;
-            // Syslog stamps have no year: a date well ahead of now belongs to last year.
-            if ($d->getTimestamp() > $now + 86400) $d = $d->modify('-1 year');
-            return $d->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+            $year = (int) gmdate('Y', $now);
+            // Syslog stamps have no year. Try this year, then last year when the date does not exist
+            // (Feb 29 in a non-leap year) or lands well ahead of now.
+            foreach ([$year, $year - 1] as $y) {
+                $d = $this->inYear($norm, $y);
+                if ($d !== null && $d->getTimestamp() <= $now + 86400) return $d->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+            }
+            return null;
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /** The stamp read as a local time in $year, or null when that date or time does not exist. */
+    private function inYear(string $norm, int $year): ?\DateTimeImmutable
+    {
+        // createFromFormat rolls "Nov 99" over instead of failing, so require a round trip.
+        // Checked in UTC: in a local zone the round trip fails for a time inside the spring-forward gap,
+        // and that real event would be dropped.
+        $check = \DateTimeImmutable::createFromFormat('M j H:i:s Y', $norm . ' ' . $year, new \DateTimeZone('UTC'));
+        if ($check === false || $check->format('M j H:i:s') !== $norm) return null;
+        $d = \DateTimeImmutable::createFromFormat('M j H:i:s Y', $norm . ' ' . $year, $this->tz);
+        return $d === false ? null : $d;
     }
 }

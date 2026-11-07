@@ -1,6 +1,7 @@
 <?php // app/src/Ops/Notifier.php
 namespace App\Ops;
 use App\Mail\{MessageBuilder, Sendmail};
+use App\Webhooks\{HttpClient, UrlGuard};
 
 /**
  * Two independent ways to reach the operator, so one being down never hides a
@@ -13,12 +14,13 @@ final class Notifier
 {
     public const HTTP_TIMEOUT = 5;
 
-    /** @var \Closure(string, string, array<string,string>, int): int */
+    /** @var \Closure(string, string, array<string,string>, int, ?string): int */
     private \Closure $http;
 
     /**
-     * @param ?callable $http (url, body, headers, timeoutSeconds) => HTTP status; null uses a real POST
+     * @param ?callable $http (url, body, headers, timeoutSeconds, pinnedIp) => HTTP status; null uses a real POST
      * @param ?callable $clock () => unix time
+     * @param ?UrlGuard $guard checks the alert URL before every POST (the same SSRF guard webhooks use); null skips the check
      */
     public function __construct(
         private Sendmail $sendmail,
@@ -27,6 +29,7 @@ final class Notifier
         private string $webhookUrl,
         ?callable $http = null,
         private ?\Closure $clock = null,
+        private ?UrlGuard $guard = null,
     ) {
         $this->http = $http !== null ? \Closure::fromCallable($http) : self::realPost(...);
     }
@@ -75,7 +78,10 @@ final class Notifier
         try {
             // Title is ASCII-only: header values must stay on one line.
             $title = preg_replace('/[^\x20-\x7e]/', '?', '[Kipsend] ' . $subject);
-            $status = ($this->http)($this->webhookUrl, $body, ['Content-Type' => 'text/plain; charset=utf-8', 'Title' => $title], self::HTTP_TIMEOUT);
+            // Checked on every send, and the POST connects to the address that passed, so a DNS answer cannot change in between.
+            $check = $this->guard?->check($this->webhookUrl) ?? ['error' => null, 'ip' => null];
+            if ($check['error'] !== null) throw new \RuntimeException('blocked, ' . $check['error']);
+            $status = ($this->http)($this->webhookUrl, $body, ['Content-Type' => 'text/plain; charset=utf-8', 'Title' => $title], self::HTTP_TIMEOUT, $check['ip']);
             if ($status < 200 || $status > 299) throw new \RuntimeException("HTTP $status");
             return true;
         } catch (\Throwable $e) {
@@ -91,20 +97,12 @@ final class Notifier
     }
 
     /** @param array<string,string> $headers */
-    private static function realPost(string $url, string $body, array $headers, int $timeout): int
+    private static function realPost(string $url, string $body, array $headers, int $timeout, ?string $ip = null): int
     {
         $lines = [];
         foreach ($headers as $k => $v) $lines[] = "$k: $v";
-        $ctx = stream_context_create(['http' => [
-            'method' => 'POST', 'header' => implode("\r\n", $lines), 'content' => $body,
-            'timeout' => $timeout, 'ignore_errors' => true, 'follow_location' => 0,
-        ]]);
-        $res = @file_get_contents($url, false, $ctx);
-        $status = 0;
-        foreach ($http_response_header ?? [] as $h) {
-            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m) === 1) $status = (int) $m[1];
-        }
-        if ($res === false && $status === 0) throw new \RuntimeException('no response');
-        return $status;
+        $r = (new HttpClient())($url, $lines, $body, $ip, $timeout);
+        if ($r['error'] !== null && $r['status'] === 0) throw new \RuntimeException($r['error']);
+        return $r['status'];
     }
 }

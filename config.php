@@ -46,6 +46,8 @@ return [
         'postqueue_bin' => getenv('KIPSEND_POSTQUEUE_BIN') ?: 'postqueue', // read-only queue size on the health page
         // Outgoing webhooks require https. Set true only on a dev machine to allow http:// URLs.
         'webhooks_allow_http' => (bool) getenv('KIPSEND_WEBHOOKS_ALLOW_HTTP'),
+        // Rest between full 500-line batches while kipsend-logd catches up on a backlog, in milliseconds. 0 disables it.
+        'log_batch_pause_ms' => getenv('KIPSEND_LOG_BATCH_PAUSE_MS') !== false ? max(0, (int) getenv('KIPSEND_LOG_BATCH_PAUSE_MS')) : 50,
         'retention_days' => 30, // messages and delivery events; suppressions and daily_stats are kept
         'warmup_start' => 50,    // first daily cap; doubles after each healthy day that used 80 percent of it
         'warmup_max' => 20000,
