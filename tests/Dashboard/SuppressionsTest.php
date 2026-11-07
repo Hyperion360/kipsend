@@ -1,0 +1,113 @@
+<?php // tests/Dashboard/SuppressionsTest.php
+namespace App\Tests\Dashboard;
+use App\Mail\Suppressions;
+
+final class SuppressionsTest extends DashboardTestCase
+{
+    private function emails(): array
+    {
+        return array_column($this->db->all('SELECT email FROM suppressions ORDER BY email'), 'email');
+    }
+
+    private function upload(string $csv): \Kip\Http\Response
+    {
+        $tmp = tempnam(sys_get_temp_dir(), 'ks-csv');
+        file_put_contents($tmp, $csv);
+        try {
+            return $this->admin->postWithFile('/suppressions/import', [], 'csv', ['name' => 'x.csv', 'type' => 'text/csv', 'tmp_name' => $tmp, 'error' => UPLOAD_ERR_OK, 'size' => strlen($csv)]);
+        } finally {
+            unlink($tmp);
+        }
+    }
+
+    private function flashAfter(\Kip\Http\Response $r): string
+    {
+        $this->assertSame(302, $r->status, $r->body);
+        return $this->ok($this->admin->get('/suppressions'));
+    }
+
+    public function test_add_list_search_and_remove(): void
+    {
+        $body = $this->flashAfter($this->admin->postWithToken('/suppressions/add', ['email' => ' Ann@Dest.Test ', 'note' => 'asked to stop']));
+        $this->assertSame(['ann@dest.test'], $this->emails());
+        $this->assertStringContainsString('ann@dest.test will no longer receive mail', $body);
+        $this->assertStringContainsString('asked to stop', $body);
+        $this->assertStringContainsString('Manual', $body);
+        $this->assertStringNotContainsString('will no longer receive mail', $this->ok($this->admin->get('/suppressions')), 'the notice shows once');
+
+        (new Suppressions($this->db))->addPermanent('bob@dest.test', 'hard_bounce', 'log', '5.1.1', '550 no such user');
+        $hit = $this->ok($this->admin->get('/suppressions', ['q' => 'bo']));
+        $this->assertStringContainsString('bob@dest.test', $hit);
+        $this->assertStringContainsString('5.1.1', $hit);
+        $this->assertStringNotContainsString('>ann@dest.test<', $hit);
+        $this->assertStringContainsString('No suppressed address starts with that', $this->ok($this->admin->get('/suppressions', ['q' => 'zzz'])));
+
+        $this->flashAfter($this->admin->postWithToken('/suppressions/remove', ['email' => 'ann@dest.test']));
+        $this->assertSame(['bob@dest.test'], $this->emails());
+    }
+
+    public function test_a_bad_address_is_refused(): void
+    {
+        $body = $this->flashAfter($this->admin->postWithToken('/suppressions/add', ['email' => 'not an email']));
+        $this->assertStringContainsString('not a valid email address', $body);
+        $this->assertSame([], $this->emails());
+    }
+
+    public function test_manual_add_does_not_downgrade_a_complaint(): void
+    {
+        (new Suppressions($this->db))->addPermanent('c@dest.test', 'complaint', 'arf');
+        $this->admin->postWithToken('/suppressions/add', ['email' => 'c@dest.test']);
+        $this->assertSame('complaint', $this->db->one("SELECT reason FROM suppressions WHERE email = 'c@dest.test'")['reason']);
+    }
+
+    public function test_export_is_csv_and_defuses_formulas(): void
+    {
+        $s = new Suppressions($this->db);
+        $s->addPermanent('ann@dest.test', 'hard_bounce', 'log', '5.1.1', '550 "gone", really');
+        $s->addPermanent('eve@dest.test', 'manual', 'dashboard', null, '=HYPERLINK("x")');
+        $r = $this->admin->get('/suppressions/export');
+        $this->assertSame(200, $r->status);
+        $this->assertStringStartsWith('text/csv', $r->headers['Content-Type']);
+        $this->assertStringContainsString('attachment; filename="suppressions-', $r->headers['Content-Disposition']);
+        $rows = array_map(fn ($l) => str_getcsv($l, ',', '"', ''), array_filter(explode("\n", $r->body)));
+        $this->assertSame(['email', 'reason', 'source', 'dsn', 'detail', 'created_at', 'expires_at'], $rows[0]);
+        $this->assertSame('ann@dest.test', $rows[1][0]);
+        $this->assertSame('550 "gone", really', $rows[1][4]);
+        $this->assertSame("'=HYPERLINK(\"x\")", $rows[2][4]);
+    }
+
+    public function test_import_reports_accepted_and_rejected(): void
+    {
+        $queries = [];
+        $this->db->onQuery(function (string $q) use (&$queries): void { $queries[] = $q; });
+        $body = $this->flashAfter($this->upload("a@dest.test\nB@Dest.test\nnot-an-email\n\nc@dest.test,bad reason\nd@dest.test\n"));
+        $this->db->onQuery(static fn () => null);
+
+        $this->assertSame(['a@dest.test', 'b@dest.test', 'd@dest.test'], $this->emails());
+        $this->assertStringContainsString('Imported 3 addresses. Rejected 2.', $body);
+        $this->assertStringContainsString('Line 3: not an email address', $body);
+        $this->assertStringContainsString('Line 5: reason must be', $body);
+        $this->assertCount(3, array_filter($queries, fn ($q) => str_starts_with(ltrim($q), 'INSERT')), 'one write per good line, no more');
+    }
+
+    public function test_the_export_round_trips_through_import(): void
+    {
+        $s = new Suppressions($this->db);
+        $s->addPermanent('ann@dest.test', 'hard_bounce', 'log', '5.1.1', '550 gone');
+        $s->addPermanent('bob@dest.test', 'complaint', 'arf');
+        $csv = $this->admin->get('/suppressions/export')->body;
+        $this->db->query('DELETE FROM suppressions');
+        $body = $this->flashAfter($this->upload($csv));
+        $this->assertStringContainsString('Imported 2 addresses. Rejected 0.', $body);
+        $row = $this->db->one("SELECT reason, dsn, detail, source FROM suppressions WHERE email = 'ann@dest.test'");
+        $this->assertSame(['hard_bounce', '5.1.1', '550 gone', 'import'], array_values($row));
+    }
+
+    public function test_import_without_a_file_or_with_an_oversized_one_is_refused(): void
+    {
+        $this->assertStringContainsString('Choose a CSV file', $this->flashAfter($this->admin->postWithToken('/suppressions/import')));
+        $big = $this->upload(str_repeat("x@dest.test\n", 200000));
+        $this->assertStringContainsString('too large', $this->flashAfter($big));
+        $this->assertSame([], $this->emails());
+    }
+}

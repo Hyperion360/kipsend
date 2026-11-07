@@ -1,0 +1,67 @@
+<?php
+use App\Dashboard\Fmt;
+$this->layout('layout');
+?>
+<h1>API Keys</h1>
+<p class="ks-lede">Apps send mail with a key. Make one key per app, so you can revoke one without touching the others.</p>
+
+<?php if ($keys === []): ?>
+<p class="ks-empty">No API keys yet. Create one below, then send mail with it.</p>
+<?php else: ?>
+<div class="ks-tablewrap">
+  <table>
+    <caption class="ks-sr">API keys. Active keys first.</caption>
+    <thead><tr><th scope="col">Name</th><th scope="col">Key starts with</th><th scope="col">Domain</th><th scope="col" class="ks-num">Used today</th><th scope="col">Daily limit</th><th scope="col">Last used (UTC)</th><th scope="col">State</th><th scope="col"><span class="ks-sr">Revoke</span></th></tr></thead>
+    <tbody>
+      <?php foreach ($keys as $k):
+        $revoked = $k['revoked_at'] !== null;
+        $near = !$revoked && $k['lim'] > 0 && $k['used'] >= $k['lim'] * 0.8; ?>
+      <tr<?= $revoked ? ' class="ks-dim"' : '' ?>>
+        <th scope="row" class="ks-wrap"><?= $this->e($k['n']) ?></th>
+        <td><code><?= $this->e($k['prefix']) ?></code></td>
+        <td><?= $k['domain'] === null ? '<span class="muted">Any domain</span>' : $this->e($k['domain']) ?></td>
+        <td class="ks-num"><?= Fmt::num($k['used']) ?><?php if ($near): ?> <span class="ks-badge ks-badge--warn"><?= $k['used'] >= $k['lim'] ? 'At limit' : 'Near limit' ?></span><?php endif; ?></td>
+        <td>
+          <?php if ($revoked): ?><?= Fmt::num($k['lim']) ?>
+          <?php else: ?>
+          <form method="post" action="/keys/limit/<?= (int) $k['id'] ?>" class="ks-inline">
+            <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+            <label><span class="ks-sr">Daily limit for <?= $this->e($k['n']) ?></span>
+              <input type="number" name="daily_limit" value="<?= (int) $k['lim'] ?>" min="1" max="1000000" required class="ks-narrow"></label>
+            <button>Save</button>
+          </form>
+          <?php endif; ?>
+        </td>
+        <td><?= $k['last_used_at'] === null ? '<span class="muted">Never</span>' : $this->e($k['last_used_at']) ?></td>
+        <td><?php if ($revoked): ?><span class="ks-badge ks-badge--bad">Revoked</span> <small class="muted"><?= $this->e($k['revoked_at']) ?></small><?php else: ?><span class="ks-badge ks-badge--ok">Active</span><?php endif; ?></td>
+        <td>
+          <?php if (!$revoked): ?>
+          <form method="post" action="/keys/revoke/<?= (int) $k['id'] ?>">
+            <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+            <button class="ks-link-danger" aria-label="Revoke <?= $this->e($k['n']) ?>">Revoke</button>
+          </form>
+          <?php endif; ?>
+        </td>
+      </tr>
+      <?php endforeach; ?>
+    </tbody>
+  </table>
+</div>
+<?php endif; ?>
+
+<section aria-labelledby="new-h" class="ks-panel">
+  <h2 id="new-h">Create a Key</h2>
+  <form method="post" action="/keys/create" class="ks-form">
+    <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+    <label>Name <small>(for example, the app that will use it)</small> <input type="text" name="name" required maxlength="100"></label>
+    <label>Sending domain
+      <select name="domain_id">
+        <option value="">Any domain</option>
+        <?php foreach ($domains as $d): ?><option value="<?= (int) $d['id'] ?>"><?= $this->e($d['name']) ?></option><?php endforeach; ?>
+      </select>
+    </label>
+    <label>Daily limit <small>(messages per UTC day; start low and raise it later)</small>
+      <input type="number" name="daily_limit" value="<?= (int) $defaultLimit ?>" min="1" max="1000000" required></label>
+    <button>Create Key</button>
+  </form>
+</section>

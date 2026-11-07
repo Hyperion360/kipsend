@@ -12,9 +12,14 @@
 </head>
 <body>
   <header>
-    <nav>
+    <nav aria-label="Main">
       <a href="/">Home</a>
-      <?php if ($isAdmin ?? false): ?><a href="/admin">Admin</a><?php endif; ?>
+      <?php if ($isAdmin ?? false): ?>
+      <?php foreach (['dashboard' => 'Overview', 'messages' => 'Messages', 'suppressions' => 'Suppressions', 'keys' => 'API Keys', 'domains' => 'Domains'] as $slug => $label): ?>
+      <a href="/<?= $slug ?>"<?= ($current ?? '') === $slug ? ' aria-current="page"' : '' ?>><?= $label ?></a>
+      <?php endforeach; ?>
+      <a href="/admin">Admin</a>
+      <?php endif; ?>
       <?php if (($loggedIn ?? false) && isset($csrf)): ?>
       <form method="post" action="/auth/logout">
         <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
@@ -25,6 +30,11 @@
       <?php endif; ?>
     </nav>
   </header>
-  <main><?= $content ?></main>
+  <main<?= ($wide ?? false) ? ' class="wide"' : '' ?>>
+    <?php if (!empty($flash)): ?>
+    <p class="ks-flash ks-flash--<?= $this->e($flash['kind']) ?>" role="<?= $flash['kind'] === 'error' ? 'alert' : 'status' ?>"><?= $this->e($flash['text']) ?></p>
+    <?php endif; ?>
+    <?= $content ?>
+  </main>
 </body>
 </html>

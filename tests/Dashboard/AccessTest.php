@@ -1,0 +1,72 @@
+<?php // tests/Dashboard/AccessTest.php
+namespace App\Tests\Dashboard;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+final class AccessTest extends DashboardTestCase
+{
+    /** @return array<string, array{string}> */
+    public static function pages(): array
+    {
+        return ['overview' => ['/dashboard'], 'messages' => ['/messages'], 'message' => ['/messages/show/none'],
+            'suppressions' => ['/suppressions'], 'export' => ['/suppressions/export'], 'keys' => ['/keys'], 'domains' => ['/domains']];
+    }
+
+    #[DataProvider('pages')]
+    public function test_a_guest_is_sent_to_the_login_page(string $path): void
+    {
+        $r = $this->guest->get($path);
+        $this->assertSame(302, $r->status);
+        $this->assertSame('/auth/login', $r->headers['Location']);
+    }
+
+    #[DataProvider('pages')]
+    public function test_a_logged_in_non_admin_gets_403(string $path): void
+    {
+        $r = $this->member->get($path);
+        $this->assertSame(403, $r->status);
+        $this->assertStringNotContainsString('<th', $r->body);
+        $this->assertStringNotContainsString('href="/dashboard"', $r->body, 'no dashboard nav for a non-admin');
+    }
+
+    public function test_every_write_is_closed_to_a_non_admin_and_a_guest(): void
+    {
+        $key = $this->key('keep');
+        $this->db->query("INSERT INTO suppressions (email, reason, source, created_at) VALUES ('keep@x.test','manual','test','2026-11-01 00:00:00')");
+        $writes = [['/suppressions/add', ['email' => 'a@x.test']], ['/suppressions/remove', ['email' => 'keep@x.test']],
+            ['/keys/create', ['name' => 'n', 'daily_limit' => '5']], ['/keys/revoke/1', []], ['/keys/limit/1', ['daily_limit' => '9']],
+            ['/domains/add', ['name' => 'evil.test']], ['/domains/activate/2', []], ['/domains/deactivate/1', []]];
+        foreach ($writes as [$path, $data]) {
+            $this->assertSame(403, $this->member->postWithToken($path, $data)->status, $path);
+            $this->assertSame(302, $this->guest->post($path, $data)->status, $path);
+        }
+        $this->assertNull($this->db->one('SELECT revoked_at FROM api_keys WHERE id = 1')['revoked_at']);
+        $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) AS n FROM suppressions')['n']);
+        $this->assertSame(2, (int) $this->db->one('SELECT COUNT(*) AS n FROM domains')['n']);
+        $this->assertNotSame('', $key);
+    }
+
+    public function test_a_post_without_the_csrf_token_is_refused(): void
+    {
+        $this->assertSame(403, $this->admin->post('/domains/add', ['name' => 'nope.test'])->status);
+    }
+
+    public function test_every_page_renders_for_an_admin_with_the_five_item_nav(): void
+    {
+        foreach (['/dashboard', '/messages', '/suppressions', '/keys', '/domains'] as $path) {
+            $body = $this->ok($this->admin->get($path));
+            foreach (['/dashboard', '/messages', '/suppressions', '/keys', '/domains'] as $link) {
+                $this->assertStringContainsString('href="' . $link . '"', $body, "$path nav has $link");
+            }
+            $this->assertStringContainsString('aria-current="page"', $body);
+            $this->assertStringNotContainsString('<script type="text/javascript"', $body);
+        }
+    }
+
+    public function test_empty_states_are_plain_english(): void
+    {
+        $this->assertStringContainsString('No messages yet. Send one with the API.', $this->ok($this->admin->get('/messages')));
+        $this->assertStringContainsString('No suppressions yet', $this->ok($this->admin->get('/suppressions')));
+        $this->assertStringContainsString('No API keys yet', $this->ok($this->admin->get('/keys')));
+        $this->assertStringContainsString('No mail in the last 30 days', $this->ok($this->admin->get('/dashboard')));
+    }
+}
