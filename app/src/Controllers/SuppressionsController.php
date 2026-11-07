@@ -47,16 +47,11 @@ final class SuppressionsController
         if ($denied = $this->page->guard()) return $denied;
         $email = strtolower($this->request->postStr('email'));
         // The webhook event commits with the delete, and only when there was something to remove.
-        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
-        try {
+        \App\Support\Tx::run($this->db, function () use ($email) {
             $was = $this->suppressions->among([$email])[$email] ?? null;
             $this->suppressions->remove($email);
             if ($was !== null) $this->events->emit('suppression.removed', null, null, ['email' => $email, 'reason' => $was, 'source' => 'dashboard']);
-            $this->db->commit();
-        } catch (\Throwable $t) {
-            $this->db->rollBack();
-            throw $t;
-        }
+        });
         return $this->page->back('/suppressions', 'ok', "$email was removed. Mail to it will be sent again.");
     }
 
