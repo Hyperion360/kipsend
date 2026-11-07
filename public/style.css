@@ -184,8 +184,8 @@ main.wide button:hover { filter: brightness(1.1); }
 .ks-tablewrap button, .ks-inline button { background: transparent; color: var(--ks-accent); min-height: 2.75rem; padding: .25rem .75rem; }
 .ks-tablewrap button.ks-link-danger, .ks-link-danger { border-color: var(--ks-danger); color: var(--ks-danger); background: transparent; }
 .ks-actions { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }
-.ks-inline { display: flex; gap: .5rem; align-items: center; }
-.ks-narrow { width: 7rem; }
+.ks-inline { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+main.wide input.ks-narrow { width: 6rem; flex: none; }
 
 .ks-pager { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .ks-pager a, .ks-pager span[aria-disabled] { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--border); background: var(--ks-panel); }
