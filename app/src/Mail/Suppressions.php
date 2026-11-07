@@ -115,17 +115,12 @@ final class Suppressions
     {
         $now = gmdate('Y-m-d H:i:s');
         $events = new Emitter($this->db);
-        \App\Support\Tx::beginWrite($this->db); // reads first, writes later: take the lock up front
-        try {
+        return \App\Support\Tx::run($this->db, function () use ($events, $now) {
             $rows = $this->db->all('SELECT email, reason FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [$now]);
             $n = $this->db->query('DELETE FROM suppressions WHERE expires_at IS NOT NULL AND expires_at <= ?', [$now])->rowCount();
             foreach ($rows as $r) $events->emit('suppression.removed', null, null, ['email' => $r['email'], 'reason' => $r['reason'], 'source' => 'expired']);
             if ($n > 0) $this->markDirty();
-            $this->db->commit();
-        } catch (\Throwable $t) {
-            $this->db->rollBack();
-            throw $t;
-        }
-        return $n;
+            return $n;
+        });
     }
 }
