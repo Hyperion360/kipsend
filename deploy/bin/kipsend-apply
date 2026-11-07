@@ -13,11 +13,25 @@ set -euo pipefail
 DATA=/var/lib/kipsend
 FRAG=$DATA/postfix
 
-# The app user owns these files, so a symlink could point us at a root-only file and
-# the "unexpected line" log would then print its contents. Refuse links, and never log more than 60 characters.
+# The app user owns these files, so it could swap one for a symlink to a root-only file,
+# and the "unexpected line" log would then print its contents. Checking the path and then
+# running cat leaves a gap to race. So: open the file once, check that very descriptor
+# (a regular file, and the path still names the same inode, which a symlink never does),
+# and copy from that descriptor. Callers validate and use the copy, never the path again.
+# Never log more than 60 characters of a bad line.
+file_id() { stat -c '%d:%i' "$@" 2>/dev/null || stat -f '%i' "$@"; } # BSD stat has no stable device number for /dev/fd
 safe_cat() { # safe_cat <file>
-    if [[ -L $1 || -L $(dirname "$1") ]]; then log "refusing $1: it is a symbolic link"; return 1; fi
-    cat "$1"
+    local p=$1
+    if [[ -L $p || -L $(dirname "$p") ]]; then log "refusing $p: it is a symbolic link"; return 1; fi
+    # A pre-check keeps open() from blocking on a FIFO the app planted; the checks below are the real ones.
+    [[ -f $p ]] || { log "refusing $p: not a regular file"; return 1; }
+    exec 9<"$p" || return 1
+    if [[ ! -f /dev/fd/9 ]]; then exec 9<&-; log "refusing $p: not a regular file"; return 1; fi
+    if [[ $(file_id -L /dev/fd/9) != "$(file_id "$p")" ]]; then exec 9<&-; log "refusing $p: it is a symbolic link or changed while opening"; return 1; fi
+    local rc=0
+    cat <&9 || rc=$?
+    exec 9<&-
+    return "$rc"
 }
 short() { printf '%.60s' "${1%%$'\n'*}"; }
 DKIM=$DATA/dkim
@@ -76,9 +90,18 @@ apply_postfix() {
 }
 
 apply_dkim() {
-    [[ -d $DKIM ]] || return 0
+    [[ -f $DKIM/KeyTable && -f $DKIM/SigningTable ]] || return 0
     local sum
-    sum=$(cat "$DKIM/KeyTable" "$DKIM/SigningTable" 2>/dev/null | sha256sum | cut -d' ' -f1)
+    # Read each table once, through the same checks as every other app-owned file, and hash the
+    # checked copies. OpenDKIM reads the app's files in place, so there is nothing to install.
+    safe_cat "$DKIM/KeyTable" >"$work/keytable"
+    safe_cat "$DKIM/SigningTable" >"$work/signingtable"
+    local bad
+    bad=$(grep -Pv '^(#.*)?$|^[a-z0-9._-]+ [a-z0-9.-]+:[a-z0-9-]+:/[\x21-\x7e]+$' "$work/keytable" || true)
+    [[ -z $bad ]] || { log "refusing KeyTable, unexpected line: $(short "$bad")"; return 1; }
+    bad=$(grep -Pv '^(#.*)?$|^\*@[a-z0-9.-]+ [a-z0-9._-]+$' "$work/signingtable" || true)
+    [[ -z $bad ]] || { log "refusing SigningTable, unexpected line: $(short "$bad")"; return 1; }
+    sum=$(cat "$work/keytable" "$work/signingtable" | sha256sum | cut -d' ' -f1)
     if [[ -f $STATE/dkim.sha && $(cat "$STATE/dkim.sha") == "$sum" ]]; then
         return 0
     fi

@@ -167,7 +167,9 @@ final class DeployTest extends TestCase
         file_put_contents($dir . '/secret', "root-only-secret\n");
         symlink($dir . '/secret', $dir . '/link');
         file_put_contents($dir . '/plain', "fine\n");
+        preg_match('/^file_id\(\).*$/m', $src, $fid);
         preg_match('/^safe_cat\(\).*?^}/ms', $src, $a);
+        $a[0] = $fid[0] . "\n" . $a[0];
         preg_match('/^short\(\).*$/m', $src, $b);
         $script = 'log() { echo "L:$*"; }; ' . $a[0] . "\n" . $b[0] . "\n"
             . 'safe_cat ' . escapeshellarg($dir . '/link') . '; echo "rc=$?"; safe_cat ' . escapeshellarg($dir . '/plain') . '; short "$(printf "%080d\nnext" 0)"';
@@ -197,5 +199,33 @@ final class DeployTest extends TestCase
         $this->assertStringNotContainsString('HASH_WRITTEN', $out);
         $this->assertStringContainsString('GOOD_RAN', $out, 'one failure must not stop the other applies');
         $this->assertStringContainsString('rc=1', $out);
+    }
+
+    public function testTheRootHelperReadsOnlyThroughOneCheckedDescriptorAndCoversTheDkimTables(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $src = $this->read('deploy/bin/kipsend-apply');
+        $dkim = (string) substr($src, (int) strpos($src, 'apply_dkim() {'), 1500);
+        $this->assertStringContainsString('safe_cat "$DKIM/KeyTable"', $dkim);
+        $this->assertStringContainsString('safe_cat "$DKIM/SigningTable"', $dkim);
+        $this->assertDoesNotMatchRegularExpression('#(?<!safe_)cat "\$DKIM/#', $dkim, 'no raw cat of the app-owned tables');
+
+        $dir = sys_get_temp_dir() . '/ks-apply-' . bin2hex(random_bytes(4));
+        mkdir($dir . '/sub', 0777, true);
+        file_put_contents($dir . '/plain', "fine\n");
+        symlink($dir . '/plain', $dir . '/link');
+        symlink($dir . '/sub', $dir . '/linkdir');
+        preg_match('/^file_id\(\).*$/m', $src, $f);
+        preg_match('/^safe_cat\(\).*?^}/ms', $src, $s);
+        $run = fn (string $path): string => (string) shell_exec('bash -c ' . escapeshellarg(
+            'log() { echo "L:$*"; }; ' . $f[0] . "\n" . $s[0] . "\n" . 'safe_cat ' . escapeshellarg($path) . '; echo "rc=$?"'
+        ) . ' 2>&1');
+        $this->assertStringContainsString("fine\nrc=0", $run($dir . '/plain'));
+        $this->assertStringContainsString('rc=1', $run($dir . '/link'));
+        $this->assertStringContainsString('rc=1', $run($dir . '/sub'), 'a directory is not a regular file');
+        $this->assertStringContainsString('rc=1', $run($dir . '/linkdir/x'));
+        $this->assertStringContainsString('rc=1', $run($dir . '/missing'));
+        foreach (['plain', 'link', 'linkdir'] as $n) @unlink($dir . '/' . $n);
+        rmdir($dir . '/sub'); rmdir($dir);
     }
 }
