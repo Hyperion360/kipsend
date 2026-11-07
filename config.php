@@ -20,6 +20,14 @@ return [
         // Signs unsubscribe links. Unset, requests with "unsubscribe": true are refused.
         'secret' => getenv('KIPSEND_SECRET') ?: null,
         'recipient_hourly_cap' => 5, // messages to one address per rolling hour, all keys together
+        // DNS and server health checks. server_ip is the public address mail leaves from;
+        // helo_name is the name Postfix announces (its reverse DNS must match it).
+        'server_ip' => getenv('KIPSEND_SERVER_IP') ?: '',
+        'helo_name' => getenv('KIPSEND_HELO_NAME') ?: '',
+        // Private DKIM keys (0600) and the generated KeyTable / SigningTable files.
+        'dkim_dir' => getenv('KIPSEND_DKIM_DIR') ?: $dataDir . '/dkim',
+        // "host:port" targets for the outbound port 25 test; the first one reached is enough.
+        'probe_hosts' => ['gmail-smtp-in.l.google.com:25'],
     ],
     'admin'   => ['enabled' => true],   // /admin CRUD panel, gate: users.is_admin = 1
     'uploads' => ['dir' => __DIR__ . '/public/uploads'],

@@ -4,6 +4,11 @@
 //   kipsend domain:add <domain> [bounce-domain]
 //   kipsend domain:activate <domain>
 //   kipsend key:create <name> [domain] [daily-limit]
+//   kipsend dkim:generate <domain> [selector]
+//   kipsend dkim:activate <domain> <selector>
+//   kipsend dkim:write-config
+//   kipsend domain:check <domain>
+//   kipsend server:check
 declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -40,7 +45,69 @@ switch ($cmd) {
         echo (new App\Mail\ApiKeys($db))->create($a, $domainId, $c !== null ? (int) $c : 200), "\n";
         echo "(shown once; only a hash is stored)\n";
         break;
+    case 'dkim:generate':
+        if ($a === null) { fwrite(STDERR, "usage: kipsend dkim:generate <domain> [selector]\n"); exit(2); }
+        $d = $db->one('SELECT id, name FROM domains WHERE name = ?', [strtolower($a)]);
+        if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
+        try { $k = kipsendDkim($db, $config)->generate((int) $d['id'], $d['name'], $b); }
+        catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
+        echo "Publish this TXT record (new key, pending until you run dkim:activate):\n\n";
+        echo "  Name:  {$k['host']}\n  Value: \"" . implode('" "', App\Dns\DkimKeys::chunks($k['txt'])) . "\"\n\n";
+        echo "Private key: {$k['path']}\n";
+        echo "Then run: kipsend domain:check {$d['name']}, kipsend dkim:activate {$d['name']} {$k['selector']}, kipsend dkim:write-config\n";
+        break;
+    case 'dkim:activate':
+        if ($a === null || $b === null) { fwrite(STDERR, "usage: kipsend dkim:activate <domain> <selector>\n"); exit(2); }
+        $d = $db->one('SELECT id, name FROM domains WHERE name = ?', [strtolower($a)]);
+        if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
+        try { kipsendDkim($db, $config)->activate((int) $d['id'], $b); }
+        catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
+        echo "$b is now the signing key for {$d['name']}. Run dkim:write-config, then reload the signer.\n";
+        break;
+    case 'dkim:write-config':
+        $paths = kipsendDkim($db, $config)->writeConfig();
+        echo "wrote {$paths['key_table']}\nwrote {$paths['signing_table']}\nReload the signer to pick them up.\n";
+        break;
+    case 'domain:check':
+        if ($a === null) { fwrite(STDERR, "usage: kipsend domain:check <domain>\n"); exit(2); }
+        $k = $config['kipsend'];
+        if (($k['server_ip'] ?? '') === '' || ($k['helo_name'] ?? '') === '') { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
+        $out = kipsendRunner($db, $config)->runDomain($a);
+        if ($out === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
+        kipsendPrint($out['results']);
+        if ($out['activated']) echo "\nDKIM, SPF and the bounce MX all pass: $a is now active.\n";
+        break;
+    case 'server:check':
+        $k = $config['kipsend'];
+        if (($k['server_ip'] ?? '') === '' || ($k['helo_name'] ?? '') === '') { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
+        kipsendPrint(kipsendRunner($db, $config)->runServer());
+        break;
     default:
-        fwrite(STDERR, "commands: domain:add, domain:activate, key:create\n");
+        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check\n");
         exit(2);
+}
+
+function kipsendDkim(Kip\Database $db, array $config): App\Dns\DkimKeys
+{
+    return new App\Dns\DkimKeys($db, $config['kipsend']['dkim_dir']);
+}
+
+function kipsendRunner(Kip\Database $db, array $config): App\Dns\CheckRunner
+{
+    $k = $config['kipsend'];
+    $dns = new App\Dns\Resolver();
+    return new App\Dns\CheckRunner(
+        $db,
+        new App\Dns\DomainChecker($dns, $k['server_ip'], $k['helo_name']),
+        new App\Dns\ServerChecker($dns, $k['server_ip'], $k['helo_name'], $k['probe_hosts'] ?? App\Dns\ServerChecker::DEFAULT_PROBES),
+    );
+}
+
+/** @param list<App\Dns\CheckResult> $results */
+function kipsendPrint(array $results): void
+{
+    foreach ($results as $r) {
+        printf("%-8s %-12s %s\n", strtoupper($r->status), $r->name, $r->message);
+        if ($r->expected !== null && in_array($r->status, ['fail', 'warn'], true)) echo "                      publish: {$r->expected}\n";
+    }
 }
