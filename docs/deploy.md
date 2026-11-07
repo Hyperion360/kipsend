@@ -234,6 +234,8 @@ sudo -u kipsend sqlite3 /var/lib/kipsend/data.sqlite ".backup '/var/backups/kips
 Repeat for every `.sqlite` file in `/var/lib/kipsend` (list them with `ls /var/lib/kipsend`).
 Also copy `/var/lib/kipsend/dkim` and `/etc/kipsend/env`.
 
+The SQLite files in `/var/lib/kipsend` must be mode 0600 and owned by `kipsend`; `install.sh` sets this on every run, so check with `ls -l /var/lib/kipsend` after copying anything in by hand.
+
 Then push the folder to another machine, nightly, with a restricted key:
 
 ```

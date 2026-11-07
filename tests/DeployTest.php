@@ -273,4 +273,12 @@ final class DeployTest extends TestCase
         $this->assertSame((int) $m[1], (int) ($p[1] ?? -1));
         $this->assertStringContainsString($m[1] . ' MB', $this->read('docs/api.md'));
     }
+
+    public function testTheInstallerKeepsEveryDatabaseFileOwnerOnly(): void
+    {
+        $install = $this->read('deploy/install.sh');
+        $this->assertStringContainsString('install -m 0600 -o kipsend -g kipsend /dev/null "$DATA_DIR/$db.sqlite"', $install);
+        $this->assertStringContainsString('chmod 0600 "$DATA_DIR"/*.sqlite*', $install);
+        $this->assertMatchesRegularExpression('/mode 0600 and owned by `kipsend`/', $this->read('docs/deploy.md'));
+    }
 }

@@ -146,6 +146,14 @@ install -d -m 0750 -o root -g kipsend /etc/kipsend
 install -d -m 0750 -o kipsend -g kipsend "$DATA_DIR" "$DATA_DIR/postfix" /var/log/kipsend
 # Keys: the signer runs as kipsend too, so this folder is private to that one user.
 install -d -m 0700 -o kipsend -g kipsend "$DATA_DIR/dkim"
+# The databases hold API key hashes, sessions and message content: owner-only. They are made
+# here, empty, so they never exist with the default umask; SQLite fills them in and gives
+# its -wal and -shm files the same mode. Existing installs are tightened on every run.
+for db in data logs cache; do
+    [[ -f $DATA_DIR/$db.sqlite ]] || install -m 0600 -o kipsend -g kipsend /dev/null "$DATA_DIR/$db.sqlite"
+done
+chown kipsend:kipsend "$DATA_DIR"/*.sqlite*
+chmod 0600 "$DATA_DIR"/*.sqlite*
 install -d -m 0700 -o root -g root /var/lib/kipsend-apply
 install -d -m 0755 -o root -g root /var/www/certbot
 
