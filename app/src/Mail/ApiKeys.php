@@ -39,7 +39,8 @@ final class ApiKeys
     {
         if ($header === null || !preg_match('/^Bearer\s+(ks_[0-9a-f]{40})$/i', trim($header), $m)) return null;
         $row = $this->db->one('SELECT * FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL', [hash('sha256', $m[1])]);
-        if ($row !== null) {
+        // The stamp is for humans ("last used"), so a minute of lag is fine and saves a write per request.
+        if ($row !== null && ($row['last_used_at'] === null || $row['last_used_at'] < gmdate('Y-m-d H:i:s', time() - 60))) {
             $this->db->query('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [gmdate('Y-m-d H:i:s'), $row['id']]);
         }
         return $row;
