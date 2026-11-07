@@ -90,6 +90,17 @@ final class SuppressionsTest extends DashboardTestCase
         $this->assertCount(3, array_filter($queries, fn ($q) => str_starts_with(ltrim($q), 'INSERT INTO suppressions')), 'one write per good line, no more');
     }
 
+    public function test_import_marks_the_postfix_map_dirty_once_not_per_row(): void
+    {
+        $queries = [];
+        $this->db->onQuery(function (string $q) use (&$queries): void { $queries[] = $q; });
+        $this->flashAfter($this->upload("a@dest.test\nb@dest.test\nc@dest.test\n"));
+        $this->db->onQuery(static fn () => null);
+
+        $this->assertCount(1, array_filter($queries, fn ($q) => preg_match('/^\\s*(INSERT|UPDATE|REPLACE)[^;]*settings/i', $q) === 1), 'one dirty-flag write for the whole import');
+        $this->assertSame('1', $this->db->one("SELECT value FROM settings WHERE key = ?", [\App\Mail\SuppressMap::DIRTY_KEY])['value']);
+    }
+
     public function test_the_export_round_trips_through_import(): void
     {
         $s = new Suppressions($this->db);

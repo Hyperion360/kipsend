@@ -87,7 +87,8 @@ final class SuppressionList
         // One transaction: per-row commits would pay one disk sync per address.
         \App\Support\Tx::beginWrite($this->db);
         try {
-            foreach ($good as [$email, $reason, $dsn, $detail]) $this->suppressions->addPermanent($email, $reason, 'import', $dsn, $detail);
+            foreach ($good as [$email, $reason, $dsn, $detail]) $this->suppressions->addPermanent($email, $reason, 'import', $dsn, $detail, false);
+            if ($good) $this->suppressions->markDirty();
             $this->db->commit();
         } catch (\Throwable $e) {
             $this->db->rollBack();

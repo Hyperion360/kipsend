@@ -49,9 +49,10 @@ final class Suppressions
 
     /**
      * A permanent suppression (hard bounce). It replaces a soft or expired row
-     * but never downgrades another permanent one, such as a complaint.
+     * but never downgrades another permanent one, such as a complaint. A bulk caller passes
+     * $markDirty = false and calls markDirty() once after its loop.
      */
-    public function addPermanent(string $email, string $reason, string $source, ?string $dsn = null, ?string $detail = null): void
+    public function addPermanent(string $email, string $reason, string $source, ?string $dsn = null, ?string $detail = null, bool $markDirty = true): void
     {
         $now = gmdate('Y-m-d H:i:s');
         $this->db->query(
@@ -61,7 +62,7 @@ final class Suppressions
              WHERE suppressions.expires_at IS NOT NULL',
             [strtolower($email), $reason, $source, $dsn, $detail, $now]
         );
-        $this->markDirty();
+        if ($markDirty) $this->markDirty();
     }
 
     /**
@@ -98,7 +99,7 @@ final class Suppressions
      * a nudge, not a record: the hourly run rewrites the file regardless, so a
      * database without the settings table (an old test fixture) just skips it.
      */
-    private function markDirty(): void
+    public function markDirty(): void
     {
         try {
             (new Settings($this->db))->set(SuppressMap::DIRTY_KEY, '1');
