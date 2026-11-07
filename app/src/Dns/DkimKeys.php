@@ -95,15 +95,10 @@ final class DkimKeys
         if ($key === null) throw new \RuntimeException("No key with selector $selector for this domain.");
         if ($key['status'] === 'retired') throw new \RuntimeException("Key $selector is retired and cannot be activated again.");
         $now = gmdate('Y-m-d H:i:s');
-        \App\Support\Tx::beginWrite($this->db);
-        try {
+        \App\Support\Tx::run($this->db, function () use ($domainId, $key, $now) {
             $this->db->query("UPDATE dkim_keys SET status = 'retired' WHERE domain_id = ? AND status = 'active' AND id != ?", [$domainId, $key['id']]);
             $this->db->query("UPDATE dkim_keys SET status = 'active', activated_at = COALESCE(activated_at, ?) WHERE id = ?", [$now, $key['id']]);
-            $this->db->commit();
-        } catch (\Throwable $e) {
-            $this->db->rollBack();
-            throw $e;
-        }
+        });
     }
 
     /** @return list<array<string, mixed>> */
