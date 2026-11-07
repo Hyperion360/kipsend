@@ -17,4 +17,21 @@ final class Tx
         $db->begin();
         if ($db->transactionDepth() === 1) $db->query('DELETE FROM settings WHERE 0');
     }
+
+    /**
+     * Runs $fn inside beginWrite and commits. Returns what $fn returns. If $fn throws, the
+     * transaction is rolled back and the exception is rethrown.
+     */
+    public static function run(Database $db, callable $fn): mixed
+    {
+        self::beginWrite($db);
+        try {
+            $result = $fn();
+            $db->commit();
+            return $result;
+        } catch (\Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+    }
 }

@@ -59,6 +59,45 @@ final class TxTest extends TestCase
         $this->assertSame(0, $a->transactionDepth());
     }
 
+    public function test_run_commits_and_returns_the_closure_result(): void
+    {
+        [$a, $b] = [new Database('sqlite:' . $this->file), new Database('sqlite:' . $this->file)];
+        $result = Tx::run($a, function () use ($a) {
+            $a->query("INSERT INTO t (v) VALUES ('x')");
+            return 'done';
+        });
+        $this->assertSame('done', $result);
+        $this->assertSame(0, $a->transactionDepth());
+        $this->assertSame(['x'], array_column($b->all('SELECT v FROM t'), 'v'));
+    }
+
+    public function test_run_rolls_back_and_rethrows_when_the_closure_throws(): void
+    {
+        [$a, $b] = [new Database('sqlite:' . $this->file), new Database('sqlite:' . $this->file)];
+        try {
+            Tx::run($a, function () use ($a) {
+                $a->query("INSERT INTO t (v) VALUES ('x')");
+                throw new \RuntimeException('boom');
+            });
+            $this->fail('the exception should have been rethrown');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('boom', $e->getMessage());
+        }
+        $this->assertSame(0, $a->transactionDepth());
+        $this->assertSame([], $b->all('SELECT v FROM t'));
+    }
+
+    public function test_run_nested_in_an_outer_transaction_leaves_the_outer_one_open(): void
+    {
+        $a = new Database('sqlite:' . $this->file);
+        $a->begin();
+        $depth = Tx::run($a, fn () => $a->transactionDepth());
+        $this->assertSame(2, $depth);
+        $this->assertSame(1, $a->transactionDepth());
+        $a->commit();
+        $this->assertSame(0, $a->transactionDepth());
+    }
+
     public function test_no_application_class_opens_a_plain_transaction(): void
     {
         $plain = [];
