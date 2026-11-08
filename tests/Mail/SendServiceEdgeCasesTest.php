@@ -665,6 +665,8 @@ final class SendServiceEdgeCasesTest extends TestCase
             'leading dot in local part' => ['.a@b.test', false],
             'space' => ['a b@c.test', false],
             'unicode local part' => ['é@b.test', false],
+            'unicode domain' => ['a@bücher.test', false],
+            'punycode domain' => ['a@xn--bcher-kva.test', true],
             'newline injection' => ["a@b.test\nBcc: x@y.test", false],
             'ip literal' => ['a@[1.2.3.4]', false],
             'quoted local part' => ['"a"@b.test', false],
