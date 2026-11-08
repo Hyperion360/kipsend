@@ -159,6 +159,7 @@ Branch on `code`. The `message` is for people and may change. The code `content_
 | 422 | `invalid_headers` | `headers` is not an object of strings. |
 | 422 | `header_not_allowed` | The header name is not on the allowed list above. |
 | 422 | `invalid_header` | A header value has a line break. |
+| 422 | `header_too_long` | A custom header value is over 900 bytes. |
 | 422 | `invalid_unsubscribe` | `unsubscribe` is not true or false. |
 | 422 | `unknown_domain` | The `from` domain is not set up here, or is retired. |
 | 422 | `domain_not_verified` | The domain is waiting for an operator to activate it. |

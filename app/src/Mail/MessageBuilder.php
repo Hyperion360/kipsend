@@ -12,6 +12,9 @@ final class MessageBuilder
     /** Extra headers a caller may set. Everything else is refused. */
     private const ALLOWED_HEADERS = ['list-unsubscribe', 'list-unsubscribe-post', 'list-id', 'precedence', 'auto-submitted', 'references', 'in-reply-to'];
 
+    /** Longest custom header value; keeps the line (name included) under the 998-byte limit. */
+    private const MAX_HEADER_BYTES = 900;
+
     /**
      * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int,feedback_id:string,unsubscribe?:array{url:string,mailto:string}} $m
      */
@@ -30,6 +33,7 @@ final class MessageBuilder
             $key = strtolower($name);
             if (!in_array($key, self::ALLOWED_HEADERS, true)) throw new ApiError(422, 'header_not_allowed', "Header '$name' is not allowed.");
             self::guard($value);
+            if (strlen($value) > self::MAX_HEADER_BYTES) throw new ApiError(422, 'header_too_long', 'A header value is limited to ' . self::MAX_HEADER_BYTES . ' bytes.');
             $h[self::canonical($name)] = $value;
         }
         // The flag, not the caller, owns these two headers when it is set (RFC 8058 one-click).
