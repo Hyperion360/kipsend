@@ -71,7 +71,7 @@ final class ServicesEdgeCasesTest extends OpsTestCase
     {
         $t = $this->services()->tasks();
         $this->assertSame(['hourly', 'sixhourly', 'daily'], array_keys($t));
-        $this->assertSame(['purge_suppressions', 'suppress_map', 'bounce_domains', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck'], array_keys($t['hourly']));
+        $this->assertSame(['purge_suppressions', 'suppress_map', 'bounce_domains', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck', 'reconcile_queued'], array_keys($t['hourly']));
         $this->assertSame(['domain_checks', 'server_checks'], array_keys($t['sixhourly']));
     }
 

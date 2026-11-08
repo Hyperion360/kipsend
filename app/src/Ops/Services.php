@@ -172,6 +172,7 @@ final class Services
                 'circuit_breaker' => fn() => $this->runBreaker(),
                 'throttle' => fn() => $this->runThrottle(),
                 'blocklist_recheck' => fn() => $this->recheckBlocklists(),
+                'reconcile_queued' => fn() => $this->reconcileQueued(),
             ],
             'sixhourly' => [
                 'domain_checks' => fn() => $this->domainChecks(),
@@ -190,6 +191,8 @@ final class Services
     }
 
     private function purgeSuppressions(): string { return (new Suppressions($this->db))->purgeExpired() . ' removed'; }
+
+    private function reconcileQueued(): string { return (new \App\Mail\Reconciler($this->db, $this->clock()))->run() . ' marked failed'; }
 
     private function purgeDnsCache(): string
     {

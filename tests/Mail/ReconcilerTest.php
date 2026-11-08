@@ -1,0 +1,71 @@
+<?php // tests/Mail/ReconcilerTest.php
+namespace App\Tests\Mail;
+use App\Mail\Reconciler;
+use App\Tests\Ops\OpsTestCase;
+
+final class ReconcilerTest extends OpsTestCase
+{
+    private function reconciler(): Reconciler { return new Reconciler($this->db, fn() => $this->now); }
+    private function statusOf(int $id): string { return $this->db->one('SELECT status FROM messages WHERE id = ?', [$id])['status']; }
+
+    private function addEvent(int $id, string $kind, string $queueId, int $offset): void
+    {
+        $this->db->query("INSERT INTO message_events (message_id, queue_id, recipient, kind, type, event_at, created_at) VALUES (?,?,?,?,?,?,?)",
+            [$id, $queueId, 'a@dest.test', $kind, $kind === 'queued' ? 'none' : 'soft', $this->stamp($offset), $this->stamp($offset)]);
+    }
+
+    public function test_a_queued_row_older_than_14_hours_with_no_events_is_failed(): void
+    {
+        $id = $this->msg($this->stamp(-(14 * 3600) - 1), 'queued');
+        $this->assertSame(1, $this->reconciler()->run());
+        $this->assertSame('failed', $this->statusOf($id));
+        $this->assertSame('never_handed_off', $this->db->one('SELECT detail FROM messages WHERE id = ?', [$id])['detail']);
+        $this->assertSame($this->stamp(), $this->db->one('SELECT updated_at FROM messages WHERE id = ?', [$id])['updated_at']);
+    }
+
+    public function test_a_row_exactly_at_the_14_hour_edge_is_left_alone(): void
+    {
+        $id = $this->msg($this->stamp(-14 * 3600), 'queued');
+        $this->assertSame(0, $this->reconciler()->run());
+        $this->assertSame('queued', $this->statusOf($id));
+    }
+
+    public function test_a_queued_row_with_a_postfix_event_is_left_alone(): void
+    {
+        $id = $this->msg($this->stamp(-20 * 3600), 'queued');
+        $this->addEvent($id, 'deferred', 'Q1', -19 * 3600);
+        $this->assertSame(0, $this->reconciler()->run());
+        $this->assertSame('queued', $this->statusOf($id));
+    }
+
+    public function test_the_placeholder_event_from_a_manual_retry_does_not_protect_a_stuck_row(): void
+    {
+        $id = $this->msg($this->stamp(-20 * 3600), 'queued');
+        $this->addEvent($id, 'queued', 'retry-1-aa', -19 * 3600);
+        $this->assertSame(1, $this->reconciler()->run());
+    }
+
+    public function test_other_statuses_are_never_touched(): void
+    {
+        $ids = [];
+        foreach (['delivered', 'deferred', 'bounced', 'failed', 'suppressed'] as $s) $ids[$s] = $this->msg($this->stamp(-30 * 3600), $s);
+        $this->assertSame(0, $this->reconciler()->run());
+        foreach ($ids as $s => $id) $this->assertSame($s, $this->statusOf($id));
+    }
+
+    public function test_running_twice_is_a_no_op_the_second_time(): void
+    {
+        $this->msg($this->stamp(-20 * 3600), 'queued');
+        $this->assertSame(1, $this->reconciler()->run());
+        $this->assertSame(0, $this->reconciler()->run());
+    }
+
+    public function test_the_update_is_answered_by_the_status_created_index(): void
+    {
+        $sql = "EXPLAIN QUERY PLAN UPDATE messages SET status = 'failed', detail = 'never_handed_off', updated_at = ?
+                  WHERE status = 'queued' AND created_at < ?
+                    AND NOT EXISTS (SELECT 1 FROM message_events e WHERE e.message_id = messages.id AND e.kind != 'queued')";
+        $plan = implode("\n", array_column($this->db->all($sql, [$this->stamp(), $this->stamp(-14 * 3600)]), 'detail'));
+        $this->assertStringContainsString('idx_messages_status_created', $plan);
+    }
+}
