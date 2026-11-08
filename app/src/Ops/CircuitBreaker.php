@@ -1,5 +1,7 @@
 <?php // app/src/Ops/CircuitBreaker.php
 namespace App\Ops;
+use App\Support\Tx;
+use App\Webhooks\Emitter;
 use Kip\Database;
 
 /**
@@ -25,10 +27,12 @@ final class CircuitBreaker
     /** @var \Closure(): int */
     private \Closure $clock;
     private Settings $settings;
+    private Emitter $events;
 
     /** @param array<string, int|float> $config overrides for DEFAULTS */
-    public function __construct(private Database $db, private Alerts $alerts, array $config = [], ?callable $clock = null)
+    public function __construct(private Database $db, private Alerts $alerts, array $config = [], ?callable $clock = null, ?Emitter $events = null)
     {
+        $this->events = $events ?? new Emitter($db);
         $this->cfg = $config + self::DEFAULTS;
         $this->clock = $clock !== null ? \Closure::fromCallable($clock) : time(...);
         $this->settings = new Settings($db);
@@ -81,7 +85,11 @@ final class CircuitBreaker
                     ? sprintf('Bounce rate %s is over the %s limit.', self::pct($bounce), self::pct($pauseB))
                     : sprintf('Spam complaint rate %s is over the %s limit.', self::pct($complaint), self::pct($pauseC));
                 $reason = "$why $summary";
-                $this->db->query("UPDATE $table SET paused_at = ?, paused_reason = ? WHERE id = ? AND paused_at IS NULL", [gmdate('Y-m-d H:i:s', $now), $reason, $id]);
+                // The event is written in the same transaction as the pause, and only when this run changed the row.
+                Tx::run($this->db, function () use ($table, $id, $reason, $now) {
+                    $changed = $this->db->query("UPDATE $table SET paused_at = ?, paused_reason = ? WHERE id = ? AND paused_at IS NULL", [gmdate('Y-m-d H:i:s', $now), $reason, $id])->rowCount();
+                    if ($changed === 1 && $table === 'domains') $this->events->emit('domain.paused', $id, null, ['reason' => $reason]);
+                });
                 $this->alerts->report($alertKey, Alerts::FAIL, "$title was paused automatically",
                     "$reason\nNothing more will be sent for it until you check why and run: kipsend resume $kind $name");
                 return ['kind' => $kind, 'name' => $name, 'state' => 'paused', 'detail' => $reason];

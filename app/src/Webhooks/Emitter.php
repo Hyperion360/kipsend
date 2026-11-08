@@ -14,6 +14,7 @@ final class Emitter
     public const EVENTS = [
         'message.delivered', 'message.deferred', 'message.bounced', 'message.expired',
         'message.complained', 'message.suppressed', 'suppression.added', 'suppression.removed',
+        'domain.paused', 'domain.dns_failed',
     ];
 
     /** @var array<int,string> domain id => name, so a batch looks each domain up once */

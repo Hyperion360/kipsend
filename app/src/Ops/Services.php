@@ -285,10 +285,21 @@ final class Services
             return implode("\n", $t);
         };
         $title = "DNS for $name";
+        $prev = $this->db->one('SELECT state FROM alerts WHERE "key" = ?', ["dns:$name"])['state'] ?? null;
         if ($bad('fail') !== []) $this->alerts()->report("dns:$name", Alerts::FAIL, "$title is broken", $lines($bad('fail') + $bad('warn')));
         elseif ($bad('warn') !== []) $this->alerts()->report("dns:$name", Alerts::WARN, "$title needs attention", $lines($bad('warn')));
         elseif ($bad('unknown') === []) $this->alerts()->report("dns:$name", Alerts::OK, $title, "All checks for $name pass.");
         // Only lookups that could not finish: say nothing, a flaky resolver is not a broken record.
+
+        // Tell webhook endpoints once, on the change into FAIL. The alert row is the state change; the emit is a single insert.
+        if ($bad('fail') !== [] && $prev !== Alerts::FAIL) {
+            $id = (int) ($this->db->one('SELECT id FROM domains WHERE name = ?', [$name])['id'] ?? 0);
+            if ($id > 0) {
+                (new \App\Webhooks\Emitter($this->db))->emit('domain.dns_failed', $id, null, [
+                    'checks' => array_values(array_map(fn($r) => ['name' => $r->name, 'message' => $r->message], $bad('fail'))),
+                ]);
+            }
+        }
     }
 
     private function serverChecks(): string

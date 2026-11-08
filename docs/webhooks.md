@@ -29,6 +29,8 @@ Run one copy only.
 | `message.suppressed` | A recipient was skipped at send time because the address is on the do-not-send list. Nothing was sent. |
 | `suppression.added` | An address was added to the do-not-send list by a bounce, a complaint, a run of soft failures or a one-click unsubscribe. |
 | `suppression.removed` | An address left the list: removed in the dashboard, lifted by a later delivery (soft bounce), or expired. |
+| `domain.paused` | The automatic safety stop paused a sending domain because its bounce or complaint rate went over the limit. `data.reason` says why. |
+| `domain.dns_failed` | A scheduled DNS check found a required record broken on an active domain. Sent once when it turns bad, not on every check. `data.checks` lists what failed. |
 | `webhook.test` | Sent only by the Send Test Event button, to that webhook alone. |
 
 An event is recorded in the same database transaction as the change it describes, so you never hear about something that did not happen. A new webhook only receives events that happen after it was created. Events that happen while a webhook is switched off are not sent to it later.
