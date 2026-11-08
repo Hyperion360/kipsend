@@ -173,6 +173,7 @@ final class Services
                 'throttle' => fn() => $this->runThrottle(),
                 'blocklist_recheck' => fn() => $this->recheckBlocklists(),
                 'reconcile_queued' => fn() => $this->reconcileQueued(),
+                'purge_idempotency' => fn() => (new \App\Mail\Idempotency($this->db, $this->clock()))->purgeExpired() . ' removed',
             ],
             'sixhourly' => [
                 'domain_checks' => fn() => $this->domainChecks(),

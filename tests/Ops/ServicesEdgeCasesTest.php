@@ -71,7 +71,7 @@ final class ServicesEdgeCasesTest extends OpsTestCase
     {
         $t = $this->services()->tasks();
         $this->assertSame(['hourly', 'sixhourly', 'daily'], array_keys($t));
-        $this->assertSame(['purge_suppressions', 'suppress_map', 'bounce_domains', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck', 'reconcile_queued'], array_keys($t['hourly']));
+        $this->assertSame(['purge_suppressions', 'suppress_map', 'bounce_domains', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck', 'reconcile_queued', 'purge_idempotency'], array_keys($t['hourly']));
         $this->assertSame(['domain_checks', 'server_checks'], array_keys($t['sixhourly']));
     }
 
@@ -242,6 +242,16 @@ final class ServicesEdgeCasesTest extends OpsTestCase
         $ins('old', 86401);
         $this->assertSame('1 removed', $this->job($this->services(), 'hourly', 'purge_dns_cache'));
         $this->assertSame(2, (int) $this->db->one('SELECT COUNT(*) n FROM dns_cache')['n']);
+    }
+
+    public function test_the_hourly_purge_removes_idempotency_keys_older_than_a_day(): void
+    {
+        $ins = fn (string $k, int $age) => $this->db->query('INSERT INTO idempotency_keys (api_key_id, idem_key, request_hash, created_at) VALUES (1, ?, ?, ?)', [$k, 'h', gmdate('Y-m-d H:i:s', $this->now - $age)]);
+        $ins('young', 86399);
+        $ins('edge', 86400);
+        $ins('old', 86401);
+        $this->assertSame('1 removed', $this->job($this->services(), 'hourly', 'purge_idempotency'));
+        $this->assertSame(2, (int) $this->db->one('SELECT COUNT(*) n FROM idempotency_keys')['n']);
     }
 
     public function test_database_maintenance_runs_the_file_upkeep_only_on_sundays_utc(): void
