@@ -66,8 +66,10 @@ final class V1Controller
         return self::json($out);
     }
 
-    /** @param array<array-key,mixed> $data */
-    /** @param array<string,string> $headers */
+    /**
+     * @param array<array-key,mixed> $data
+     * @param array<string,string> $headers
+     */
     private static function json(array $data, int $status = 200, array $headers = []): Response
     {
         return new Response(json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $status, ['Content-Type' => 'application/json'] + $headers);
