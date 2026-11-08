@@ -26,10 +26,12 @@ final class V1Controller
             if ($replay !== null) return new Response($replay, 202, ['Content-Type' => 'application/json', 'Idempotent-Replayed' => 'true']);
             try {
                 $body = json_encode($this->service->send($key, $in), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-            } catch (\Throwable $t) {
+            } catch (ApiError $e) {
+                // Every ApiError in send() fires before anything is handed to the mail server.
                 $this->idempotency->release($keyId, $idem); // a fixed retry may go through
-                throw $t;
+                throw $e;
             }
+            // Any other failure may come after delivery: the row stays reserved, so a retry gets 409, never a second send.
             $this->idempotency->complete($keyId, $idem, $body);
             return new Response($body, 202, ['Content-Type' => 'application/json']);
         } catch (ApiError $e) {

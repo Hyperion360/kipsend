@@ -89,12 +89,44 @@ final class V1IdempotencyTest extends TestCase
     {
         $body = json_encode($this->mail(), JSON_UNESCAPED_SLASHES);
         $this->db->query('INSERT INTO idempotency_keys (api_key_id, idem_key, request_hash, created_at) VALUES (?,?,?,?)',
-            [1, 'abc-1', hash('sha256', $body), gmdate('Y-m-d H:i:s')]);
+            [(int) $this->db->one('SELECT id FROM api_keys ORDER BY id LIMIT 1')['id'], 'abc-1', hash('sha256', $body), gmdate('Y-m-d H:i:s')]);
         $res = $this->client->postJson('/v1/send', $body, $this->headers('abc-1'));
         $this->assertSame(409, $res->status);
         $this->assertSame('idempotency_in_progress', json_decode($res->body, true)['error']['code']);
         $this->assertSame('2', $res->headers['Retry-After'] ?? null);
         $this->assertSame(0, $this->rows());
+    }
+
+    public function test_a_failure_after_delivery_keeps_the_key_reserved_so_a_retry_cannot_send_twice(): void
+    {
+        // Delivers every recipient except bad@dest.test, which fails; recording that failure then blows up, after one real handoff.
+        $script = $this->spool . '/flaky-sendmail';
+        file_put_contents($script, "#!/bin/sh\ncase \"\$*\" in *bad@dest.test*) cat >/dev/null; exit 1;; esac\nexec " . dirname(__DIR__, 2) . "/bin/fake-sendmail \"\$@\"\n");
+        chmod($script, 0755);
+        $app = new App(['env' => 'dev', 'db' => ['dsn' => 'sqlite::memory:'], 'app_dir' => dirname(__DIR__, 2) . '/app',
+            'controller_namespace' => 'App\\Controllers\\', 'views' => dirname(__DIR__, 2) . '/app/views']);
+        $this->db = $app->container->make(Database::class);
+        foreach (glob(dirname(__DIR__, 2) . '/app/migrations/*.php') as $f) (require $f)->up($this->db);
+        $app->container->instance(Sendmail::class, new Sendmail($script));
+        $app->container->instance(RecipientDomains::class, new RecipientDomains($this->db, fn(string $d, string $t): ?array => $t === 'MX' ? ['mx.' . $d] : []));
+        $this->db->query("INSERT INTO domains (name, bounce_domain, status, created_at) VALUES ('example.com','bounces.example.com','active','2026-01-01 00:00:00')");
+        $key = (new ApiKeys($this->db))->create('a', null, 5);
+        $this->db->query("CREATE TRIGGER boom BEFORE UPDATE ON messages WHEN NEW.status = 'failed' BEGIN SELECT RAISE(ABORT, 'boom'); END");
+        $client = new TestClient($app);
+        $mail = ['to' => ['ok@dest.test', 'bad@dest.test']] + $this->mail();
+        $h = ['authorization' => 'Bearer ' . $key, 'idempotency-key' => 'abc-1'];
+
+        $first = $client->postJson('/v1/send', $mail, $h);
+        $this->assertSame(500, $first->status);
+        $this->assertSame(1, $this->spooled());
+        $row = $this->db->one("SELECT response FROM idempotency_keys WHERE idem_key = 'abc-1'");
+        $this->assertNotNull($row, 'the reservation survives');
+        $this->assertNull($row['response']);
+
+        $retry = $client->postJson('/v1/send', $mail, $h);
+        $this->assertSame(409, $retry->status);
+        $this->assertSame('idempotency_in_progress', json_decode($retry->body, true)['error']['code']);
+        $this->assertSame(1, $this->spooled(), 'the retry sent nothing more');
     }
 
     public function test_a_malformed_key_is_422(): void
