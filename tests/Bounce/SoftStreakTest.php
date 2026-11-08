@@ -47,6 +47,14 @@ final class SoftStreakTest extends BounceTestCase
         $this->assertSame('soft_bounce', $this->reason());
     }
 
+    public function test_deferrals_that_blame_our_reputation_never_count_against_the_address(): void
+    {
+        foreach (['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'] as $d) {
+            $this->attempt("$d 10:00:00", 'deferred', '4.7.28');
+        }
+        $this->assertNull($this->reason(), 'a provider throttling our IP is not the recipient\'s fault');
+    }
+
     public function test_four_failures_spread_over_many_days_do_not_suppress(): void
     {
         foreach (['2026-10-01', '2026-10-10', '2026-10-20', '2026-10-30'] as $d) $this->attempt("$d 10:00:00");

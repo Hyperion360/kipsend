@@ -193,13 +193,14 @@ final class LogProcessor
 
     /**
      * Five soft failures in a row (no delivery between them) spread over at
-     * least three days. One bad afternoon of retries must not suppress anyone.
+     * least three days. One bad afternoon of retries must not suppress anyone,
+     * and deferrals that blame our own sending reputation (4.7.x) never count.
      */
     private function checkSoftStreak(string $email, array &$r): void
     {
         $row = $this->db->one(
             "SELECT COUNT(*) AS n, MIN(event_at) AS first_at, MAX(event_at) AS last_at FROM message_events
-             WHERE recipient = ? AND kind IN ('deferred','expired')
+             WHERE recipient = ? AND kind IN ('deferred','expired') AND reputation = 0
                AND id > COALESCE((SELECT MAX(id) FROM message_events WHERE recipient = ? AND kind = 'sent'), 0)",
             [$email, $email]
         );
