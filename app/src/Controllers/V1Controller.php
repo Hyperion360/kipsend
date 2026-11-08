@@ -20,7 +20,7 @@ final class V1Controller
             if ($in === null) throw new ApiError(400, 'invalid_json', 'The request body must be a JSON object.');
             return self::json($this->service->send($key, $in), 202);
         } catch (ApiError $e) {
-            return self::json(['error' => ['code' => $e->errorCode, 'message' => $e->getMessage()] + ($e->details !== [] ? ['details' => $e->details] : [])], $e->status);
+            return self::json(['error' => ['code' => $e->errorCode, 'message' => $e->getMessage()] + ($e->details !== [] ? ['details' => $e->details] : [])], $e->status, $e->headers);
         }
     }
 
@@ -51,8 +51,9 @@ final class V1Controller
     }
 
     /** @param array<array-key,mixed> $data */
-    private static function json(array $data, int $status = 200): Response
+    /** @param array<string,string> $headers */
+    private static function json(array $data, int $status = 200, array $headers = []): Response
     {
-        return new Response(json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $status, ['Content-Type' => 'application/json']);
+        return new Response(json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $status, ['Content-Type' => 'application/json'] + $headers);
     }
 }

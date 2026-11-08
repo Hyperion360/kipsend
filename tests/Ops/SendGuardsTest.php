@@ -50,6 +50,22 @@ final class SendGuardsTest extends OpsTestCase
         $this->assertStringContainsString('Too many bounces.', $body['error']['message']);
     }
 
+    public function test_a_paused_key_answers_503_with_a_retry_after_header(): void
+    {
+        $this->db->query("UPDATE api_keys SET paused_at = '2026-11-07 00:00:00', paused_reason = 'Too many bounces.'");
+        $res = $this->client->postJson('/v1/send', ['from' => 'hi@example.com', 'to' => 'a@dest.test', 'subject' => 'Hello', 'text' => 'Hi'], ['authorization' => 'Bearer ' . $this->key]);
+        $this->assertSame(503, $res->status);
+        $this->assertSame('900', $res->headers['Retry-After'] ?? null);
+    }
+
+    public function test_a_paused_domain_answers_503_with_a_retry_after_header(): void
+    {
+        $this->db->query("UPDATE domains SET paused_at = '2026-11-07 00:00:00', paused_reason = 'bounce rate'");
+        $res = $this->client->postJson('/v1/send', ['from' => 'hi@example.com', 'to' => 'a@dest.test', 'subject' => 'Hello', 'text' => 'Hi'], ['authorization' => 'Bearer ' . $this->key]);
+        $this->assertSame(503, $res->status);
+        $this->assertSame('900', $res->headers['Retry-After'] ?? null);
+    }
+
     public function test_the_warmup_cap_returns_429_when_the_days_count_would_pass_it(): void
     {
         (new WarmUp($this->db))->set(2);

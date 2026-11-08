@@ -12,6 +12,8 @@ use Kip\Database;
  */
 final class SendService
 {
+    /** Seconds a client should wait before retrying a paused key or domain; the breaker runs hourly. */
+    public const PAUSED_RETRY_AFTER = 900;
     private const MAX_RECIPIENTS = 50;
     private const MIN_ROW_CEILING = 1000;
     private const ROW_CEILING_FACTOR = 5;
@@ -71,10 +73,10 @@ final class SendService
 
         // A tripped circuit breaker refuses new mail until an operator resumes it.
         if (($domain['paused_at'] ?? null) !== null) {
-            throw new ApiError(503, 'sending_paused', "Sending for '$domainName' is paused: " . ($domain['paused_reason'] ?? 'an operator paused it.'));
+            throw new ApiError(503, 'sending_paused', "Sending for '$domainName' is paused: " . ($domain['paused_reason'] ?? 'an operator paused it.'), [], ['Retry-After' => (string) self::PAUSED_RETRY_AFTER]);
         }
         if (($key['paused_at'] ?? null) !== null) {
-            throw new ApiError(503, 'sending_paused', 'Sending for this API key is paused: ' . ($key['paused_reason'] ?? 'an operator paused it.'));
+            throw new ApiError(503, 'sending_paused', 'Sending for this API key is paused: ' . ($key['paused_reason'] ?? 'an operator paused it.'), [], ['Retry-After' => (string) self::PAUSED_RETRY_AFTER]);
         }
 
         $recipients = self::recipients($in['to'] ?? null);
