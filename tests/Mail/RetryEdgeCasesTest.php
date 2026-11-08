@@ -177,6 +177,8 @@ final class RetryEdgeCasesTest extends OpsTestCase
     public function test_the_warm_up_cap_allows_the_last_slot_and_refuses_the_one_after(): void
     {
         $pid = $this->stored(); // a failed row does not count against the cap
+        // Retry reads the real clock for "today", so this row must be created today in real time too.
+        $this->db->query('UPDATE messages SET created_at = ? WHERE public_id = ?', [gmdate('Y-m-d H:i:s'), $pid]);
         (new Settings($this->db))->set('warmup_cap', '3');
         $this->msg(gmdate('Y-m-d H:i:s'), 'delivered');
         $this->msg(gmdate('Y-m-d H:i:s'), 'queued');
