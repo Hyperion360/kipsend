@@ -1,13 +1,13 @@
 <?php // app/src/Controllers/V1Controller.php
 namespace App\Controllers;
-use App\Mail\{ApiError, ApiKeys, SendService};
+use App\Mail\{ApiError, ApiKeys, Idempotency, SendService};
 use Kip\{Database, Http\Request, Http\Response};
 use Kip\Routing\{Json, Post};
 
 /** The bearer-token API: POST /v1/send, GET /v1/messages/{id}. */
 final class V1Controller
 {
-    public function __construct(private Request $request, private ApiKeys $keys, private SendService $service, private Database $db) {}
+    public function __construct(private Request $request, private ApiKeys $keys, private SendService $service, private Database $db, private Idempotency $idempotency) {}
 
     #[Post]
     #[Json]
@@ -18,7 +18,20 @@ final class V1Controller
             if ($key === null) throw new ApiError(401, 'unauthorized', 'Send a valid API key as: Authorization: Bearer ks_...');
             $in = $this->request->json();
             if ($in === null) throw new ApiError(400, 'invalid_json', 'The request body must be a JSON object.');
-            return self::json($this->service->send($key, $in), 202);
+            $idem = $this->request->header('idempotency-key');
+            if ($idem === null || $idem === '') return self::json($this->service->send($key, $in), 202);
+            // Only now, after authentication and the body check, so an unauthenticated caller creates no rows.
+            $keyId = (int) $key['id'];
+            $replay = $this->idempotency->begin($keyId, $idem, $this->request->body);
+            if ($replay !== null) return new Response($replay, 202, ['Content-Type' => 'application/json', 'Idempotent-Replayed' => 'true']);
+            try {
+                $body = json_encode($this->service->send($key, $in), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            } catch (\Throwable $t) {
+                $this->idempotency->release($keyId, $idem); // a fixed retry may go through
+                throw $t;
+            }
+            $this->idempotency->complete($keyId, $idem, $body);
+            return new Response($body, 202, ['Content-Type' => 'application/json']);
         } catch (ApiError $e) {
             return self::json(['error' => ['code' => $e->errorCode, 'message' => $e->getMessage()] + ($e->details !== [] ? ['details' => $e->details] : [])], $e->status, $e->headers);
         }
