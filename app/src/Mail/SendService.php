@@ -12,7 +12,7 @@ use Kip\Database;
  */
 final class SendService
 {
-    /** Seconds a client should wait before retrying a paused key or domain; the breaker runs hourly. */
+    /** Seconds a client should wait before polling again after a paused key or domain; a suggested interval, not a promise the pause will have lifted (only an operator lifts it). */
     public const PAUSED_RETRY_AFTER = 900;
     private const MAX_RECIPIENTS = 50;
     private const MIN_ROW_CEILING = 1000;

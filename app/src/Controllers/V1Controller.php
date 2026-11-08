@@ -27,7 +27,8 @@ final class V1Controller
             try {
                 $body = json_encode($this->service->send($key, $in), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
             } catch (ApiError $e) {
-                // Every ApiError in send() fires before anything is handed to the mail server.
+                // No ApiError is thrown after a handoff (the two skip errors, recipient_suppressed and
+                // recipient_domain_invalid, record rows but send nothing), so a fixed retry is safe.
                 $this->idempotency->release($keyId, $idem); // a fixed retry may go through
                 throw $e;
             }

@@ -149,7 +149,7 @@ Branch on `code`. The `message` is for people and may change. The code `content_
 | 401 | `unauthorized` | The key is missing, wrong or revoked. |
 | 403 | `domain_not_allowed` | Your key is tied to a different sending domain. |
 | 404 | `not_found` | No message with that id for this key. |
-| 409 | `idempotency_in_progress` | A request with the same `Idempotency-Key` is still running. The response carries `Retry-After: 2`. If the 409 does not clear, the first attempt may have sent before it failed, so check `GET /v1/messages/{id}` or the dashboard before you try a new key. |
+| 409 | `idempotency_in_progress` | A request with the same `Idempotency-Key` is still running. The response carries `Retry-After: 2`. If the 409 does not clear, the first attempt may have sent before it failed, so check the Messages page in the dashboard before you try a new key. |
 | 422 | `idempotency_key_reused` | That `Idempotency-Key` was already used with a different body. |
 | 422 | `invalid_idempotency_key` | The key is not 1 to 128 characters from `A-Z a-z 0-9 . _ : -`. |
 | 422 | `invalid_from` | `from` is not a valid address. |
@@ -181,7 +181,7 @@ A request refused for any reason except `recipient_suppressed` and `recipient_do
 ## Good to Know
 
 - **Delivery is asynchronous.** `202` means the mail server has the message. The receiving server may bounce it minutes later. Read it back with `GET /v1/messages/{id}`, or subscribe to [webhooks](webhooks.md) and skip polling.
-- **Retry safely with `Idempotency-Key`.** Add the header `Idempotency-Key: <any unique token>` to `POST /v1/send`. A repeat within 24 hours returns the first answer and sends nothing (the response has `Idempotent-Replayed: true`). Without the header, a repeat sends again. The body must be identical byte for byte: the same JSON with different key order or whitespace is a different request and gets `422 idempotency_key_reused`. A key is kept for at least 24 hours (expired keys are purged hourly), so do not rely on an exact cutoff.
+- **Retry safely with `Idempotency-Key`.** Add the header `Idempotency-Key: <any unique token>` to `POST /v1/send`. A repeat within 24 hours returns the first answer and sends nothing (the response has `Idempotent-Replayed: true`). Without the header, a repeat sends again. The body must be identical byte for byte: the same JSON with different key order or whitespace is a different request and gets `422 idempotency_key_reused`. A key is kept for at least 24 hours (expired keys are purged hourly), so do not rely on an exact cutoff. The replayed body is the original answer, frozen: its `status` stays `queued` even after delivery, so read the current status with `GET /v1/messages/{id}` using the id in that body.
 - **One request, many messages.** Each address in `to` gets its own message and its own copy, so recipients never see each other.
 - **Addresses must be plain ASCII.** Addresses with non-ASCII characters (internationalized domain names or local parts) are refused with `invalid_to`, `invalid_from`, or `invalid_reply_to`, depending on the field. Convert a domain to its `xn--` form before sending.
 - **Blocked by a list?** If mail to a big provider starts failing, see the [blocklist runbook](blocklist-runbook.md).
