@@ -13,6 +13,8 @@ final class ClassifierTest extends TestCase
         yield 'sent' => ['sent', '2.0.0', 'ok', 'none', 'delivered', false, false, false];
         yield 'sent without dsn' => ['sent', null, null, 'none', 'delivered', false, false, false];
         yield 'user unknown' => ['bounced', '5.1.1', '550 no such user', 'hard', 'bounced', true, false, false];
+        yield 'other address status 5.1.0 suppressed' => ['bounced', '5.1.0', null, 'hard', 'bounced', true, false, false];
+        yield 'mailbox moved 5.1.6 suppressed' => ['bounced', '5.1.6', null, 'hard', 'bounced', true, false, false];
         yield 'bad domain 5.1.2' => ['bounced', '5.1.2', null, 'hard', 'bounced', true, false, false];
         yield 'recipient not found 5.1.10' => ['bounced', '5.1.10', 'RecipientNotFound', 'hard', 'bounced', true, false, false];
         yield 'account disabled' => ['bounced', '5.2.1', 'disabled', 'hard', 'bounced', true, false, false];

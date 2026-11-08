@@ -6,14 +6,16 @@ namespace App\Mail\Bounce;
  * Pure function of the Postfix status, the enhanced status code (DSN) and the
  * reply text.
  *
- * Why these rules: 5.1.1, 5.1.2, 5.1.10 and 5.2.1 say the address itself is
+ * Why these rules: 5.1.0, 5.1.1, 5.1.2, 5.1.6, 5.1.10 and 5.2.1 say the address itself is
  * dead, so one occurrence is enough to stop sending. 5.2.2 (mailbox full),
  * other 5.4.x (routing) and 5.7.x (policy, blocklists) describe the message or
- * our own reputation, so they fail the message but never blame the address.
+ * our own reputation, so they fail the message but never blame the address. 5.1.3 (bad syntax)
+ * is excluded on purpose: it can be our own bug and must not blacklist a
+ * real person.
  */
 final class Classifier
 {
-    private const DEAD_ADDRESS = ['5.1.1', '5.1.2', '5.1.10', '5.2.1'];
+    private const DEAD_ADDRESS = ['5.1.0', '5.1.1', '5.1.2', '5.1.6', '5.1.10', '5.2.1'];
     private const NO_SUCH_DOMAIN = '/host or domain name not found|domain not found|no such domain|nxdomain|name service error.*host not found/i';
 
     /** True for a well-formed enhanced status code such as 5.1.1. */
