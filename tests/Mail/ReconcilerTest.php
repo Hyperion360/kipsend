@@ -45,6 +45,15 @@ final class ReconcilerTest extends OpsTestCase
         $this->assertSame(1, $this->reconciler()->run());
     }
 
+    public function test_a_just_retried_row_with_an_old_created_at_is_left_alone(): void
+    {
+        $id = $this->msg($this->stamp(-30 * 3600), 'queued');
+        $this->db->query('UPDATE messages SET updated_at = ? WHERE id = ?', [$this->stamp(-3600), $id]);
+        $this->addEvent($id, 'queued', 'retry-1-aa', -3600);
+        $this->assertSame(0, $this->reconciler()->run());
+        $this->assertSame('queued', $this->statusOf($id));
+    }
+
     public function test_other_statuses_are_never_touched(): void
     {
         $ids = [];
@@ -62,10 +71,7 @@ final class ReconcilerTest extends OpsTestCase
 
     public function test_the_update_is_answered_by_the_status_created_index(): void
     {
-        $sql = "EXPLAIN QUERY PLAN UPDATE messages SET status = 'failed', detail = 'never_handed_off', updated_at = ?
-                  WHERE status = 'queued' AND created_at < ?
-                    AND NOT EXISTS (SELECT 1 FROM message_events e WHERE e.message_id = messages.id AND e.kind != 'queued')";
-        $plan = implode("\n", array_column($this->db->all($sql, [$this->stamp(), $this->stamp(-14 * 3600)]), 'detail'));
+        $plan = implode("\n", array_column($this->db->all('EXPLAIN QUERY PLAN ' . Reconciler::SQL, [$this->stamp(), $this->stamp(-14 * 3600), $this->stamp(-14 * 3600)]), 'detail'));
         $this->assertStringContainsString('idx_messages_status_created', $plan);
     }
 }

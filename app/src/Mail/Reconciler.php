@@ -12,17 +12,18 @@ final class Reconciler
 {
     public const GRACE_SECONDS = 14 * 3600;
 
+    /** updated_at too: a manual retry requeues an old row and must get a fresh grace period. */
+    public const SQL = "UPDATE messages SET status = 'failed', detail = 'never_handed_off', updated_at = ?
+              WHERE status = 'queued' AND created_at < ? AND updated_at < ?
+                AND NOT EXISTS (SELECT 1 FROM message_events e WHERE e.message_id = messages.id AND e.kind != 'queued')";
+
     public function __construct(private Database $db, private \Closure $clock) {}
 
     /** @return int rows marked failed */
     public function run(): int
     {
         $at = ($this->clock)();
-        return $this->db->query(
-            "UPDATE messages SET status = 'failed', detail = 'never_handed_off', updated_at = ?
-              WHERE status = 'queued' AND created_at < ?
-                AND NOT EXISTS (SELECT 1 FROM message_events e WHERE e.message_id = messages.id AND e.kind != 'queued')",
-            [gmdate('Y-m-d H:i:s', $at), gmdate('Y-m-d H:i:s', $at - self::GRACE_SECONDS)]
-        )->rowCount();
+        $cutoff = gmdate('Y-m-d H:i:s', $at - self::GRACE_SECONDS);
+        return $this->db->query(self::SQL, [gmdate('Y-m-d H:i:s', $at), $cutoff, $cutoff])->rowCount();
     }
 }
