@@ -23,13 +23,20 @@ final class Idempotency
         }
         $hash = hash('sha256', $body);
         $stamp = gmdate('Y-m-d H:i:s', ($this->clock)());
-        $inserted = $this->db->query(
-            'INSERT OR IGNORE INTO idempotency_keys (api_key_id, idem_key, request_hash, created_at) VALUES (?,?,?,?)',
-            [$apiKeyId, $key, $hash, $stamp]
-        )->rowCount();
-        if ($inserted === 1) return null;
-        $row = $this->db->one('SELECT request_hash, response FROM idempotency_keys WHERE api_key_id = ? AND idem_key = ?', [$apiKeyId, $key]);
-        if ($row === null) return null; // purged between the two statements: treat as first use
+        // The row can vanish between the INSERT and the SELECT (the first request released it, or a purge ran).
+        // Then this request is the first use after all, so reserve again rather than send with no reservation.
+        for ($attempt = 0; $attempt < 3; $attempt++) {
+            $inserted = $this->db->query(
+                'INSERT OR IGNORE INTO idempotency_keys (api_key_id, idem_key, request_hash, created_at) VALUES (?,?,?,?)',
+                [$apiKeyId, $key, $hash, $stamp]
+            )->rowCount();
+            if ($inserted === 1) return null;
+            $row = $this->db->one('SELECT request_hash, response FROM idempotency_keys WHERE api_key_id = ? AND idem_key = ?', [$apiKeyId, $key]);
+            if ($row !== null) break;
+        }
+        if ($row === null) {
+            throw new ApiError(409, 'idempotency_in_progress', 'A request with that Idempotency-Key is being processed. Retry shortly.', [], ['Retry-After' => '2']);
+        }
         if (!hash_equals($row['request_hash'], $hash)) {
             throw new ApiError(422, 'idempotency_key_reused', 'That Idempotency-Key was already used with a different request body.');
         }
