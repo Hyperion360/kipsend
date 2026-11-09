@@ -19,6 +19,7 @@ final class SendService
     private const ROW_CEILING_FACTOR = 5;
     private ContentScorer $scorer;
     private \Closure $warn;
+    private bool $handoffStarted = false;
     /** Largest message kept for a later retry; a bigger one is sent normally but cannot be retried. */
     public const RAW_KEEP_BYTES = 262144;
 
@@ -40,6 +41,12 @@ final class SendService
         $this->warn = $warn !== null ? \Closure::fromCallable($warn) : static function (string $m): void { error_log($m); };
     }
 
+    /** True once the last send() reached Postfix for any recipient; a failure after that point may have sent mail. */
+    public function handoffStarted(): bool
+    {
+        return $this->handoffStarted;
+    }
+
     private function assertUnderWarmupCap(int $adding): void
     {
         $cap = WarmUp::currentCap($this->db);
@@ -55,6 +62,7 @@ final class SendService
      */
     public function send(array $key, array $in): array
     {
+        $this->handoffStarted = false;
         [$fromName, $fromEmail] = self::parseFrom($in['from'] ?? null);
         $domainName = substr($fromEmail, strrpos($fromEmail, '@') + 1);
         $domain = $this->db->one('SELECT * FROM domains WHERE name = ?', [$domainName]);
@@ -182,6 +190,7 @@ final class SendService
                 continue;
             }
             try {
+                $this->handoffStarted = true;
                 $this->sendmail->deliver($envelope, [$to], $raw);
             } catch (\Throwable $e) {
                 $failed[$pid] = substr($e->getMessage(), 0, 300);

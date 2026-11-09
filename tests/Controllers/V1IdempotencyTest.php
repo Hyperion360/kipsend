@@ -129,6 +129,20 @@ final class V1IdempotencyTest extends TestCase
         $this->assertSame(1, $this->spooled(), 'the retry sent nothing more');
     }
 
+    public function test_a_crash_before_any_handoff_releases_the_key_so_a_retry_is_not_locked_out(): void
+    {
+        $this->db->query("CREATE TRIGGER boom BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'boom'); END");
+        $first = $this->client->postJson('/v1/send', $this->mail(), $this->headers('abc-9'));
+        $this->assertSame(500, $first->status);
+        $this->assertSame(0, $this->spooled());
+        $this->assertSame(0, (int) $this->db->one("SELECT COUNT(*) AS n FROM idempotency_keys WHERE idem_key = 'abc-9'")['n'], 'nothing was sent, so the key is free');
+
+        $this->db->query('DROP TRIGGER boom');
+        $retry = $this->client->postJson('/v1/send', $this->mail(), $this->headers('abc-9'));
+        $this->assertSame(202, $retry->status);
+        $this->assertSame(1, $this->spooled());
+    }
+
     public function test_a_malformed_key_is_422(): void
     {
         $res = $this->client->postJson('/v1/send', $this->mail(), $this->headers('bad key!'));

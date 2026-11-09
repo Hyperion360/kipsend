@@ -31,8 +31,12 @@ final class V1Controller
                 // recipient_domain_invalid, record rows but send nothing), so a fixed retry is safe.
                 $this->idempotency->release($keyId, $idem); // a fixed retry may go through
                 throw $e;
+            } catch (\Throwable $e) {
+                // Any other failure before the first handoff sent nothing, so free the key. After a handoff the row
+                // stays reserved: a retry gets 409, never a second send.
+                if (!$this->service->handoffStarted()) $this->idempotency->release($keyId, $idem);
+                throw $e;
             }
-            // Any other failure may come after delivery: the row stays reserved, so a retry gets 409, never a second send.
             $this->idempotency->complete($keyId, $idem, $body);
             return new Response($body, 202, ['Content-Type' => 'application/json']);
         } catch (ApiError $e) {
