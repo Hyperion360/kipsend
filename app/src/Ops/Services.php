@@ -286,12 +286,8 @@ final class Services
         };
         $title = "DNS for $name";
         $prev = $this->db->one('SELECT state FROM alerts WHERE "key" = ?', ["dns:$name"])['state'] ?? null;
-        if ($bad('fail') !== []) $this->alerts()->report("dns:$name", Alerts::FAIL, "$title is broken", $lines($bad('fail') + $bad('warn')));
-        elseif ($bad('warn') !== []) $this->alerts()->report("dns:$name", Alerts::WARN, "$title needs attention", $lines($bad('warn')));
-        elseif ($bad('unknown') === []) $this->alerts()->report("dns:$name", Alerts::OK, $title, "All checks for $name pass.");
-        // Only lookups that could not finish: say nothing, a flaky resolver is not a broken record.
-
-        // Tell webhook endpoints once, on the change into FAIL. The alert row is the state change; the emit is a single insert.
+        // Tell webhook endpoints once, on the change into FAIL. Emit before recording the state: if recording fails, the
+        // next run still sees the old state and emits again (a duplicate), never a lost event.
         if ($bad('fail') !== [] && $prev !== Alerts::FAIL) {
             $id = (int) ($this->db->one('SELECT id FROM domains WHERE name = ?', [$name])['id'] ?? 0);
             if ($id > 0) {
@@ -300,7 +296,12 @@ final class Services
                 ]);
             }
         }
+        if ($bad('fail') !== []) $this->alerts()->report("dns:$name", Alerts::FAIL, "$title is broken", $lines($bad('fail') + $bad('warn')));
+        elseif ($bad('warn') !== []) $this->alerts()->report("dns:$name", Alerts::WARN, "$title needs attention", $lines($bad('warn')));
+        elseif ($bad('unknown') === []) $this->alerts()->report("dns:$name", Alerts::OK, $title, "All checks for $name pass.");
+        // Only lookups that could not finish: say nothing, a flaky resolver is not a broken record.
     }
+
 
     private function serverChecks(): string
     {

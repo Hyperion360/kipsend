@@ -99,6 +99,14 @@ final class DomainEventsTest extends OpsTestCase
         $this->assertSame(1, $this->events('domain.dns_failed'), 'state unchanged: nothing new');
     }
 
+    public function test_the_event_survives_a_failure_while_recording_the_alert_state(): void
+    {
+        $this->db->query("CREATE TRIGGER no_alerts BEFORE INSERT ON alerts BEGIN SELECT RAISE(ABORT, 'boom'); END");
+        try { $this->checks($this->services()); $this->fail('recording the alert should have failed'); }
+        catch (\Throwable $e) { $this->assertStringContainsString('boom', $e->getMessage()); }
+        $this->assertSame(1, $this->events('domain.dns_failed'), 'emitted before the state write, so it is not lost');
+    }
+
     public function test_dns_that_stays_good_emits_nothing(): void
     {
         $this->publishAll();
