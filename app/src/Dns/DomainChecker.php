@@ -46,8 +46,15 @@ final class DomainChecker
         if (!$relay && $signing !== null && $next !== null) $out[] = $this->dkim('dkim_next', $name, $next);
         $out[] = $this->spf($name);
         // Receivers evaluate SPF on the envelope sender, which is the bounce domain.
-        $out[] = $this->spf($bounce, 'spf_bounce');
-        $out[] = $this->bounceMx($bounce);
+        if ($relay) {
+            // With SES, bounces return to Amazon (unless a custom MAIL FROM is set), so neither record is ours to check.
+            $note = 'Not needed with SES: bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.';
+            $out[] = new CheckResult('spf_bounce', CheckResult::PASS, $note);
+            $out[] = new CheckResult('bounce_mx', CheckResult::PASS, $note);
+        } else {
+            $out[] = $this->spf($bounce, 'spf_bounce');
+            $out[] = $this->bounceMx($bounce);
+        }
         $out[] = $this->dmarc($name);
         $out[] = $this->alignment($name, $bounce);
         return $out;

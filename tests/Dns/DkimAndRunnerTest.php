@@ -155,6 +155,17 @@ final class DkimAndRunnerTest extends TestCase
         ];
     }
 
+    public function test_pending_domain_activates_in_relay_mode_with_only_the_ses_spf_published(): void
+    {
+        $this->keys()->generate($this->domainId, 'example.test', 'ks202611');
+        $dns = (new FakeZone(['example.test' => ['TXT' => ['v=spf1 include:amazonses.com ~all']]]))->resolver();
+        $ses = new \App\Provider\ProviderConfig('ses');
+        $runner = new CheckRunner($this->db, new DomainChecker($dns, '192.0.2.10', 'mail.sender.test', $ses), new ServerChecker($dns, '192.0.2.10', 'mail.sender.test', ['p:25'], fn() => true, $ses));
+        $out = $runner->runDomain('example.test');
+        $this->assertTrue($out['activated']);
+        $this->assertSame('active', $this->db->one('SELECT status FROM domains')['status']);
+    }
+
     public function test_pending_domain_activates_when_dkim_spf_and_bounce_mx_pass(): void
     {
         $k = $this->keys()->generate($this->domainId, 'example.test', 'ks202611');

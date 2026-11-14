@@ -68,6 +68,11 @@ final class Records
         }
         $out[] = $row('dmarc', 'DMARC', '_dmarc.' . $name, 'TXT', "v=DMARC1; p=none; rua=mailto:postmaster@$name", 'Start in monitor mode (p=none). Move to p=quarantine once the reports look clean.');
         if ($ready) {
+            if ($relay) {
+                $out[] = $row('bounce_mx', 'Bounce MX', $bounce, 'MX', 'Not needed with SES', 'Not needed with SES. Bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.');
+                $out[] = $row('spf_bounce', 'Bounce SPF', $bounce, 'TXT', 'Not needed with SES', 'Not needed with SES. Bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.');
+                return $out;
+            }
             $out[] = $row('bounce_mx', 'Bounce MX', $bounce, 'MX', "10 $heloName.", 'Bounces for this domain are delivered to this server.');
             $out[] = $row('spf_bounce', 'Bounce SPF', $bounce, 'TXT', 'v=spf1 ' . (str_contains($serverIp, ':') ? 'ip6:' : 'ip4:') . $serverIp . ' -all', 'Receivers check SPF on the bounce address, so it needs its own record.');
         }

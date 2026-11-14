@@ -24,11 +24,41 @@ final class RelayModeDnsTest extends TestCase
 
     public function test_default_config_records_are_unchanged(): void
     {
-        $this->assertSame($this->rows(null), $this->rows(new ProviderConfig()));
-        $r = $this->rows(null);
-        $this->assertSame('v=spf1 ip4:192.0.2.10 -all', $r['spf']['value']);
-        $this->assertArrayHasKey('ptr', $r);
-        $this->assertArrayHasKey('dkim', $r);
+        $expected = [
+            'forward_dns | mail.sender.test | A | 192.0.2.10',
+            'ptr | 10.2.0.192.in-addr.arpa | PTR | mail.sender.test.',
+            'dkim | ks202611._domainkey.example.test | TXT | v=DKIM1; k=rsa; p=' . self::KEY,
+            'spf | example.test | TXT | v=spf1 ip4:192.0.2.10 -all',
+            'dmarc | _dmarc.example.test | TXT | v=DMARC1; p=none; rua=mailto:postmaster@example.test',
+            'bounce_mx | bounces.example.test | MX | 10 mail.sender.test.',
+            'spf_bounce | bounces.example.test | TXT | v=spf1 ip4:192.0.2.10 -all',
+        ];
+        foreach ([null, new ProviderConfig()] as $p) {
+            $rows = $p === null
+                ? Records::for(self::DOMAIN, self::KEYS, '192.0.2.10', 'mail.sender.test')
+                : Records::for(self::DOMAIN, self::KEYS, '192.0.2.10', 'mail.sender.test', $p);
+            $this->assertSame($expected, array_map(fn($r) => "{$r['check']} | {$r['host']} | {$r['type']} | {$r['value']}", $rows));
+        }
+    }
+
+    public function test_ses_marks_bounce_records_not_needed(): void
+    {
+        $r = $this->rows(new ProviderConfig('ses'));
+        foreach (['bounce_mx', 'spf_bounce'] as $c) {
+            $this->assertSame('Not needed with SES', $r[$c]['value']);
+            $this->assertStringContainsString('Not needed with SES', $r[$c]['note']);
+        }
+    }
+
+    public function test_ses_checker_passes_bounce_checks_as_not_needed_even_with_empty_dns(): void
+    {
+        $c = new DomainChecker((new FakeZone([]))->resolver(), '192.0.2.10', 'mail.sender.test', new ProviderConfig('ses'));
+        $out = [];
+        foreach ($c->check(self::DOMAIN, self::KEYS) as $x) $out[$x->name] = $x;
+        foreach (['bounce_mx', 'spf_bounce'] as $n) {
+            $this->assertSame('pass', $out[$n]->status);
+            $this->assertStringContainsString('Not needed with SES', $out[$n]->message);
+        }
     }
 
     public function test_ses_suggests_the_amazon_spf_include(): void

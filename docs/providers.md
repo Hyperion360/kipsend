@@ -101,7 +101,7 @@ Set these where Kipsend reads its environment, then reload the app.
 
 ## What Changes in the DNS Checks
 
-In relay mode, Amazon sends and signs the mail, so three checks stop making sense. The
+In relay mode, Amazon sends and signs the mail, so several checks stop making sense. The
 domain page and the checks adjust:
 
 - **SPF** should be `v=spf1 include:amazonses.com ~all`, not your server's address.
@@ -109,7 +109,12 @@ domain page and the checks adjust:
 - **The local OpenDKIM key** is marked "Not needed with SES". Publish the three Easy DKIM
   CNAME records SES shows for the domain instead. Kipsend cannot generate or check them.
 
-DMARC works the same as before.
+- **Bounce MX and bounce SPF** are marked "Not needed with SES". Bounces return to Amazon
+  unless you set a custom MAIL FROM domain in SES, so you do not publish a bounce MX or a
+  bounce SPF record for this server.
+
+DMARC works the same as before. A new domain activates once its SPF check passes, with no
+bounce records needed.
 
 ## Troubleshooting
 
