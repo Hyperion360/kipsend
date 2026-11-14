@@ -19,6 +19,15 @@ final class MessagesTest extends DashboardTestCase
         $this->assertStringContainsString('/messages/show/pub-bob-1', $body);
     }
 
+    public function test_the_accepted_status_can_be_filtered(): void
+    {
+        $this->seedMessage('pub-acc-1', 'carl@dest.test', 'accepted', '2026-11-04 10:00:00', 1, null, 'Relay note');
+        $body = $this->ok($this->admin->get('/messages', ['status' => 'accepted']));
+        $this->assertStringContainsString('carl@dest.test', $body);
+        $this->assertStringNotContainsString('bob@dest.test', $body);
+        $this->assertStringContainsString('<option value="accepted" selected>', $this->ok($this->admin->get('/messages', ['status' => 'accepted'])));
+    }
+
     public function test_filters_narrow_the_list(): void
     {
         $get = fn (array $q) => $this->ok($this->admin->get('/messages', $q));

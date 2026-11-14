@@ -16,7 +16,7 @@
     <nav aria-label="Main">
       <a href="/">Home</a>
       <?php if ($isAdmin ?? false): ?>
-      <?php foreach (['dashboard' => 'Overview', 'messages' => 'Messages', 'suppressions' => 'Suppressions', 'keys' => 'API Keys', 'domains' => 'Domains', 'webhooks' => 'Webhooks', 'settings' => 'Settings'] as $slug => $label): ?>
+      <?php foreach (['dashboard' => 'Overview', 'messages' => 'Messages', 'suppressions' => 'Suppressions', 'keys' => 'API Keys', 'domains' => 'Domains', 'webhooks' => 'Webhooks', 'provider' => 'Provider', 'settings' => 'Settings'] as $slug => $label): ?>
       <a href="/<?= $slug ?>"<?= ($current ?? '') === $slug ? ' aria-current="page"' : '' ?>><?= $label ?></a>
       <?php endforeach; ?>
       <a href="/admin">Admin</a>

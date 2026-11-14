@@ -6,7 +6,7 @@ use Kip\Database;
 final class MessageList
 {
     public const PER_PAGE = 25;
-    public const STATUSES = ['queued', 'delivered', 'deferred', 'bounced', 'expired', 'failed', 'suppressed'];
+    public const STATUSES = ['queued', 'accepted', 'delivered', 'deferred', 'bounced', 'expired', 'failed', 'suppressed'];
 
     public function __construct(private Database $db) {}
 

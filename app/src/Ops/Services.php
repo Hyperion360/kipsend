@@ -66,7 +66,7 @@ final class Services
         return $this->once('warmup', fn() => new WarmUp($this->db, (int) ($this->k['warmup_start'] ?? WarmUp::DEFAULT_START), (int) ($this->k['warmup_max'] ?? WarmUp::DEFAULT_MAX), $this->clock(), $this->alerts()));
     }
 
-    public function throttle(): Throttle { return $this->once('throttle', fn() => new Throttle($this->db, $this->alerts(), $this->k['postfix_dir'] ?? null, $this->clock())); }
+    public function throttle(): Throttle { return $this->once('throttle', fn() => new Throttle($this->db, $this->alerts(), $this->k['postfix_dir'] ?? null, $this->clock(), \App\Provider\ProviderConfig::fromConfig($this->k)->isRelay())); }
 
     public function blocklists(): Blocklists
     {
@@ -210,6 +210,7 @@ final class Services
     private function runThrottle(): string
     {
         $r = $this->throttle()->run();
+        if ($r['groups'] === []) return 'skipped, mail goes through a relay';
         return implode(', ', array_map(fn($g, $s) => "$g level {$s['level']}", array_keys($r['groups']), $r['groups'])) . ($r['written'] ? ', fragment rewritten' : '');
     }
 

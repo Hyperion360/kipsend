@@ -1,0 +1,114 @@
+<?php // tests/Provider/SetupReportTest.php
+namespace App\Tests\Provider;
+use App\Provider\{ProviderConfig, SetupReport};
+use PHPUnit\Framework\TestCase;
+
+final class SetupReportTest extends TestCase
+{
+    private const TOPIC = 'arn:aws:sns:us-east-1:123456789012:kipsend-events';
+    private const NOW = 1794000000; // 2026-11-06 fixed clock
+
+    private function ses(?string $topic = self::TOPIC, ?string $region = 'us-east-1'): ProviderConfig
+    {
+        return new ProviderConfig('ses', $topic, $region, 'kipsend');
+    }
+
+    private function row(string $v, int $ago = 0): array
+    {
+        return ['value' => $v, 'updated_at' => gmdate('Y-m-d H:i:s', self::NOW - $ago)];
+    }
+
+    /** @return array<string,array{ok:bool,title:string,fix:string}> keyed by title */
+    private function byTitle(array $checks): array
+    {
+        $out = [];
+        foreach ($checks as $c) $out[$c['title']] = $c;
+        return $out;
+    }
+
+    public function test_postfix_mode_has_nothing_to_check(): void
+    {
+        $this->assertSame([], SetupReport::build(new ProviderConfig(), [], 0, self::NOW));
+    }
+
+    public function test_a_healthy_setup_is_all_ok(): void
+    {
+        $status = ['subscription' => $this->row('confirmed', 900), 'last_event_at' => $this->row(gmdate('Y-m-d H:i:s', self::NOW - 300), 300)];
+        $checks = SetupReport::build($this->ses(), $status, 0, self::NOW);
+        $this->assertNotEmpty($checks);
+        foreach ($checks as $c) $this->assertTrue($c['ok'], $c['title'] . ': ' . $c['fix']);
+        $this->assertStringContainsString('5 minutes ago', $this->byTitle($checks)['Events Are Arriving']['fix']);
+    }
+
+    public function test_ses_with_no_topic_arn_is_a_fix_this(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->ses(null), [], 0, self::NOW));
+        $this->assertFalse($t['SNS Topic Is Set']['ok']);
+        $this->assertStringContainsString('KIPSEND_SES_TOPIC_ARN', $t['SNS Topic Is Set']['fix']);
+    }
+
+    public function test_a_region_mismatch_names_both_regions(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->ses('arn:aws:sns:us-west-2:123456789012:kipsend-events', 'us-east-1'), [], 0, self::NOW));
+        $this->assertFalse($t['Topic Region Matches SES Region']['ok']);
+        $this->assertStringContainsString('The topic is in us-west-2 but you said us-east-1. SES and SNS must be in the same region.', $t['Topic Region Matches SES Region']['fix']);
+    }
+
+    public function test_a_missing_ses_region_is_a_fix_this(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->ses(self::TOPIC, null), [], 0, self::NOW));
+        $this->assertFalse($t['Topic Region Matches SES Region']['ok']);
+        $this->assertStringContainsString('KIPSEND_SES_REGION', $t['Topic Region Matches SES Region']['fix']);
+    }
+
+    public function test_no_subscription_explains_how_to_subscribe(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->ses(), [], 0, self::NOW));
+        $this->assertFalse($t['Amazon Has Confirmed the Subscription']['ok']);
+        $this->assertStringContainsString('/events/ses', $t['Amazon Has Confirmed the Subscription']['fix']);
+        $this->assertStringContainsString('Cloudflare', $t['Amazon Has Confirmed the Subscription']['fix']);
+    }
+
+    public function test_a_failed_confirmation_is_not_ok(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->ses(), ['subscription' => $this->row('confirm_failed')], 0, self::NOW));
+        $this->assertFalse($t['Amazon Has Confirmed the Subscription']['ok']);
+        $this->assertStringContainsString('could not confirm', $t['Amazon Has Confirmed the Subscription']['fix']);
+    }
+
+    public function test_confirmed_but_no_events_names_the_configuration_set(): void
+    {
+        $t = $this->byTitle(SetupReport::build(new ProviderConfig('ses', self::TOPIC, 'us-east-1', 'my-set'), ['subscription' => $this->row('confirmed')], 0, self::NOW));
+        $this->assertTrue($t['Amazon Has Confirmed the Subscription']['ok']);
+        $this->assertFalse($t['Events Are Arriving']['ok']);
+        $this->assertStringContainsString('Subscribed but no events yet.', $t['Events Are Arriving']['fix']);
+        $this->assertStringContainsString('my-set', $t['Events Are Arriving']['fix']);
+    }
+
+    public function test_the_last_error_is_shown_verbatim_with_its_time(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->ses(), ['last_error' => $this->row('Bad <b>signature</b>', 60)], 0, self::NOW));
+        $this->assertFalse($t['Last Error from Amazon']['ok']);
+        $this->assertStringContainsString('Bad <b>signature</b>', $t['Last Error from Amazon']['fix']);
+        $this->assertStringContainsString(gmdate('Y-m-d H:i:s', self::NOW - 60), $t['Last Error from Amazon']['fix']);
+    }
+
+    public function test_stuck_accepted_messages_are_counted(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->ses(), [], 3, self::NOW));
+        $this->assertFalse($t['No Messages Are Stuck']['ok']);
+        $this->assertStringContainsString('3 messages were accepted by SES over an hour ago and have no outcome. Events are probably not arriving.', $t['No Messages Are Stuck']['fix']);
+        $one = $this->byTitle(SetupReport::build($this->ses(), [], 1, self::NOW));
+        $this->assertStringContainsString('1 message was accepted', $one['No Messages Are Stuck']['fix']);
+    }
+
+    public function test_titles_are_chicago_headline_case(): void
+    {
+        foreach (SetupReport::build($this->ses(), ['last_error' => $this->row('x')], 2, self::NOW) as $c) {
+            foreach (explode(' ', $c['title']) as $i => $w) {
+                if ($i > 0 && in_array($w, ['the', 'from', 'a', 'of', 'to', 'in', 'by'], true)) continue;
+                $this->assertMatchesRegularExpression('/^[A-Z]/', $w, $c['title']);
+            }
+        }
+    }
+}

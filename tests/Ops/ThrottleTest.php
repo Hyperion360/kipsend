@@ -12,9 +12,9 @@ final class ThrottleTest extends OpsTestCase
         $this->dir = $this->spool . '/postfix';
     }
 
-    private function throttle(?string $dir = 'default'): Throttle
+    private function throttle(?string $dir = 'default', bool $relay = false): Throttle
     {
-        return new Throttle($this->db, $this->alerts, $dir === 'default' ? $this->dir : $dir, fn() => $this->now);
+        return new Throttle($this->db, $this->alerts, $dir === 'default' ? $this->dir : $dir, fn() => $this->now, $relay);
     }
 
     /** $total attempts to the address in the last hour, $slow of them deferred with a slow-down code. */
@@ -27,6 +27,17 @@ final class ThrottleTest extends OpsTestCase
                 ? $this->event($id, 'deferred', $i % 2 ? '4.7.0' : '4.2.1', $at, 'soft', 1, $i % 2 ? 'said: 421-4.7.0 try later' : 'said: 421 4.2.1 slow down', "x@$domain")
                 : $this->event($id, 'sent', '2.0.0', $at, 'none', 0, '250 ok', "x@$domain");
         }
+    }
+
+    public function test_in_relay_mode_throttling_is_skipped_and_nothing_is_written(): void
+    {
+        $this->attempts('gmail.com', 30, 10);
+        $r = $this->throttle('default', true)->run();
+        $this->assertSame([], $r['groups']);
+        $this->assertFalse($r['written']);
+        $this->assertSame(0, $this->throttle()->levels()['google']);
+        $this->assertSame([], $this->emails());
+        $this->assertFileDoesNotExist($this->dir . '/kipsend-throttle.cf');
     }
 
     public function test_a_provider_over_20_percent_with_enough_attempts_steps_down_one_level(): void

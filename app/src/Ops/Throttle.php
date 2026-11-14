@@ -28,7 +28,7 @@ final class Throttle
     /** @var \Closure(): int */
     private \Closure $clock;
 
-    public function __construct(private Database $db, private Alerts $alerts, private ?string $postfixDir, ?callable $clock = null)
+    public function __construct(private Database $db, private Alerts $alerts, private ?string $postfixDir, ?callable $clock = null, private bool $relay = false)
     {
         $this->settings = new Settings($db);
         $this->clock = $clock !== null ? \Closure::fromCallable($clock) : time(...);
@@ -37,6 +37,8 @@ final class Throttle
     /** @return array{groups:array<string,array{level:int,clean:int,attempts:int,deferred:int,change:string}>,written:bool} */
     public function run(): array
     {
+        // Relay mode records no per-attempt delivery events (the provider owns pacing), so there is nothing to measure.
+        if ($this->relay) return ['groups' => [], 'written' => false];
         $since = gmdate('Y-m-d H:i:s', ($this->clock)() - 3600);
         $report = [];
         foreach (self::GROUPS as $group => $domains) {
