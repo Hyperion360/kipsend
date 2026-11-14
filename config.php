@@ -17,6 +17,11 @@ return [
     'session_cookie_samesite' => getenv('KIP_SESSION_SAMESITE') ?: 'Lax',
     'kipsend' => [
         'sendmail' => getenv('KIPSEND_SENDMAIL') ?: '/usr/sbin/sendmail',
+        // How mail leaves: 'postfix' (default, direct delivery) or 'ses' (relay through Amazon SES).
+        'provider' => getenv('KIPSEND_PROVIDER') ?: 'postfix',
+        'ses_topic_arn' => getenv('KIPSEND_SES_TOPIC_ARN') ?: null,
+        'ses_region' => getenv('KIPSEND_SES_REGION') ?: null,
+        'ses_config_set' => getenv('KIPSEND_SES_CONFIG_SET') ?: 'kipsend',
         // Signs unsubscribe links. Unset, requests with "unsubscribe": true are refused.
         'secret' => getenv('KIPSEND_SECRET') ?: null,
         // Optional content scorer: a class implementing App\Mail\Content\ContentScorer (docs/content-scoring.md).

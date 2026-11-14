@@ -20,6 +20,7 @@ $session = App\Mail\ApiSession::for($request, Kip\Session::lazy(new Kip\SessionS
 if (($refused = App\Ops\AdminGuard::refuse($request)) !== null) { $refused->send(); ob_end_flush(); exit; }
 $app = new Kip\App($config, $session);
 $app->container->instance(App\Mail\Sendmail::class, new App\Mail\Sendmail($config['kipsend']['sendmail']));
+$app->container->instance(App\Provider\ProviderConfig::class, App\Provider\ProviderConfig::fromConfig($config['kipsend']));
 // The hourly per-recipient cap comes from config, which the container cannot inject.
 $c = $app->container;
 // The signing secret and base URL come from config, which the container cannot inject.
