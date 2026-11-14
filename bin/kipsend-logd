@@ -27,7 +27,7 @@ $db = $app->container->make(Kip\Database::class);
 $suppressions = new App\Mail\Suppressions($db);
 $tailer = new App\Mail\Bounce\LogTailer(
     $path, $db,
-    new App\Mail\Bounce\LogProcessor($db, $suppressions),
+    new App\Mail\Bounce\LogProcessor($db, $suppressions, null, App\Provider\ProviderConfig::fromConfig($config['kipsend'])->isRelay()),
     new App\Mail\Bounce\LogParser(null, getenv('KIPSEND_LOG_TZ') ?: 'UTC'),
     App\Mail\Bounce\LogTailer::BATCH_LINES,
     (int) ($config['kipsend']['log_batch_pause_ms'] ?? App\Mail\Bounce\LogTailer::DEFAULT_BATCH_PAUSE_MS)

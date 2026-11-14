@@ -37,6 +37,8 @@ final class Classifier
             'bounced' => $class === '4'
                 ? new Verdict('soft', 'bounced', false, true, false, false)
                 : new Verdict('hard', 'bounced', self::deadAddress($dsn, $reply), false, false, self::reputation($dsn)),
+            // Relay mode: the provider took the message. Not a delivery, not a failure.
+            'accepted' => new Verdict('none', 'accepted', false, false, false, false),
             default => new Verdict('none', 'failed', false, false, false, false),
         };
     }

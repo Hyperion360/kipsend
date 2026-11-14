@@ -21,7 +21,7 @@ final class LogProcessor
 
     private Emitter $events;
 
-    public function __construct(private Database $db, private Suppressions $suppressions, ?Emitter $events = null)
+    public function __construct(private Database $db, private Suppressions $suppressions, ?Emitter $events = null, private bool $relayMode = false)
     {
         $this->events = $events ?? new Emitter($db);
     }
@@ -130,18 +130,21 @@ final class LogProcessor
 
     private function outcome(array $e, array &$msg, array &$stats, array &$soft, array &$r): void
     {
-        $v = Classifier::classify($e['kind'], $e['dsn'] ?? null, $e['reply'] ?? null);
+        $kind = $e['kind'];
+        // Relay mode: Postfix's "sent" only means the provider took the message. The provider's own event decides delivery.
+        if ($this->relayMode && $kind === 'sent' && !($e['provider'] ?? false)) $kind = 'accepted';
+        $v = Classifier::classify($kind, $e['dsn'] ?? null, $e['reply'] ?? null);
         $email = strtolower($msg['to_email']);
         $new = $this->db->query(
             'INSERT OR IGNORE INTO message_events (message_id, queue_id, recipient, kind, dsn, smtp_reply, relay, type, reputation, event_at, created_at)
              VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-            [$msg['id'], $e['qid'], $email, $e['kind'], $e['dsn'] ?? null, $e['reply'] ?? null, $e['relay'] ?? null,
+            [$msg['id'], $e['qid'], $email, $kind, $e['dsn'] ?? null, $e['reply'] ?? null, $e['relay'] ?? null,
              $v->type, $v->reputation ? 1 : 0, $e['ts'], gmdate('Y-m-d H:i:s')]
         )->rowCount();
         if ($new === 0) { $r['duplicates']++; return; }
         $r['events']++;
         // Written in this batch's transaction: the webhook event exists only if the outcome committed.
-        $name = match ($e['kind']) { 'sent' => 'delivered', 'deferred' => 'deferred', 'bounced' => 'bounced', 'expired' => 'expired', default => null };
+        $name = match ($kind) { 'sent' => 'delivered', 'deferred' => 'deferred', 'bounced' => 'bounced', 'expired' => 'expired', default => null };
         if ($name !== null) {
             $this->events->message("message.$name", $msg, [
                 'dsn' => $e['dsn'] ?? null, 'smtp_reply' => $e['reply'] ?? null, 'type' => $v->type,
@@ -155,9 +158,8 @@ final class LogProcessor
             $this->db->query('UPDATE messages SET status = ?, detail = ?, updated_at = ? WHERE id = ?', [$v->messageStatus, $detail, $e['ts'], $msg['id']]);
             $msg['status'] = $v->messageStatus;
         }
-        self::bump($stats, $e['ts'], (int) $msg['domain_id'], match ($e['kind']) {
-            'sent' => 'delivered', 'deferred' => 'deferred', default => 'bounced',
-        });
+        $col = match ($kind) { 'sent' => 'delivered', 'deferred' => 'deferred', 'accepted' => null, default => 'bounced' };
+        if ($col !== null) self::bump($stats, $e['ts'], (int) $msg['domain_id'], $col);
         if ($v->suppressNow) {
             $before = $this->suppressions->among([$email])[$email] ?? null;
             $this->suppressions->addPermanent($email, 'hard_bounce', 'bounce', $e['dsn'] ?? null, $e['reply'] ?? null);

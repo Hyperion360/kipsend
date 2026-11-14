@@ -26,7 +26,7 @@ final class Fmt
     {
         return match ($status) {
             'delivered', 'sent', 'active' => 'ok',
-            'queued', 'deferred', 'pending' => 'warn',
+            'queued', 'accepted', 'deferred', 'pending' => 'warn',
             'bounced', 'failed', 'expired', 'suppressed', 'complaint', 'disabled' => 'bad',
             default => 'mute',
         };
