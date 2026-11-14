@@ -32,7 +32,9 @@ final class SendTest extends TestCase
         $this->key = (new ApiKeys($this->db))->create('test', null, 5);
         $this->suppress = new Suppressions($this->db);
         $this->client = new TestClient($app);
+        $this->app = $app;
     }
+    private App $app;
     private Suppressions $suppress;
     /** @var array<string, array<string, list<string>|null>> per-domain record overrides: domain => type => answer */
     private array $dns = [];
@@ -312,6 +314,34 @@ final class SendTest extends TestCase
         $this->assertMatchesRegularExpression('/^Feedback-ID: \d+:example\.com:transactional:kipsend\r$/m', $raw);
         $res = $this->send(['headers' => ['Feedback-ID' => 'evil:x:y:z']]);
         $this->assertSame(422, $res->status);
+        $this->assertSame('header_not_allowed', $this->errorCode($res));
+    }
+
+    public function test_postfix_mode_adds_no_ses_or_kipsend_id_header(): void
+    {
+        $this->assertSame(202, $this->send()->status);
+        $raw = file_get_contents($this->spooled()[0]);
+        $this->assertStringNotContainsString('X-SES-', $raw);
+        $this->assertStringNotContainsString('X-Kipsend-Id', $raw);
+    }
+
+    public function test_relay_mode_adds_the_configuration_set_and_the_public_id(): void
+    {
+        $this->app->container->instance(\App\Provider\ProviderConfig::class, new \App\Provider\ProviderConfig('ses', null, 'us-east-1', 'ks'));
+        $res = $this->send();
+        $this->assertSame(202, $res->status);
+        $pid = json_decode($res->body, true)['messages'][0]['id'];
+        $raw = file_get_contents($this->spooled()[0]);
+        $this->assertStringContainsString("\r\nX-SES-CONFIGURATION-SET: ks\r\n", $raw);
+        $this->assertStringContainsString("\r\nX-Kipsend-Id: $pid\r\n", $raw);
+    }
+
+    public function test_a_caller_cannot_supply_x_kipsend_id(): void
+    {
+        $res = $this->send(['headers' => ['X-Kipsend-Id' => 'x']]);
+        $this->assertSame(422, $res->status);
+        $this->assertSame('header_not_allowed', $this->errorCode($res));
+        $res = $this->send(['headers' => ['X-SES-CONFIGURATION-SET' => 'evil']]);
         $this->assertSame('header_not_allowed', $this->errorCode($res));
     }
 

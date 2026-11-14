@@ -16,7 +16,7 @@ final class MessageBuilder
     private const MAX_HEADER_BYTES = 900;
 
     /**
-     * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int,feedback_id:string,unsubscribe?:array{url:string,mailto:string}} $m
+     * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int,feedback_id:string,unsubscribe?:array{url:string,mailto:string},extra?:array<string,string>} $m
      */
     public static function build(array $m): string
     {
@@ -44,6 +44,11 @@ final class MessageBuilder
         }
         // Set last and never from input, so a caller cannot override it.
         $h['Feedback-ID'] = $m['feedback_id'];
+        // Server-set headers (relay mode), never caller input: they skip ALLOWED_HEADERS but not the line-break guard.
+        foreach ($m['extra'] ?? [] as $name => $value) {
+            self::guard($name . $value);
+            $h[$name] = $value;
+        }
 
         $text = $m['text'];
         $html = $m['html'];

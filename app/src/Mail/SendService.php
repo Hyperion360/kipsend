@@ -34,6 +34,7 @@ final class SendService
         // Typed loosely on purpose: the container cannot autowire an interface, and a builtin type falls back to null.
         ?object $scorer = null,
         ?callable $warn = null,
+        private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig(),
     ) {
         if ($scorer !== null && !$scorer instanceof ContentScorer) throw new \InvalidArgumentException('The scorer must implement ' . ContentScorer::class . '.');
         $this->scorer = $scorer ?? new NullScorer();
@@ -159,6 +160,7 @@ final class SendService
                         'text' => $text, 'html' => $html, 'reply_to' => $replyTo, 'headers' => $extra,
                         'message_id' => $pid . '@' . $domainName, 'date' => $now,
                         'feedback_id' => MessageBuilder::feedbackId($key['id'], $domainName),
+                        'extra' => $this->provider->isRelay() ? ['X-SES-CONFIGURATION-SET' => $this->provider->configurationSet, 'X-Kipsend-Id' => $pid] : [],
                     ] + ($link !== null ? ['unsubscribe' => $link] : []));
                     $queued[$pid] = [$to, $raw, 'bounce+' . $pid . '@' . $domain['bounce_domain']];
                 }
