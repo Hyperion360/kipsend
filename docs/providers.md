@@ -36,10 +36,11 @@ Do these steps in the AWS console, in the region you will send from (for example
 3. **Add an SNS event destination to that configuration set.** Create an SNS topic, then
    point the destination at it for these event types: Send, Delivery, Bounce, Complaint,
    DeliveryDelay and Reject. Kipsend finds the message again through the `X-Kipsend-Id`
-   header, and SES puts that header into an event only when original headers are
-   included. Turn on the option to include original headers for the event destination
-   (and for the identity's notifications if you use them). Without it, events arrive but
-   Kipsend cannot match them to a message, so nothing is marked delivered or bounced.
+   header, which SES includes in the `mail.headers` of each event from a configuration
+   set. Do not rely on the identity-level notifications instead: they carry headers only
+   when "Include original headers" is turned on for that identity. If events arrive but
+   messages stay in "accepted", the setup page will say so, and the first thing to check
+   is that the event has `mail.headers` with `X-Kipsend-Id` in it.
 4. **Create SMTP credentials** in SES. These are separate from your normal AWS keys. You
    will put them in the Postfix password file below.
 5. **Request production access** so you can send to addresses you have not verified.
