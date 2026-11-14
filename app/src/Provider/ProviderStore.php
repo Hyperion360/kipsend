@@ -13,10 +13,16 @@ final class ProviderStore
     {
         $row = $this->db->one('SELECT pem FROM provider_certs WHERE url = ?', [$url]);
         if ($row !== null) return $row['pem'];
-        $pem = ($this->http ?? [self::class, 'download'])($url);
+        $pem = $this->fetch($url);
         if ($pem === null || !str_starts_with(ltrim($pem), '-----BEGIN CERTIFICATE-----') || strlen($pem) > 20000) return null;
         $this->db->query('INSERT OR REPLACE INTO provider_certs (url, pem, fetched_at) VALUES (?,?,?)', [$url, $pem, gmdate('Y-m-d H:i:s')]);
         return $pem;
+    }
+
+    /** One place that fetches, so tests (and nothing else) can swap the network out. */
+    public function fetch(string $url): ?string
+    {
+        return ($this->http ?? [self::class, 'download'])($url);
     }
 
     /** Public static so the subscription confirmation in EventsController reuses it. No redirects, short timeout, small cap. */

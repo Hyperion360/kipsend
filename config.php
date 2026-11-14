@@ -88,6 +88,8 @@ return [
         'oauth' => ['max' => 20, 'window' => 60],
         // /u/{token} takes unauthenticated POSTs from mail providers; cap each address.
         'u' => ['max' => 60, 'window' => 60],
+        // /events/ses takes signed SNS callbacks. SNS delivers bursts, so this is higher than 'u'.
+        'events' => ['max' => 300, 'window' => 60],
     ],
     'oauth' => ['probe' => true, 'providers' => [
         'google' => [

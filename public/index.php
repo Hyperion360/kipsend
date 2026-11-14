@@ -31,6 +31,12 @@ $c->instance(App\Mail\SendService::class, new App\Mail\SendService(
     $c->make(App\Mail\UnsubscribeTokens::class), null,
     App\Mail\Content\ScorerFactory::make($config['kipsend']['content_scorer'] ?? null, $config['kipsend']),
 ));
+// Events from the provider are applied in relay mode; the verifier reads signing certs through the store's cache.
+$c->instance(App\Mail\Bounce\LogProcessor::class, new App\Mail\Bounce\LogProcessor(
+    $c->make(Kip\Database::class), new App\Mail\Suppressions($c->make(Kip\Database::class)), null,
+    App\Provider\ProviderConfig::fromConfig($config['kipsend'])->isRelay()
+));
+$c->instance(App\Provider\SnsVerifier::class, new App\Provider\SnsVerifier([$c->make(App\Provider\ProviderStore::class), 'cert']));
 $c->instance(App\Ops\Services::class, new App\Ops\Services($c->make(Kip\Database::class), $config));
 $app->handle($request, $session)->send();
 ob_end_flush();
