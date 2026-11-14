@@ -23,6 +23,7 @@ final class ServerChecker
         private string $heloName,
         private array $probeHosts = self::DEFAULT_PROBES,
         ?callable $probe = null,
+        private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig(),
     ) {
         $this->probe = $probe !== null ? \Closure::fromCallable($probe) : self::socketProbe();
     }
@@ -36,6 +37,9 @@ final class ServerChecker
     private function ptr(): CheckResult
     {
         $ip = $this->serverIp;
+        if ($this->provider->isRelay()) {
+            return new CheckResult('ptr', CheckResult::PASS, 'Not needed with SES: Amazon sends the mail, so this server\'s reverse DNS does not matter.');
+        }
         $r = $this->dns->query(Records::reverseName($ip), 'PTR');
         if (Resolver::failed($r['status'])) return new CheckResult('ptr', CheckResult::UNKNOWN, "Could not look up the reverse DNS of $ip just now. Try again shortly.");
         $hosts = array_map(fn($h) => rtrim(strtolower($h), '.'), $r['records']);

@@ -1,6 +1,8 @@
 <?php // app/src/Dns/Records.php
 namespace App\Dns;
 
+use App\Provider\ProviderConfig;
+
 /**
  * The DNS records an operator must publish for one domain, spelled out. It
  * mirrors the values the checkers expect, so what the page shows is what the
@@ -13,8 +15,9 @@ final class Records
      * @param list<array{selector:string,public_key:string,status:string}> $keys the domain's dkim_keys rows
      * @return list<array{check:string,title:string,host:string,type:string,value:string,note:string,chunks:list<string>}>
      */
-    public static function for(array $domain, array $keys, string $serverIp, string $heloName): array
+    public static function for(array $domain, array $keys, string $serverIp, string $heloName, ?ProviderConfig $provider = null): array
     {
+        $relay = ($provider ?? new ProviderConfig())->isRelay();
         $name = strtolower($domain['name']);
         $bounce = strtolower($domain['bounce_domain']);
         $ready = $serverIp !== '' && $heloName !== '';
@@ -28,9 +31,16 @@ final class Records
         if ($ready) {
             $v6 = str_contains($serverIp, ':');
             $out[] = $row('forward_dns', 'Server Address (A)', $heloName, $v6 ? 'AAAA' : 'A', $serverIp, 'The name this server announces must point at its own address.');
-            $out[] = $row('ptr', 'Reverse DNS (PTR)', self::reverseName($serverIp), 'PTR', $heloName . '.', 'Set this at your hosting provider, not in your own DNS zone. It must match the server name above.');
+            $out[] = $relay
+                ? $row('ptr', 'Reverse DNS (PTR)', self::reverseName($serverIp), 'PTR', 'Not needed with SES', 'Not needed with SES. Amazon sends the mail from its own servers, so this server\'s reverse DNS does not matter.')
+                : $row('ptr', 'Reverse DNS (PTR)', self::reverseName($serverIp), 'PTR', $heloName . '.', 'Set this at your hosting provider, not in your own DNS zone. It must match the server name above.');
         }
 
+        if ($relay) {
+            // SES signs with its own Easy DKIM keys, which kipsend cannot generate. The local OpenDKIM key goes unused.
+            $out[] = $row('dkim', 'DKIM (Easy DKIM)', '<token>._domainkey.' . $name, 'CNAME', '<token>.dkim.amazonses.com', 'Not needed with SES for the local OpenDKIM key. Instead, publish the three Easy DKIM CNAME records SES shows for this domain in its console. kipsend cannot generate them.');
+            $keys = [];
+        }
         $active = null;
         $pending = null;
         $retired = null;
@@ -50,7 +60,9 @@ final class Records
             $out[] = $dkim('', 'DKIM (Old Key)', $retired, 'No longer signs. Leave it published for a few days so mail still in flight can be verified, then delete it.');
         }
 
-        if ($ready) {
+        if ($relay) {
+            $out[] = $row('spf', 'SPF', $name, 'TXT', 'v=spf1 include:amazonses.com ~all', 'If this name already has an SPF record, add include:amazonses.com to it instead of creating a second one.');
+        } elseif ($ready) {
             $ours = (str_contains($serverIp, ':') ? 'ip6:' : 'ip4:') . $serverIp;
             $out[] = $row('spf', 'SPF', $name, 'TXT', "v=spf1 $ours -all", 'If this name already has an SPF record, add ' . $ours . ' to it instead of creating a second one.');
         }

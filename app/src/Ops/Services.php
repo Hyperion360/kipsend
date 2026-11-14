@@ -105,11 +105,13 @@ final class Services
             $dns = $this->resolver();
             return new CheckRunner(
                 $this->db,
-                new DomainChecker($dns, $this->k['server_ip'], $this->k['helo_name']),
-                new ServerChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->k['probe_hosts'] ?? ServerChecker::DEFAULT_PROBES, $this->deps['probe'] ?? null),
+                new DomainChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->provider()),
+                new ServerChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->k['probe_hosts'] ?? ServerChecker::DEFAULT_PROBES, $this->deps['probe'] ?? null, $this->provider()),
             );
         });
     }
+
+    public function provider(): \App\Provider\ProviderConfig { return $this->once('provider', fn() => \App\Provider\ProviderConfig::fromConfig($this->k)); }
 
     public function dnsConfigured(): bool { return ($this->k['server_ip'] ?? '') !== '' && ($this->k['helo_name'] ?? '') !== ''; }
 

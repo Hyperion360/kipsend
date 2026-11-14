@@ -34,7 +34,7 @@ final class DomainsController
         }
         $server = $this->services->server();
         return $this->page->render('domains/show', 'domains', $found['domain']['name'], $found + [
-            'records' => Records::for($found['domain'], $found['keys'], $server['ip'], $server['helo']),
+            'records' => Records::for($found['domain'], $found['keys'], $server['ip'], $server['helo'], $this->services->provider()),
             'configured' => $this->services->dnsConfigured(),
         ]);
     }

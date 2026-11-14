@@ -15,6 +15,7 @@ final class DomainChecker
         private Resolver $dns,
         private string $serverIp,
         private string $heloName,
+        private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig(),
     ) {}
 
     /**
@@ -35,10 +36,14 @@ final class DomainChecker
         }
         // Until a key is active, the pending one is what the domain is waiting to sign with.
         $primary = $signing ?? $next;
-        $out[] = $primary === null
+        $relay = $this->provider->isRelay();
+        if ($relay) {
+            // SES signs with its own Easy DKIM keys, so the local OpenDKIM key says nothing about delivery.
+            $out[] = new CheckResult('dkim', CheckResult::PASS, 'Not needed with SES for the local OpenDKIM key. Publish the three Easy DKIM CNAME records SES shows for ' . $name . '; kipsend cannot check them.');
+        } else $out[] = $primary === null
             ? new CheckResult('dkim', CheckResult::FAIL, 'No DKIM key has been generated for this domain yet.', 'Run: kipsend dkim:generate ' . $name)
             : $this->dkim('dkim', $name, $primary);
-        if ($signing !== null && $next !== null) $out[] = $this->dkim('dkim_next', $name, $next);
+        if (!$relay && $signing !== null && $next !== null) $out[] = $this->dkim('dkim_next', $name, $next);
         $out[] = $this->spf($name);
         // Receivers evaluate SPF on the envelope sender, which is the bounce domain.
         $out[] = $this->spf($bounce, 'spf_bounce');
@@ -82,9 +87,12 @@ final class DomainChecker
         $r = $this->dns->query($domain, 'TXT');
         if (Resolver::failed($r['status'])) return $this->unknown($check, $domain);
         $records = self::spfRecords($r['records']);
-        $ours = (str_contains($ip, ':') ? 'ip6:' : 'ip4:') . $ip;
+        $relay = $this->provider->isRelay();
+        $ours = $relay ? 'include:amazonses.com' : (str_contains($ip, ':') ? 'ip6:' : 'ip4:') . $ip;
+        $who = $relay ? 'Amazon SES' : 'this server';
+        $whoIp = $relay ? 'Amazon SES' : "this server ($ip)";
         if ($records === []) {
-            return new CheckResult($check, CheckResult::FAIL, "$domain has no SPF record.", "v=spf1 $ours -all");
+            return new CheckResult($check, CheckResult::FAIL, "$domain has no SPF record.", $relay ? "v=spf1 $ours ~all" : "v=spf1 $ours -all");
         }
         if (count($records) > 1) {
             // Two SPF records make every check a permanent error (RFC 7208, section 4.5).
@@ -105,7 +113,7 @@ final class DomainChecker
         $fixed = preg_replace('/^v=spf1\s*/i', "v=spf1 $ours ", trim($records[0]));
         if (!$ctx['found']) {
             if ($ctx['incomplete']) return $this->unknown($check, $domain, 'An include could not be looked up, so the SPF record could not be fully checked.');
-            return new CheckResult($check, CheckResult::FAIL, "The SPF record for $domain does not allow this server ($ip).", rtrim($fixed));
+            return new CheckResult($check, CheckResult::FAIL, "The SPF record for $domain does not allow $whoIp.", rtrim($fixed));
         }
         if ($ctx['lookups'] > self::SPF_LOOKUP_LIMIT || $ctx['deep']) {
             return new CheckResult($check, CheckResult::WARN, "The SPF record needs {$ctx['lookups']} DNS lookups; the limit is 10. Receivers may reject it. Remove includes you no longer use.");
@@ -114,9 +122,9 @@ final class DomainChecker
             return new CheckResult($check, CheckResult::WARN, 'The SPF record includes ' . $ctx['broken'][0] . ', which has no SPF record. Receivers treat that as an error.');
         }
         if ($all === null || !in_array($all, ['-', '~'], true)) {
-            return new CheckResult($check, CheckResult::WARN, 'The SPF record allows this server but does not end in -all or ~all, so it does not tell receivers what to do with other senders.', rtrim($records[0]) . ' ~all');
+            return new CheckResult($check, CheckResult::WARN, "The SPF record allows $who but does not end in -all or ~all, so it does not tell receivers what to do with other senders.", rtrim($records[0]) . ' ~all');
         }
-        return new CheckResult($check, CheckResult::PASS, "The SPF record for $domain allows this server.");
+        return new CheckResult($check, CheckResult::PASS, "The SPF record for $domain allows $who.");
     }
 
     /**
@@ -139,25 +147,27 @@ final class DomainChecker
             $mech = strtolower($m[2]);
             $arg = $m[3] ?? '';
             $allows = ($q === '' || $q === '+');
+            $local = $allows && !$this->provider->isRelay(); // with SES, this server's own address no longer sends the mail
             switch ($mech) {
                 case 'all':
                     $all = $q === '' ? '+' : $q;
                     break;
                 case 'ip4':
                 case 'ip6':
-                    if ($allows && !$ctx['found'] && str_starts_with($arg, ':') && self::ipInNet($this->serverIp, substr($arg, 1))) $ctx['found'] = true;
+                    if ($local && !$ctx['found'] && str_starts_with($arg, ':') && self::ipInNet($this->serverIp, substr($arg, 1))) $ctx['found'] = true;
                     break;
                 case 'a':
                 case 'mx':
                     $ctx['lookups']++;
-                    if ($allows && !$ctx['found']) {
+                    if ($local && !$ctx['found']) {
                         [$host, $cidr] = self::hostAndCidr($arg, $domain, str_contains($this->serverIp, ':'));
                         if ($this->hostMatches($mech, $host, $cidr, $ctx)) $ctx['found'] = true;
                     }
                     break;
                 case 'include':
                     $ctx['lookups']++;
-                    if (str_starts_with($arg, ':')) $this->walkInclude(strtolower(substr($arg, 1)), $depth + 1, $ctx, $allows);
+                    if ($allows && $this->provider->isRelay() && strcasecmp($arg, ':amazonses.com') === 0) $ctx['found'] = true; // Amazon's own record is not ours to audit
+                    elseif (str_starts_with($arg, ':')) $this->walkInclude(strtolower(substr($arg, 1)), $depth + 1, $ctx, $allows);
                     break;
                 case 'redirect':
                     $ctx['lookups']++;
