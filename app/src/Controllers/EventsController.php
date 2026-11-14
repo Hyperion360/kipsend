@@ -35,11 +35,16 @@ final class EventsController
 
         // A genuine but old signed message must not be replayed after retention has purged its rows (14 days).
         $sent = strtotime((string) ($m['Timestamp'] ?? ''));
-        if ($sent === false || $sent < time() - self::MAX_AGE_SECONDS) return $this->refuse('An SNS message with a missing or old (over 14 days) Timestamp was refused.');
-        if (!$this->verifier->verify($m)) return $this->refuse('Signature did not verify. Check the SNS topic belongs to Amazon and the request was not changed.');
-        if (($m['TopicArn'] ?? null) !== $this->provider->topicArn) return $this->refuse('Message came from a different SNS topic than KIPSEND_SES_TOPIC_ARN. Check the topic ARN and region.');
+        // Until the signature verifies, anyone can send this, so nothing here may be written to provider_status.
+        if ($sent === false || $sent < time() - self::MAX_AGE_SECONDS) return new Response('Forbidden', 403);
+        if (!$this->verifier->verify($m)) return new Response('Forbidden', 403);
+        if (($m['TopicArn'] ?? null) !== $this->provider->topicArn) {
+            // Signed by Amazon, so this is a real misconfiguration worth showing the admin.
+            $this->status->record('last_error', 'Message came from a different SNS topic than KIPSEND_SES_TOPIC_ARN. Check the topic ARN and region.');
+            return new Response('Forbidden', 403);
+        }
 
-        switch ($m['Type']) {
+        switch ($m['Type'] ?? null) {
             case 'SubscriptionConfirmation':
                 $url = (string) ($m['SubscribeURL'] ?? '');
                 if (!SnsVerifier::trustedHost($url)) {
@@ -61,11 +66,5 @@ final class EventsController
             default:
                 return new Response('ok', 200);
         }
-    }
-
-    private function refuse(string $why): Response
-    {
-        $this->status->record('last_error', $why);
-        return new Response('Forbidden', 403);
     }
 }

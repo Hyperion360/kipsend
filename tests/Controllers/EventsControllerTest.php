@@ -20,6 +20,7 @@ final class EventsControllerTest extends TestCase
     /** @var list<string> */
     private array $fetched = [];
     private ?array $certFetched = null;
+    private ?string $fetchResult = 'ok';
 
     protected function setUp(): void
     {
@@ -49,7 +50,7 @@ final class EventsControllerTest extends TestCase
         $c->instance(LogProcessor::class, new LogProcessor($this->db, new Suppressions($this->db), null, $config->isRelay()));
         $c->instance(SnsVerifier::class, new SnsVerifier(function (string $u): string { $this->certFetched[] = $u; return $this->certPem; }));
         $this->fetched = [];
-        $c->instance(ProviderStore::class, new ProviderStore($this->db, function (string $u): ?string { $this->fetched[] = $u; return 'ok'; }));
+        $c->instance(ProviderStore::class, new ProviderStore($this->db, function (string $u): ?string { $this->fetched[] = $u; return $this->fetchResult; }));
     }
 
     /** @param array<string,mixed> $m */
@@ -144,7 +145,7 @@ final class EventsControllerTest extends TestCase
         $this->assertSame(403, $res->status);
         $this->assertSame('Forbidden', $res->body);
         $this->assertSame(0, $this->rows('message_events'));
-        $this->assertStringContainsString('ignature', (string) $this->note('last_error'));
+        $this->assertSame([], (new ProviderStore($this->db))->all(), 'an unauthenticated refusal must not touch provider_status');
     }
 
     public function test_a_tampered_message_is_403(): void
@@ -157,7 +158,10 @@ final class EventsControllerTest extends TestCase
 
     public function test_a_valid_signature_from_another_topic_is_403(): void
     {
-        $this->assertSame(403, $this->post($this->notification($this->delivery(), null, 'arn:aws:sns:us-east-1:999:other'))->status);
+        $res = $this->post($this->notification($this->delivery(), null, 'arn:aws:sns:us-east-1:999:other'));
+        $this->assertSame(403, $res->status);
+        $this->assertSame('Forbidden', $res->body);
+        $this->assertStringContainsString('different SNS topic', (string) $this->note('last_error'));
         $this->assertSame(0, $this->rows('message_events'));
     }
 
@@ -184,7 +188,10 @@ final class EventsControllerTest extends TestCase
 
     public function test_a_genuine_message_older_than_14_days_is_refused(): void
     {
-        $this->assertSame(403, $this->post($this->notification($this->delivery(), gmdate('Y-m-d\TH:i:s.000\Z', time() - 15 * 86400)))->status);
+        $old = $this->post($this->notification($this->delivery(), gmdate('Y-m-d\TH:i:s.000\Z', time() - 15 * 86400)));
+        $this->assertSame(403, $old->status);
+        $this->assertSame('Forbidden', $old->body);
+        $this->assertSame([], (new ProviderStore($this->db))->all());
         $this->assertSame(0, $this->rows('message_events'));
         $this->assertSame(200, $this->post($this->notification($this->delivery(), gmdate('Y-m-d\TH:i:s.000\Z', time() - 13 * 86400)))->status);
         $this->assertSame(1, $this->rows('message_events'));
@@ -222,5 +229,56 @@ final class EventsControllerTest extends TestCase
         $this->assertSame(200, $this->post($this->notification([], null, self::TOPIC, 'plain text'))->status);
         $this->assertSame(0, $this->rows('message_events'));
         $this->assertNotNull($this->note('last_error'));
+    }
+
+    public function test_a_missing_timestamp_is_403_and_writes_nothing(): void
+    {
+        $m = $this->notification($this->delivery());
+        unset($m['Timestamp']);
+        $res = $this->post($m);
+        $this->assertSame(403, $res->status);
+        $this->assertSame('Forbidden', $res->body);
+        $this->assertSame([], (new ProviderStore($this->db))->all());
+    }
+
+    public function test_unsubscribe_confirmation_is_200_and_an_unknown_type_403_with_no_writes_or_fetch(): void
+    {
+        // An unknown Type has no signed-field list, so the verifier refuses it before the type switch.
+        foreach (['UnsubscribeConfirmation' => 200, 'SomethingNew' => 403] as $type => $want) {
+            $m = $this->sign(['Type' => $type, 'MessageId' => 'm1', 'TopicArn' => self::TOPIC, 'Message' => 'x',
+                'Timestamp' => gmdate('Y-m-d\TH:i:s.000\Z'), 'SubscribeURL' => 'https://sns.us-east-1.amazonaws.com/?a=b', 'Token' => 't']);
+            $this->assertSame($want, $this->post($m)->status, $type);
+        }
+        $this->assertSame([], $this->fetched);
+        $this->assertSame(0, $this->rows('message_events'));
+        $this->assertSame([], (new ProviderStore($this->db))->all());
+    }
+
+    public function test_an_event_for_an_unknown_public_id_is_ignored(): void
+    {
+        $e = $this->delivery();
+        $e['mail']['headers'][1]['value'] = 'msg_000000000000000000000999';
+        $this->assertSame(200, $this->post($this->notification($e))->status);
+        $this->assertSame(0, $this->rows('message_events'));
+        $this->assertSame('accepted', $this->msgStatus());
+    }
+
+    public function test_a_badly_signed_subscription_confirmation_fetches_nothing(): void
+    {
+        $m = $this->sign(['Type' => 'SubscriptionConfirmation', 'MessageId' => 'm1', 'TopicArn' => self::TOPIC, 'Message' => 'x',
+            'Timestamp' => gmdate('Y-m-d\TH:i:s.000\Z'), 'SubscribeURL' => 'https://sns.us-east-1.amazonaws.com/?Token=abc', 'Token' => 'abc']);
+        $m['Signature'] = base64_encode('forged');
+        $this->assertSame(403, $this->post($m)->status);
+        $this->assertSame([], $this->fetched);
+        $this->assertSame([], (new ProviderStore($this->db))->all());
+    }
+
+    public function test_a_failed_confirmation_fetch_is_recorded(): void
+    {
+        $this->fetchResult = null;
+        $m = $this->sign(['Type' => 'SubscriptionConfirmation', 'MessageId' => 'm1', 'TopicArn' => self::TOPIC, 'Message' => 'x',
+            'Timestamp' => gmdate('Y-m-d\TH:i:s.000\Z'), 'SubscribeURL' => 'https://sns.us-east-1.amazonaws.com/?Token=abc', 'Token' => 'abc']);
+        $this->assertSame(200, $this->post($m)->status);
+        $this->assertSame('confirm_failed', $this->note('subscription'));
     }
 }
