@@ -28,6 +28,9 @@ final class SnsVerifier
 
     public static function trustedCertUrl(string $url): bool
     {
+        // A query or fragment would make one certificate many cache keys, so neither is allowed.
+        $p = parse_url($url);
+        if (!is_array($p) || isset($p['query']) || isset($p['fragment']) || str_contains($url, '?') || str_contains($url, '#')) return false;
         return self::trustedHost($url) && preg_match('/\.pem$/D', (string) parse_url($url, PHP_URL_PATH)) === 1;
     }
 

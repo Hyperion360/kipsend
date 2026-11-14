@@ -35,7 +35,11 @@ Do these steps in the AWS console, in the region you will send from (for example
    so `X-Kipsend-Id` is how Kipsend matches each event back to the message it sent.
 3. **Add an SNS event destination to that configuration set.** Create an SNS topic, then
    point the destination at it for these event types: Send, Delivery, Bounce, Complaint,
-   DeliveryDelay and Reject.
+   DeliveryDelay and Reject. Kipsend finds the message again through the `X-Kipsend-Id`
+   header, and SES puts that header into an event only when original headers are
+   included. Turn on the option to include original headers for the event destination
+   (and for the identity's notifications if you use them). Without it, events arrive but
+   Kipsend cannot match them to a message, so nothing is marked delivered or bounced.
 4. **Create SMTP credentials** in SES. These are separate from your normal AWS keys. You
    will put them in the Postfix password file below.
 5. **Request production access** so you can send to addresses you have not verified.
@@ -56,6 +60,10 @@ Kipsend confirms the subscription on its own. A few things to know before you do
 - **Let the path through Cloudflare or any bot challenge.** Amazon cannot solve a
   challenge page. Allow `/events/ses` through any bot rule, firewall rule or challenge
   you have in front of the server.
+- **Set `KIP_TRUSTED_PROXY` if you run behind a proxy or Cloudflare.** The endpoint is
+  rate limited per client address (300 posts a minute). Behind a proxy, every request
+  looks like it comes from the proxy unless Kipsend is told to trust it, so the limit
+  would count Amazon and everyone else together.
 - **Only Amazon can post here.** The endpoint accepts only messages signed by Amazon from
   the SNS topic you configure, and it rejects anything older than 14 days. Anything else
   is refused.
@@ -94,7 +102,7 @@ Set these where Kipsend reads its environment, then reload the app.
 
 | Variable | What it does |
 | --- | --- |
-| `KIPSEND_PROVIDER` | Set to `ses` for relay mode. Leave it unset for Postfix-only. |
+| `KIPSEND_PROVIDER` | Set to `ses` for relay mode. Leave it unset for Postfix-only. A typo here stops the app, the log tailer and cron at boot, on purpose, so a misspelled provider can never quietly send mail the wrong way. |
 | `KIPSEND_SES_TOPIC_ARN` | The ARN of the SNS topic that receives your SES events. Events from any other topic are refused. |
 | `KIPSEND_SES_REGION` | The region you send from, for example `us-east-1`. It must match the topic's region. |
 | `KIPSEND_SES_CONFIG_SET` | The configuration set name. Defaults to `kipsend`. |
@@ -108,7 +116,6 @@ domain page and the checks adjust:
 - **Reverse DNS (PTR)** is marked "Not needed with SES".
 - **The local OpenDKIM key** is marked "Not needed with SES". Publish the three Easy DKIM
   CNAME records SES shows for the domain instead. Kipsend cannot generate or check them.
-
 - **Bounce MX and bounce SPF** are marked "Not needed with SES". Bounces return to Amazon
   unless you set a custom MAIL FROM domain in SES, so you do not publish a bounce MX or a
   bounce SPF record for this server.

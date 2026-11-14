@@ -52,7 +52,7 @@ final class SesEventMapper
                 return $out;
             case 'Complaint':
                 $c = self::arr($e['complaint'] ?? null);
-                return [['type' => 'complaint', 'public_id' => $pid, 'qid' => $qid, 'late' => true,
+                return [['type' => 'complaint', 'public_id' => $pid, 'qid' => $qid,
                     'reply' => self::str($c['complaintFeedbackType'] ?? null) ?? 'complaint', 'ts' => self::ts($c['timestamp'] ?? null)]];
             case 'DeliveryDelay':
                 $d = self::arr($e['deliveryDelay'] ?? null);

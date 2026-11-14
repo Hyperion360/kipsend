@@ -93,6 +93,38 @@ final class SetupReportTest extends TestCase
         $this->assertStringContainsString(gmdate('Y-m-d H:i:s', self::NOW - 60), $t['Last Error from Amazon']['fix']);
     }
 
+    public function test_an_error_older_than_the_last_good_event_is_shown_as_resolved(): void
+    {
+        $status = ['last_error' => $this->row('Bad signature', 600), 'last_event_at' => $this->row(gmdate('Y-m-d H:i:s', self::NOW - 60), 60)];
+        $t = $this->byTitle(SetupReport::build($this->ses(), $status, 0, self::NOW));
+        $this->assertTrue($t['Last Error from Amazon']['ok']);
+        $this->assertStringContainsString('Earlier error, since resolved', $t['Last Error from Amazon']['fix']);
+        $this->assertStringContainsString('Bad signature', $t['Last Error from Amazon']['fix']);
+    }
+
+    public function test_an_error_newer_than_the_last_event_stays_a_problem(): void
+    {
+        $status = ['last_error' => $this->row('Wrong topic', 30), 'last_event_at' => $this->row(gmdate('Y-m-d H:i:s', self::NOW - 600), 600)];
+        $this->assertFalse($this->byTitle(SetupReport::build($this->ses(), $status, 0, self::NOW))['Last Error from Amazon']['ok']);
+    }
+
+    public function test_the_subscribe_hint_has_no_backticks_or_placeholders(): void
+    {
+        $plain = $this->byTitle(SetupReport::build($this->ses(), [], 0, self::NOW))['Amazon Has Confirmed the Subscription']['fix'];
+        $withHost = $this->byTitle(SetupReport::build($this->ses(), [], 0, self::NOW, 'mail.example.com'))['Amazon Has Confirmed the Subscription']['fix'];
+        $this->assertStringContainsString('https://mail.example.com/events/ses', $withHost);
+        foreach ([$plain, $withHost] as $f) { $this->assertStringNotContainsString('`', $f); $this->assertStringNotContainsString('<your', $f); }
+        $bad = $this->byTitle(SetupReport::build($this->ses(), [], 0, self::NOW, 'x"><script>'))['Amazon Has Confirmed the Subscription']['fix'];
+        $this->assertStringNotContainsString('<script>', $bad);
+    }
+
+    public function test_a_malformed_topic_arn_is_said_plainly(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->ses('not-an-arn'), [], 0, self::NOW));
+        $this->assertStringContainsString('does not look like an Amazon ARN', $t['Topic Region Matches SES Region']['fix']);
+        $this->assertStringNotContainsString('is in  but', $t['Topic Region Matches SES Region']['fix']);
+    }
+
     public function test_stuck_accepted_messages_are_counted(): void
     {
         $t = $this->byTitle(SetupReport::build($this->ses(), [], 3, self::NOW));

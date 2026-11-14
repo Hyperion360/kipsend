@@ -129,6 +129,9 @@ main.wide :focus-visible { outline: 2px solid var(--ks-accent); outline-offset: 
 main.wide a { color: var(--ks-accent); }
 main.wide code { font-family: var(--ks-mono); font-size: .9em; overflow-wrap: anywhere; }
 
+.ks-checks { list-style: none; padding: 0; max-width: 46rem; }
+.ks-checks li { padding: .75rem 0; border-bottom: 1px solid var(--border); }
+.ks-checks p { margin: .35rem 0 0; color: var(--muted); }
 .ks-lede { color: var(--muted); max-width: 40rem; }
 .ks-crumb { font-size: .9rem; color: var(--muted); }
 .ks-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

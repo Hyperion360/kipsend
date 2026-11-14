@@ -11,6 +11,7 @@ final class ProviderStore
     /** Fetches an SNS signing certificate once and keeps it. SnsVerifier already checked the URL. */
     public function cert(string $url): ?string
     {
+        if (!SnsVerifier::trustedCertUrl($url)) return null; // defense in depth: never fetch or cache an untrusted URL
         $row = $this->db->one('SELECT pem FROM provider_certs WHERE url = ?', [$url]);
         if ($row !== null) return $row['pem'];
         $pem = $this->fetch($url);

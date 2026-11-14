@@ -36,4 +36,20 @@ final class ProviderStoreCertTest extends OpsTestCase
     {
         $this->assertNull((new ProviderStore($this->db, fn() => null))->cert(self::URL));
     }
+
+    /** @dataProvider hostile */
+    #[\PHPUnit\Framework\Attributes\DataProvider('hostile')]
+    public function test_an_untrusted_url_is_never_fetched_or_stored(string $url): void
+    {
+        $calls = 0;
+        $s = new ProviderStore($this->db, function () use (&$calls) { $calls++; return self::PEM; });
+        $this->assertNull($s->cert($url));
+        $this->assertSame(0, $calls);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) AS n FROM provider_certs')['n']);
+    }
+
+    public static function hostile(): array
+    {
+        return [['https://evil.test/x.pem'], ['https://sns.us-east-1.amazonaws.com/x.pem?n=1'], ['https://sns.us-east-1.amazonaws.com/x.pem#f'], ["https://sns.us-east-1.amazonaws.com/x.pem\n"]];
+    }
 }

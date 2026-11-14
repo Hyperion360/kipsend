@@ -281,4 +281,29 @@ final class EventsControllerTest extends TestCase
         $this->assertSame(200, $this->post($m)->status);
         $this->assertSame('confirm_failed', $this->note('subscription'));
     }
+
+    public function test_a_signed_complaint_suppresses_the_address_and_marks_the_message(): void
+    {
+        $e = $this->ses('Complaint', ['complaint' => ['complaintFeedbackType' => 'abuse', 'timestamp' => '2026-11-14T10:02:00.000Z',
+            'complainedRecipients' => [['emailAddress' => 'a@dest.test']]]]);
+        $this->assertSame(200, $this->post($this->notification($e))->status);
+        $this->assertSame('complaint', $this->db->one("SELECT reason FROM suppressions WHERE email = 'a@dest.test'")['reason']);
+        $this->assertSame('complaint', $this->db->one('SELECT detail FROM messages WHERE public_id = ?', [self::PID])['detail']);
+        $this->assertSame(1, (int) $this->db->one("SELECT COUNT(*) AS n FROM webhook_events WHERE event = 'message.complained'")['n']);
+    }
+
+    public function test_the_events_rate_limit_key_applies_to_the_events_ses_path(): void
+    {
+        $app = new App(['env' => 'dev', 'db' => ['dsn' => 'sqlite::memory:'], 'app_dir' => dirname(__DIR__, 2) . '/app',
+            'controller_namespace' => 'App\\Controllers\\', 'views' => dirname(__DIR__, 2) . '/app/views',
+            'rate_limit' => ['events' => ['max' => 3, 'window' => 60]]]);
+        $db = $app->container->make(Database::class);
+        foreach (glob(dirname(__DIR__, 2) . '/app/migrations/*.php') as $f) (require $f)->up($db);
+        $app->container->instance(SnsVerifier::class, new SnsVerifier(fn() => null));
+        $app->container->instance(LogProcessor::class, new LogProcessor($db, new Suppressions($db)));
+        $client = new TestClient($app);
+        $codes = [];
+        for ($i = 0; $i < 4; $i++) $codes[] = $client->postJson('/events/ses', '{}')->status;
+        $this->assertSame([404, 404, 404, 429], $codes);
+    }
 }

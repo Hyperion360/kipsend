@@ -12,7 +12,7 @@ final class SetupReport
      * @param array<string,array{value:string,updated_at:string}> $status ProviderStore::all()
      * @return list<array{ok:bool,title:string,fix:string}> empty in postfix mode
      */
-    public static function build(ProviderConfig $c, array $status, ?int $acceptedStuck, ?int $now = null): array
+    public static function build(ProviderConfig $c, array $status, ?int $acceptedStuck, ?int $now = null, ?string $host = null): array
     {
         if (!$c->isRelay()) return [];
         $now ??= time();
@@ -29,6 +29,8 @@ final class SetupReport
             $region = trim((string) $c->region);
             if ($region === '') {
                 $out[] = ['ok' => false, 'title' => 'Topic Region Matches SES Region', 'fix' => 'Set KIPSEND_SES_REGION to the region you send from, for example us-east-1.'];
+            } elseif ($topicRegion === '') {
+                $out[] = ['ok' => false, 'title' => 'Topic Region Matches SES Region', 'fix' => 'The topic does not look like an Amazon ARN, so its region cannot be read. Copy the full ARN from the SNS topic page (it starts with arn:aws:sns:).'];
             } elseif ($topicRegion !== $region) {
                 $out[] = ['ok' => false, 'title' => 'Topic Region Matches SES Region', 'fix' => "The topic is in $topicRegion but you said $region. SES and SNS must be in the same region."];
             } else {
@@ -42,20 +44,29 @@ final class SetupReport
         } elseif ($sub === 'confirm_failed') {
             $out[] = ['ok' => false, 'title' => 'Amazon Has Confirmed the Subscription', 'fix' => 'Amazon asked to subscribe but we could not confirm it. Check that this server can reach the internet over HTTPS, then delete the subscription in SNS and subscribe again.'];
         } else {
-            $out[] = ['ok' => false, 'title' => 'Amazon Has Confirmed the Subscription', 'fix' => 'Amazon has not contacted this server yet. In SNS, subscribe `https://<your host>/events/ses` over HTTPS. If you use Cloudflare, allow the path `/events/ses` through any bot or challenge rule.'];
+            $where = $host !== null && preg_match('/^[A-Za-z0-9.-]+(:\d+)?$/D', $host) === 1
+                ? 'https://' . $host . '/events/ses'
+                : 'the address of this site followed by /events/ses, starting with https://';
+            $out[] = ['ok' => false, 'title' => 'Amazon Has Confirmed the Subscription', 'fix' => 'Amazon has not contacted this server yet. In SNS, subscribe ' . $where . ' over HTTPS. If you use Cloudflare, allow the path /events/ses through any bot or challenge rule.'];
         }
 
         $last = $status['last_event_at']['value'] ?? null;
         if ($last !== null) {
             $out[] = ['ok' => true, 'title' => 'Events Are Arriving', 'fix' => 'The last event came ' . self::ago($last, $now) . ' (' . $last . ' UTC).'];
         } elseif ($sub === 'confirmed') {
-            $out[] = ['ok' => false, 'title' => 'Events Are Arriving', 'fix' => 'Subscribed but no events yet. Check the SES configuration set sends events to this topic, and that it is named `' . $c->configurationSet . '`.'];
+            $out[] = ['ok' => false, 'title' => 'Events Are Arriving', 'fix' => 'Subscribed but no events yet. Check the SES configuration set sends events to this topic, and that it is named "' . $c->configurationSet . '".'];
         } else {
             $out[] = ['ok' => false, 'title' => 'Events Are Arriving', 'fix' => 'No events yet. Finish the subscription step first.'];
         }
 
         if (isset($status['last_error'])) {
-            $out[] = ['ok' => false, 'title' => 'Last Error from Amazon', 'fix' => $status['last_error']['value'] . ' (' . $status['last_error']['updated_at'] . ' UTC)'];
+            $err = $status['last_error'];
+            $text = $err['value'] . ' (' . $err['updated_at'] . ' UTC)';
+            // A good event that arrived after the error means the problem has since cleared.
+            $resolved = $last !== null && $err['updated_at'] <= $last;
+            $out[] = $resolved
+                ? ['ok' => true, 'title' => 'Last Error from Amazon', 'fix' => 'Earlier error, since resolved: ' . $text]
+                : ['ok' => false, 'title' => 'Last Error from Amazon', 'fix' => $text];
         }
 
         if ($acceptedStuck !== null) {

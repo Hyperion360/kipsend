@@ -105,6 +105,9 @@ final class SnsVerifierTest extends TestCase
             'not pem' => ['https://sns.us-east-1.amazonaws.com/x.php'],
             'pem only in query' => ['https://sns.us-east-1.amazonaws.com/x.php?a=.pem'],
             'trailing newline host' => ["https://sns.us-east-1.amazonaws.com\n/x.pem"],
+            'query string' => ['https://sns.us-east-1.amazonaws.com/x.pem?n=1'],
+            'fragment' => ['https://sns.us-east-1.amazonaws.com/x.pem#f'],
+            'trailing newline' => ["https://sns.us-east-1.amazonaws.com/x.pem\n"],
             'empty' => [''],
         ];
     }

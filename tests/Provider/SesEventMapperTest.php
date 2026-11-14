@@ -99,7 +99,7 @@ final class SesEventMapperTest extends TestCase
         $this->assertSame('complaint', $out[0]['type']);
         $this->assertSame('abuse', $out[0]['reply']);
         $this->assertSame('pub_123', $out[0]['public_id']);
-        $this->assertTrue($out[0]['late']);
+        $this->assertArrayNotHasKey('late', $out[0]);
     }
 
     public function test_delivery_delay(): void
@@ -166,8 +166,8 @@ final class SesEventMapperTest extends TestCase
 
     public function test_huge_recipient_lists_are_capped(): void
     {
-        $r = array_map(fn($i) => "u$i@x.test", range(1, 5000));
+        $r = array_map(fn($i) => "u$i@x.test", range(1, 150));
         $e = $this->mail() + ['eventType' => 'Delivery', 'delivery' => ['recipients' => $r]];
-        $this->assertLessThanOrEqual(100, count(SesEventMapper::map($e)));
+        $this->assertCount(100, SesEventMapper::map($e));
     }
 }
