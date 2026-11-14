@@ -11,6 +11,7 @@ final class SendTest extends TestCase
     private Database $db;
     private string $spool;
     private string $key;
+    private App $app;
 
     protected function setUp(): void
     {
@@ -34,7 +35,6 @@ final class SendTest extends TestCase
         $this->client = new TestClient($app);
         $this->app = $app;
     }
-    private App $app;
     private Suppressions $suppress;
     /** @var array<string, array<string, list<string>|null>> per-domain record overrides: domain => type => answer */
     private array $dns = [];
@@ -334,6 +334,16 @@ final class SendTest extends TestCase
         $raw = file_get_contents($this->spooled()[0]);
         $this->assertStringContainsString("\r\nX-SES-CONFIGURATION-SET: ks\r\n", $raw);
         $this->assertStringContainsString("\r\nX-Kipsend-Id: $pid\r\n", $raw);
+    }
+
+    public function test_the_service_built_the_way_index_php_builds_it_honours_relay_mode(): void
+    {
+        $c = $this->app->container;
+        $c->instance(\App\Provider\ProviderConfig::class, new \App\Provider\ProviderConfig('ses', null, 'us-east-1', 'ks'));
+        $c->instance(\App\Mail\UnsubscribeTokens::class, new \App\Mail\UnsubscribeTokens('secret', 'https://x.test'));
+        $c->instance(\App\Mail\SendService::class, \App\Mail\SendServiceFactory::make($c, []));
+        $this->assertSame(202, $this->send()->status);
+        $this->assertStringContainsString("\r\nX-SES-CONFIGURATION-SET: ks\r\n", file_get_contents($this->spooled()[0]));
     }
 
     public function test_a_caller_cannot_supply_x_kipsend_id(): void

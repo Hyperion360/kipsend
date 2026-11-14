@@ -25,12 +25,7 @@ $app->container->instance(App\Provider\ProviderConfig::class, App\Provider\Provi
 $c = $app->container;
 // The signing secret and base URL come from config, which the container cannot inject.
 $c->instance(App\Mail\UnsubscribeTokens::class, new App\Mail\UnsubscribeTokens($config['kipsend']['secret'] ?? null, $config['base_url']));
-$c->instance(App\Mail\SendService::class, new App\Mail\SendService(
-    $c->make(Kip\Database::class), $c->make(App\Mail\Suppressions::class), $c->make(App\Mail\Sendmail::class),
-    $c->make(App\Mail\RecipientDomains::class), (int) ($config['kipsend']['recipient_hourly_cap'] ?? 5),
-    $c->make(App\Mail\UnsubscribeTokens::class), null,
-    App\Mail\Content\ScorerFactory::make($config['kipsend']['content_scorer'] ?? null, $config['kipsend']),
-));
+$c->instance(App\Mail\SendService::class, App\Mail\SendServiceFactory::make($c, $config['kipsend']));
 // Events from the provider are applied in relay mode; the verifier reads signing certs through the store's cache.
 $c->instance(App\Mail\Bounce\LogProcessor::class, new App\Mail\Bounce\LogProcessor(
     $c->make(Kip\Database::class), new App\Mail\Suppressions($c->make(Kip\Database::class)), null,
