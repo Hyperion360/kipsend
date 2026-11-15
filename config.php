@@ -17,11 +17,19 @@ return [
     'session_cookie_samesite' => getenv('KIP_SESSION_SAMESITE') ?: 'Lax',
     'kipsend' => [
         'sendmail' => getenv('KIPSEND_SENDMAIL') ?: '/usr/sbin/sendmail',
-        // How mail leaves: 'postfix' (default, direct delivery) or 'ses' (relay through Amazon SES).
+        // How mail leaves: 'postfix' (default, direct delivery), 'ses' (relay through
+        // Amazon SES) or 'acs' (Azure Communication Services REST, see docs/providers.md).
         'provider' => getenv('KIPSEND_PROVIDER') ?: 'postfix',
         'ses_topic_arn' => getenv('KIPSEND_SES_TOPIC_ARN') ?: null,
         'ses_region' => getenv('KIPSEND_SES_REGION') ?: null,
         'ses_config_set' => getenv('KIPSEND_SES_CONFIG_SET') ?: 'kipsend',
+        // Azure Communication Services (provider 'acs'). The endpoint looks like
+        // https://<resource>.communication.azure.com; the access key comes from the
+        // resource's Keys page; the events secret must match the Event Grid
+        // subscription's X-Kipsend-Events-Key delivery header.
+        'acs_endpoint' => getenv('KIPSEND_ACS_ENDPOINT') ?: null,
+        'acs_access_key' => getenv('KIPSEND_ACS_ACCESS_KEY') ?: null,
+        'acs_events_secret' => getenv('KIPSEND_ACS_EVENTS_SECRET') ?: null,
         // Signs unsubscribe links. Unset, requests with "unsubscribe": true are refused.
         'secret' => getenv('KIPSEND_SECRET') ?: null,
         // Optional content scorer: a class implementing App\Mail\Content\ContentScorer (docs/content-scoring.md).

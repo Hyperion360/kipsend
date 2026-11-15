@@ -26,4 +26,38 @@ final class ProviderConfigTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         ProviderConfig::fromConfig(['provider' => 'sess']);
     }
+
+    public function testAcsIsKnownAndIsRelay(): void
+    {
+        $c = ProviderConfig::fromConfig(['provider' => 'acs', 'acs_endpoint' => 'https://kip.communication.azure.com', 'acs_access_key' => 'a2V5', 'acs_events_secret' => 's3cret']);
+        $this->assertSame('acs', $c->name);
+        $this->assertTrue($c->isRelay());
+        $this->assertSame('https://kip.communication.azure.com', $c->acsEndpoint);
+        $this->assertSame('Azure Communication Services', $c->label());
+    }
+
+    public function testPostfixAndSesLabelsAndDefaultsAreUnchanged(): void
+    {
+        $this->assertFalse((new ProviderConfig())->isRelay());
+        $this->assertSame('Amazon SES', ProviderConfig::fromConfig(['provider' => 'ses'])->label());
+        $this->assertNull((new ProviderConfig())->acsEndpoint);
+    }
+
+    /** @dataProvider badEndpoints */
+    public function testAcsRejectsAnEndpointThatIsNotAzureOverHttps(string $endpoint): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        ProviderConfig::fromConfig(['provider' => 'acs', 'acs_endpoint' => $endpoint]);
+    }
+
+    public static function badEndpoints(): array
+    {
+        return [['http://kip.communication.azure.com'], ['https://evil.example.com'], ['https://kip.communication.azure.com.evil.com'],
+            ['https://user@kip.communication.azure.com'], ['https://kip.communication.azure.com:8443'], ['https://kip.communication.azure.com/path']];
+    }
+
+    public function testAcsWithNoEndpointYetBootsSoTheSetupPageCanSayWhatIsMissing(): void
+    {
+        $this->assertSame('acs', ProviderConfig::fromConfig(['provider' => 'acs'])->name);
+    }
 }
