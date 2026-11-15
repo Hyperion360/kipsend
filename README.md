@@ -1,6 +1,6 @@
 # Kipsend
 
-Kipsend is a self-hosted sender for transactional email: order receipts, password resets, sign-in codes. You run it on your own server. Your apps send mail through a small JSON API, and Postfix delivers it, signed with your domain's DKIM key.
+Kipsend is a self-hosted sender for transactional email: order receipts, password resets, sign-in codes. You run it on your own server. Your apps send mail through a small JSON API, and Postfix delivers it, signed with your domain's DKIM key. Amazon SES or Azure Communication Services can do the sending instead; see [docs/providers.md](docs/providers.md).
 
 It is for operators who want to own their sending reputation and see exactly what happened to every message.
 

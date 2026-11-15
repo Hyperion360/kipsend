@@ -1,6 +1,6 @@
 # Choosing a Mail Provider
 
-Kipsend can send mail two ways. You pick one with a single setting, and you can switch
+Kipsend can send mail three ways. You pick one with a single setting, and you can switch
 back at any time.
 
 ## Choosing a Mode
@@ -17,9 +17,18 @@ Amazon signs the mail, sends it from its own addresses, and reports back what ha
 (delivered, bounced, complained about). Think of it as keeping your own mailroom but
 giving the outgoing letters to a courier who already has a good reputation.
 
-SES bills per message. Kipsend adds no cost of its own. Check Amazon's current pricing
-before you switch, and note that new SES accounts start in a sandbox with strict limits
-until you ask for production access.
+**Azure Communication Services (ACS)** hands each message to Microsoft's email service
+over its REST API. Postfix delivers nothing outbound in this mode; Kipsend signs the
+request with your resource key, Azure sends from your verified domain, and Azure Event
+Grid reports what happened to an endpoint on this server. Postfix stays for inbound mail
+only (bounces and one-click unsubscribes).
+
+SES bills per message. ACS bills per email and per Event Grid operation; check
+Microsoft's current pricing before you switch. Kipsend adds no cost of its own. Note the
+sending limits a new Azure subscription starts with: 30 emails a minute and 100 an hour,
+at most 50 recipients per message, and at most 10 MB per request. Check Amazon's current
+pricing too, and note that new SES accounts start in a sandbox with strict limits until
+you ask for production access.
 
 ## Setting Up Amazon SES
 
@@ -69,6 +78,107 @@ Kipsend confirms the subscription on its own. A few things to know before you do
   the SNS topic you configure, and it rejects anything older than 14 days. Anything else
   is refused.
 
+## Setting Up Azure Communication Services
+
+Do these steps in the Azure portal, in the region you will send from.
+
+1. **Create the resources.** Create a Communication Services resource, then an Email
+   Communication Services resource, and connect the email resource to it.
+2. **Add and verify your custom domain.** In the email resource, add your domain and
+   publish the DKIM records Azure shows during domain verification. Then create a
+   MailFrom address on that domain (for example `mail@notice.yourdomain.example`). Wait
+   until Azure shows the domain as verified. Kipsend cannot generate these DNS records
+   for you.
+3. **Connect the domain to the Communication Services resource** so it can send from it.
+4. **Copy the endpoint and a key.** They are on the Communication Services resource's
+   Keys page. The endpoint looks like `https://<your resource>.communication.azure.com`.
+   Kipsend refuses any endpoint that is not an HTTPS address under
+   `*.communication.azure.com`, so a mistyped host cannot receive your signed requests.
+5. **Set the environment variables** from the table below and reload the app. The events
+   secret must be a long random string (at least 16 characters). Generate it with
+   `openssl rand -hex 24` or a password manager, and never commit it anywhere.
+6. **Create the Event Grid subscription.** On the Communication Services resource, create
+   a system topic and an event subscription with event type
+   `EmailDeliveryReportReceived`, delivered by webhook to
+   `https://<your host>/events/acs`. On the Delivery Properties tab, add a custom header
+   named `X-Kipsend-Events-Key` whose value is exactly your `KIPSEND_ACS_EVENTS_SECRET`.
+   Azure validates the endpoint when you create the subscription, and Kipsend answers
+   that handshake without needing the header, so validation goes through. Every real
+   delivery report carries the header, and reports without the right value are refused.
+
+The same web-server notes as for SES apply: set a body size limit for `/events/acs`
+(`client_max_body_size 256k;` in nginx), let the path through Cloudflare or any bot
+challenge, and set `KIP_TRUSTED_PROXY` when you run behind a proxy so the rate limit
+counts real client addresses.
+
+### What the Setup Page Checks
+
+The admin page at `/provider` walks an ACS checklist: the endpoint is set, the access key
+is set (it is never displayed), the events secret is set, Event Grid is sending reports
+(with the exact URL to subscribe and the header name to set, but never the secret
+value), events are arriving, the last error from Azure if there was one, and whether any
+messages are stuck. If something is off, start there.
+
+### Key Rotation
+
+Azure lets you regenerate the access key on the Keys page. After regenerating, update
+`KIPSEND_ACS_ACCESS_KEY` and reload the app. Sends made between the two steps fail with
+a plain error and can be sent again. To change the events secret, set the new value in
+the environment and edit the custom delivery header on the Event Grid subscription to
+match; reports signed with the old value are refused the moment the app reloads.
+
+### Live-Test Runbook (Owner Only, 10 USD Hard Cap)
+
+Postfix-only mode needs none of this. This runbook is for the owner's first live send
+through Azure, to confirm what the public documentation leaves open (whether the event
+`messageId` equals the caller's Operation-Id, what the 202 body returns, whether custom
+headers survive, and the real payload shapes).
+
+**Prerequisites:** your ACS connection string's endpoint and access key (from the Keys
+page), the events secret you set, and a staging copy of Kipsend on a public HTTPS URL
+(a free tunnel is fine). No credentials belong in chat or in any file that gets committed.
+
+**Budget and stop rules, all binding:**
+
+- Hard cap **10 USD total** across ACS sends and any Azure resources. Before starting,
+  set an Azure budget alert at 5 USD for the resource group (Cost Management, Budgets).
+- At most **25 emails in total**, sent one at a time, to your own inboxes (one Gmail,
+  one Outlook.com or Microsoft 365 address, one address at a third provider) plus at
+  most three addresses that will bounce (a nonexistent mailbox at a domain you control,
+  never a third party).
+- **Stop at once** if Azure Cost Management shows 5 USD or more, if any send returns an
+  unexpected 4xx other than 429, or if the throttle (30 a minute, 100 an hour) is hit.
+  Do not raise limits or buy anything.
+- No bulk sends, no loops, no scheduled jobs, no engagement tracking, no new paid Azure
+  resources beyond a Communication Services resource, an Email Communication Service
+  with its domain, and an Event Grid system topic subscription. Reuse an existing
+  resource where you already have one.
+
+**Steps:**
+
+1. On the staging copy, set the four environment variables
+   (`KIPSEND_PROVIDER=acs`, `KIPSEND_ACS_ENDPOINT`, `KIPSEND_ACS_ACCESS_KEY`,
+   `KIPSEND_ACS_EVENTS_SECRET`) and start the app on its public HTTPS URL.
+2. Create the Event Grid subscription (event type `EmailDeliveryReportReceived`, webhook
+   to `/events/acs`, custom header `X-Kipsend-Events-Key`). Confirm the setup page shows
+   the handshake went through and the subscription's provisioning state in Azure turns
+   Succeeded.
+3. Send one message through Kipsend's API to your Gmail address. Capture the 202 response
+   body and headers (redact the key) and the first Event Grid delivery for it. Paste the
+   sanitized event JSON and the 202 body back for comparison.
+4. Compare, and settle the open questions: does the event `messageId` equal our
+   `Operation-Id`; does it equal the body `id`; is `internetMessageId` present; is
+   `X-Kipsend-Id` visible anywhere; what are the real payload size and shape? If the
+   event `messageId` matches neither the supplied `Operation-Id` nor the body `id`,
+   **stop and report**: the correlation design needs a different key and the plan needs
+   revising before any further work.
+5. Send to the Outlook.com address and to one deliberately bad address. Confirm the setup
+   page shows events arriving and the dashboard shows the messages `delivered` and
+   `bounced`. Send one message with an unsubscribe link and check the headers survive.
+6. Record outcomes (no secrets), then clean up: delete the test Event Grid subscription,
+   and delete the resource group too if it was created only for this test. Report the
+   total Azure spend, and say so plainly if it exceeded the cap.
+
 ## Postfix Settings
 
 Add these lines to `/etc/postfix/main.cf`. Change the region in the hostname if you send
@@ -103,10 +213,13 @@ Set these where Kipsend reads its environment, then reload the app.
 
 | Variable | What it does |
 | --- | --- |
-| `KIPSEND_PROVIDER` | Set to `ses` for relay mode. Leave it unset for Postfix-only. A typo here stops the app, the log tailer and cron at boot, on purpose, so a misspelled provider can never quietly send mail the wrong way. |
+| `KIPSEND_PROVIDER` | Set to `ses` or `acs` for relay mode. Leave it unset for Postfix-only. A typo here stops the app, the log tailer and cron at boot, on purpose, so a misspelled provider can never quietly send mail the wrong way. |
 | `KIPSEND_SES_TOPIC_ARN` | The ARN of the SNS topic that receives your SES events. Events from any other topic are refused. |
 | `KIPSEND_SES_REGION` | The region you send from, for example `us-east-1`. It must match the topic's region. |
 | `KIPSEND_SES_CONFIG_SET` | The configuration set name. Defaults to `kipsend`. |
+| `KIPSEND_ACS_ENDPOINT` | Your Azure Communication Services resource address, `https://<resource>.communication.azure.com`. Anything else is refused. |
+| `KIPSEND_ACS_ACCESS_KEY` | A key from the resource's Keys page. It signs every REST request and is never shown or logged. |
+| `KIPSEND_ACS_EVENTS_SECRET` | A long random string (at least 16 characters). The Event Grid subscription must send the same value in an `X-Kipsend-Events-Key` header; reports without it are refused. |
 
 ## What Changes in the DNS Checks
 
@@ -123,6 +236,13 @@ domain page and the checks adjust:
 
 DMARC works the same as before. A new domain activates once its SPF check passes, with no
 bounce records needed.
+
+In acs mode the same adjustments apply with Azure's values. **SPF** should be
+`v=spf1 include:spf.protection.outlook.com ~all`, and Kipsend accepts that include as
+Azure's own record rather than auditing it. **Reverse DNS**, **the local OpenDKIM key**
+and **bounce MX and bounce SPF** are marked "Not needed with Azure"; publish the DKIM
+records the Azure portal shows during domain verification instead. DMARC is still yours
+to publish, and a domain activates once its SPF check passes.
 
 ## Troubleshooting
 

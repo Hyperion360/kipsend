@@ -10,7 +10,7 @@ letters are yours (DKIM), a published list of who may send for you (SPF), and a 
 for letters that bounce (the bounce domain). Most of this guide is getting those four
 things right. The install script does the rest.
 
-Prefer to let Amazon SES do the sending? See [Choosing a Mail Provider](providers.md). This
+Prefer to let Amazon SES or Azure Communication Services do the sending? See [Choosing a Mail Provider](providers.md). This
 guide stays the default path.
 
 ## What You Are Buying
