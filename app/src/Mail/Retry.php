@@ -9,10 +9,15 @@ use Kip\Database;
  * paused domain or key, inactive domain, warm-up cap), because a retry is a new
  * delivery attempt, not a way around the rules. The Message-ID is unchanged, so
  * the log tailer links the new Postfix queue id to the same message.
+ * In acs mode there is nothing to hand to: Azure owns the send path, so a retry
+ * is refused before any handoff.
  */
 final class Retry
 {
-    public function __construct(private Database $db, private Suppressions $suppressions, private Sendmail $sendmail) {}
+    public const ACS_RETRY_BLOCKER = 'This install sends through Azure Communication Services, so failed messages cannot be retried. Send a new message.';
+
+    public function __construct(private Database $db, private Suppressions $suppressions, private Sendmail $sendmail,
+        private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig()) {}
 
     /**
      * Why this message cannot be retried, or null when it can. Pure on the rows
@@ -41,6 +46,9 @@ final class Retry
     /** @return array{ok:bool,message:string} */
     public function retry(string $publicId): array
     {
+        // This server holds no sending DKIM or SPF identity in acs mode: handing the stored
+        // copy to local Postfix would send unsigned, unreported mail straight from the server IP.
+        if ($this->provider->name === 'acs') return self::no(self::ACS_RETRY_BLOCKER);
         $m = $this->db->one(
             'SELECT m.*, (m.raw_message IS NOT NULL) AS has_raw, d.status AS domain_status, d.paused_at AS domain_paused, d.bounce_domain,
                     k.revoked_at AS key_revoked, k.paused_at AS key_paused

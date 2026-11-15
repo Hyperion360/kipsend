@@ -9,7 +9,8 @@ use Kip\Routing\{Auth, Post};
 #[Auth]
 final class MessagesController
 {
-    public function __construct(private Page $page, private MessageList $messages, private Request $request, private Retry $retry) {}
+    public function __construct(private Page $page, private MessageList $messages, private Request $request, private Retry $retry,
+        private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig()) {}
 
     public function index(): mixed
     {
@@ -42,7 +43,10 @@ final class MessagesController
         if ($found === null) {
             return new Response($this->page->render('dashboard/missing', 'messages', 'Message Not Found', ['what' => 'message', 'back' => '/messages']), 404);
         }
-        return $this->page->render('messages/show', 'messages', 'Message Detail', $found + ['retryBlocker' => Retry::blocker($found['message'], $found['events'])]);
+        // In acs mode nothing can be retried through local Postfix, so the screen says so
+        // instead of offering a working button.
+        $retryBlocker = $this->provider->name === 'acs' ? Retry::ACS_RETRY_BLOCKER : Retry::blocker($found['message'], $found['events']);
+        return $this->page->render('messages/show', 'messages', 'Message Detail', $found + ['retryBlocker' => $retryBlocker]);
     }
 
     /** Hands a failed message's stored copy back to the mail server for the same recipient. */

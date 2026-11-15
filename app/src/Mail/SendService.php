@@ -42,6 +42,8 @@ final class SendService
         // try to instantiate the interface, which breaks autowired boots that bind
         // Sendmail::class (SendTest and the prod default). Null keeps local sendmail.
         ?object $relayTransport = null,
+        // The queue_links writer: it is what bumps daily_stats.sent for link events.
+        private ?\App\Mail\Bounce\LogProcessor $processor = null,
     ) {
         if ($scorer !== null && !$scorer instanceof ContentScorer) throw new \InvalidArgumentException('The scorer must implement ' . ContentScorer::class . '.');
         if ($relayTransport !== null && !$relayTransport instanceof Transport) throw new \InvalidArgumentException('The relay transport must implement ' . Transport::class . '.');
@@ -164,14 +166,17 @@ final class SendService
                         $token = $this->unsubscribeTokens->sign($pid);
                         $link = ['url' => $this->unsubscribeTokens->url($token), 'mailto' => 'unsubscribe+' . $token . '@' . $domain['bounce_domain']];
                     }
-                    $raw = MessageBuilder::build([
+                    $input = [
                         'from_email' => $fromEmail, 'from_name' => $fromName, 'to' => $to, 'subject' => $subject,
                         'text' => $text, 'html' => $html, 'reply_to' => $replyTo, 'headers' => $extra,
                         'message_id' => $pid . '@' . $domainName, 'date' => $now,
                         'feedback_id' => MessageBuilder::feedbackId($key['id'], $domainName),
-                        'extra' => $this->provider->isRelay() ? ['X-SES-CONFIGURATION-SET' => $this->provider->configurationSet, 'X-Kipsend-Id' => $pid] : [],
-                    ] + ($link !== null ? ['unsubscribe' => $link] : []));
-                    $queued[$pid] = [$to, $raw, 'bounce+' . $pid . '@' . $domain['bounce_domain']];
+                        'extra' => $this->provider->name === 'ses'
+                            ? ['X-SES-CONFIGURATION-SET' => $this->provider->configurationSet, 'X-Kipsend-Id' => $pid]
+                            : ($this->provider->name === 'acs' ? ['X-Kipsend-Id' => $pid] : []),
+                    ] + ($link !== null ? ['unsubscribe' => $link] : []);
+                    $raw = MessageBuilder::build($input);
+                    $queued[$pid] = [$to, $raw, 'bounce+' . $pid . '@' . $domain['bounce_domain'], $input];
                 }
                 $this->db->query(
                     'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at, raw_message, spam_score, spam_rating, spam_categories)
@@ -188,13 +193,29 @@ final class SendService
             }
         });
 
+        // In acs mode every message gets a caller-chosen operation id, and every id is linked
+        // to its row through LogProcessor (whose link case also bumps daily_stats.sent) before
+        // the first REST call. Links exist for the whole batch up front, so a crash mid-loop
+        // still leaves every accepted message findable through its link.
+        $opIds = [];
+        $acceptedPids = [];
+        if ($this->provider->name === 'acs') {
+            $this->processor ??= new \App\Mail\Bounce\LogProcessor($this->db, $this->suppressions, null, true);
+            $linkEvents = [];
+            foreach (array_keys($queued) as $pid) {
+                $opIds[$pid] = self::uuid();
+                $linkEvents[] = ['type' => 'link', 'public_id' => $pid, 'qid' => $opIds[$pid], 'ts' => $stamp];
+            }
+            $this->processor->process($linkEvents);
+        }
+
         // Last look before each handoff: one cheap read, no write lock held while sendmail runs (a lock
         // here would serialize every send on a process spawn). A suppression that lands in the few
         // milliseconds after this read can still send once; the Postfix suppression map is the backstop.
         // Costs one extra indexed query per recipient. Outcomes are recorded together afterward.
         $suppressedNow = [];
         $failed = [];
-        foreach ($queued as $pid => [$to, $raw, $envelope]) {
+        foreach ($queued as $pid => [$to, $raw, $envelope, $input]) {
             $reason = $this->suppressions->among([$to])[$to] ?? null;
             if ($reason !== null) {
                 $suppressedNow[$pid] = $reason;
@@ -202,7 +223,17 @@ final class SendService
             }
             try {
                 $this->handoffStarted = true;
-                $this->transport->deliver($envelope, [$to], $raw);
+                if ($this->provider->name === 'acs') {
+                    $returned = $this->transport->deliver($envelope, [$to], $raw, ['input' => $input, 'operation_id' => $opIds[$pid]]);
+                    $acceptedPids[$pid] = true;
+                    if (is_string($returned) && $returned !== '' && $returned !== $opIds[$pid]) {
+                        // The provider answered with its own id: link that too, so a report
+                        // carrying it still finds the message.
+                        $this->processor->process([['type' => 'link', 'public_id' => $pid, 'qid' => $returned, 'ts' => $stamp]]);
+                    }
+                } else {
+                    $this->transport->deliver($envelope, [$to], $raw);
+                }
             } catch (\Throwable $e) {
                 $failed[$pid] = substr($e->getMessage(), 0, 300);
             }
@@ -219,6 +250,17 @@ final class SendService
                 foreach ($failed as $pid => $detail) {
                     $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE public_id = ?", [$detail, $at, $pid]);
                     $out[$pid]['status'] = 'failed';
+                }
+            });
+        }
+        // In acs mode a 202 from the provider means the message is accepted, not queued:
+        // the row and the API answer carry the same status.
+        if ($acceptedPids !== []) {
+            \App\Support\Tx::run($this->db, function () use ($acceptedPids, &$out) {
+                $at = gmdate('Y-m-d H:i:s');
+                foreach (array_keys($acceptedPids) as $pid) {
+                    $this->db->query("UPDATE messages SET status = 'accepted', updated_at = ? WHERE public_id = ?", [$at, $pid]);
+                    $out[$pid]['status'] = 'accepted';
                 }
             });
         }
@@ -305,6 +347,16 @@ final class SendService
     private static function domainOf(string $email): string
     {
         return substr($email, strrpos($email, '@') + 1);
+    }
+
+    /** A random UUIDv4: the caller-chosen operation id ACS reports back on. */
+    private static function uuid(): string
+    {
+        $b = random_bytes(16);
+        $b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
+        $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+        $h = bin2hex($b);
+        return sprintf('%s-%s-%s-%s-%s', substr($h, 0, 8), substr($h, 8, 4), substr($h, 12, 4), substr($h, 16, 4), substr($h, 20, 12));
     }
 
     public static function validEmail(string $e): bool

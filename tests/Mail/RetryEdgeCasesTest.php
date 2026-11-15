@@ -21,6 +21,17 @@ final class RetryEdgeCasesTest extends OpsTestCase
         return new Retry($this->db, new Suppressions($this->db), new Sendmail($binary ?? dirname(__DIR__, 2) . '/bin/fake-sendmail'));
     }
 
+    public function testAcsRetryRefuses(): void
+    {
+        $pid = $this->stored();
+        $acs = new \App\Provider\ProviderConfig('acs', null, null, 'kipsend', 'https://kip.communication.azure.com', 'a2V5', 'topsecret');
+        $r = (new Retry($this->db, new Suppressions($this->db), new Sendmail('/usr/bin/true'), $acs))->retry($pid);
+        $this->assertFalse($r['ok']);
+        $this->assertSame(Retry::ACS_RETRY_BLOCKER, $r['message']);
+        $this->assertSame('failed', $this->statusOf($pid), 'the message was left exactly as it was');
+        $this->assertSame([], glob($this->spool . '/*.eml'), 'nothing was handed to any transport');
+    }
+
     /** A failed message with a stored copy; returns its public id. */
     private function stored(string $status = 'failed', string $to = 'ann@dest.test', ?int $keyId = null, ?string $raw = self::RAW): string
     {
