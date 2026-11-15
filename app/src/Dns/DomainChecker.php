@@ -38,8 +38,10 @@ final class DomainChecker
         $primary = $signing ?? $next;
         $relay = $this->provider->isRelay();
         if ($relay) {
-            // SES signs with its own Easy DKIM keys, so the local OpenDKIM key says nothing about delivery.
-            $out[] = new CheckResult('dkim', CheckResult::PASS, 'Not needed with SES for the local OpenDKIM key. Publish the three Easy DKIM CNAME records SES shows for ' . $name . '; kipsend cannot check them.');
+            // Azure and SES sign with their own keys, so the local OpenDKIM key says nothing about delivery.
+            $out[] = new CheckResult('dkim', CheckResult::PASS, $this->provider->name === 'acs'
+                ? 'Not needed with Azure for the local OpenDKIM key. Publish the DKIM records the Azure portal shows for ' . $name . ' during custom domain verification; kipsend cannot check them.'
+                : 'Not needed with SES for the local OpenDKIM key. Publish the three Easy DKIM CNAME records SES shows for ' . $name . '; kipsend cannot check them.');
         } else $out[] = $primary === null
             ? new CheckResult('dkim', CheckResult::FAIL, 'No DKIM key has been generated for this domain yet.', 'Run: kipsend dkim:generate ' . $name)
             : $this->dkim('dkim', $name, $primary);
@@ -47,8 +49,10 @@ final class DomainChecker
         $out[] = $this->spf($name);
         // Receivers evaluate SPF on the envelope sender, which is the bounce domain.
         if ($relay) {
-            // With SES, bounces return to Amazon (unless a custom MAIL FROM is set), so neither record is ours to check.
-            $note = 'Not needed with SES: bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.';
+            // With a relay provider, bounces return to the provider, so neither record is ours to check.
+            $note = $this->provider->name === 'acs'
+                ? 'Not needed with Azure: bounces return to Azure, which owns the bounce address for your verified domain.'
+                : 'Not needed with SES: bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.';
             $out[] = new CheckResult('spf_bounce', CheckResult::PASS, $note);
             $out[] = new CheckResult('bounce_mx', CheckResult::PASS, $note);
         } else {
@@ -95,9 +99,9 @@ final class DomainChecker
         if (Resolver::failed($r['status'])) return $this->unknown($check, $domain);
         $records = self::spfRecords($r['records']);
         $relay = $this->provider->isRelay();
-        $ours = $relay ? 'include:amazonses.com' : (str_contains($ip, ':') ? 'ip6:' : 'ip4:') . $ip;
-        $who = $relay ? 'Amazon SES' : 'this server';
-        $whoIp = $relay ? 'Amazon SES' : "this server ($ip)";
+        $ours = $relay ? 'include:' . $this->providerIncludeHost() : (str_contains($ip, ':') ? 'ip6:' : 'ip4:') . $ip;
+        $who = $relay ? $this->provider->label() : 'this server';
+        $whoIp = $relay ? $this->provider->label() : "this server ($ip)";
         if ($records === []) {
             return new CheckResult($check, CheckResult::FAIL, "$domain has no SPF record.", $relay ? "v=spf1 $ours ~all" : "v=spf1 $ours -all");
         }
@@ -173,7 +177,7 @@ final class DomainChecker
                     break;
                 case 'include':
                     $ctx['lookups']++;
-                    if ($allows && $this->provider->isRelay() && strcasecmp($arg, ':amazonses.com') === 0) $ctx['found'] = true; // Amazon's own record is not ours to audit
+                    if ($allows && $this->provider->isRelay() && strcasecmp($arg, ':' . $this->providerIncludeHost()) === 0) $ctx['found'] = true; // the provider's own record is not ours to audit
                     elseif (str_starts_with($arg, ':')) $this->walkInclude(strtolower(substr($arg, 1)), $depth + 1, $ctx, $allows);
                     break;
                 case 'redirect':
@@ -228,6 +232,12 @@ final class DomainChecker
             }
         }
         return false;
+    }
+
+    /** The SPF include that belongs to the relay provider itself; only called when isRelay(). */
+    private function providerIncludeHost(): string
+    {
+        return $this->provider->name === 'acs' ? 'spf.protection.outlook.com' : 'amazonses.com';
     }
 
     private function bounceMx(string $bounce): CheckResult

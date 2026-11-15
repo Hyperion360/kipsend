@@ -17,7 +17,9 @@ final class Records
      */
     public static function for(array $domain, array $keys, string $serverIp, string $heloName, ?ProviderConfig $provider = null): array
     {
-        $relay = ($provider ?? new ProviderConfig())->isRelay();
+        $p = $provider ?? new ProviderConfig();
+        $relay = $p->isRelay();
+        $acs = $p->name === 'acs';
         $name = strtolower($domain['name']);
         $bounce = strtolower($domain['bounce_domain']);
         $ready = $serverIp !== '' && $heloName !== '';
@@ -32,13 +34,18 @@ final class Records
             $v6 = str_contains($serverIp, ':');
             $out[] = $row('forward_dns', 'Server Address (A)', $heloName, $v6 ? 'AAAA' : 'A', $serverIp, 'The name this server announces must point at its own address.');
             $out[] = $relay
-                ? $row('ptr', 'Reverse DNS (PTR)', self::reverseName($serverIp), 'PTR', 'Not needed with SES', 'Not needed with SES. Amazon sends the mail from its own servers, so this server\'s reverse DNS does not matter.')
+                ? $row('ptr', 'Reverse DNS (PTR)', self::reverseName($serverIp), 'PTR', $acs ? 'Not needed with Azure' : 'Not needed with SES',
+                    $acs
+                        ? 'Not needed with Azure. Azure sends the mail from its own servers, so this server\'s reverse DNS does not matter.'
+                        : 'Not needed with SES. Amazon sends the mail from its own servers, so this server\'s reverse DNS does not matter.')
                 : $row('ptr', 'Reverse DNS (PTR)', self::reverseName($serverIp), 'PTR', $heloName . '.', 'Set this at your hosting provider, not in your own DNS zone. It must match the server name above.');
         }
 
         if ($relay) {
-            // SES signs with its own Easy DKIM keys, which kipsend cannot generate. The local OpenDKIM key goes unused.
-            $out[] = $row('dkim', 'DKIM (Easy DKIM)', '<token>._domainkey.' . $name, 'CNAME', '<token>.dkim.amazonses.com', 'Not needed with SES for the local OpenDKIM key. Instead, publish the three Easy DKIM CNAME records SES shows for this domain in its console. kipsend cannot generate them.');
+            // Azure and SES sign with their own keys, which kipsend cannot generate. The local OpenDKIM key goes unused.
+            $out[] = $acs
+                ? $row('dkim', 'DKIM (Azure Domain Verification)', '<selector>._domainkey.' . $name, 'CNAME', '<from the Azure portal>', 'Not needed with Azure for the local OpenDKIM key. Instead, publish the DKIM CNAME records the Azure portal shows for this domain during custom domain verification. kipsend cannot generate them.')
+                : $row('dkim', 'DKIM (Easy DKIM)', '<token>._domainkey.' . $name, 'CNAME', '<token>.dkim.amazonses.com', 'Not needed with SES for the local OpenDKIM key. Instead, publish the three Easy DKIM CNAME records SES shows for this domain in its console. kipsend cannot generate them.');
             $keys = [];
         }
         $active = null;
@@ -61,7 +68,8 @@ final class Records
         }
 
         if ($relay) {
-            $out[] = $row('spf', 'SPF', $name, 'TXT', 'v=spf1 include:amazonses.com ~all', 'If this name already has an SPF record, add include:amazonses.com to it instead of creating a second one.');
+            $include = $acs ? 'include:spf.protection.outlook.com' : 'include:amazonses.com';
+            $out[] = $row('spf', 'SPF', $name, 'TXT', "v=spf1 $include ~all", 'If this name already has an SPF record, add ' . $include . ' to it instead of creating a second one.');
         } elseif ($ready) {
             $ours = (str_contains($serverIp, ':') ? 'ip6:' : 'ip4:') . $serverIp;
             $out[] = $row('spf', 'SPF', $name, 'TXT', "v=spf1 $ours -all", 'If this name already has an SPF record, add ' . $ours . ' to it instead of creating a second one.');
@@ -69,8 +77,14 @@ final class Records
         $out[] = $row('dmarc', 'DMARC', '_dmarc.' . $name, 'TXT', "v=DMARC1; p=none; rua=mailto:postmaster@$name", 'Start in monitor mode (p=none). Move to p=quarantine once the reports look clean.');
         if ($ready) {
             if ($relay) {
-                $out[] = $row('bounce_mx', 'Bounce MX', $bounce, 'MX', 'Not needed with SES', 'Not needed with SES. Bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.');
-                $out[] = $row('spf_bounce', 'Bounce SPF', $bounce, 'TXT', 'Not needed with SES', 'Not needed with SES. Bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.');
+                $out[] = $row('bounce_mx', 'Bounce MX', $bounce, 'MX', $acs ? 'Not needed with Azure' : 'Not needed with SES',
+                    $acs
+                        ? 'Not needed with Azure. Azure owns the bounce address for your verified domain.'
+                        : 'Not needed with SES. Bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.');
+                $out[] = $row('spf_bounce', 'Bounce SPF', $bounce, 'TXT', $acs ? 'Not needed with Azure' : 'Not needed with SES',
+                    $acs
+                        ? 'Not needed with Azure. Azure owns the bounce address for your verified domain.'
+                        : 'Not needed with SES. Bounces return to Amazon, unless you set a custom MAIL FROM domain in SES.');
                 return $out;
             }
             $out[] = $row('bounce_mx', 'Bounce MX', $bounce, 'MX', "10 $heloName.", 'Bounces for this domain are delivered to this server.');

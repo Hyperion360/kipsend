@@ -38,7 +38,9 @@ final class ServerChecker
     {
         $ip = $this->serverIp;
         if ($this->provider->isRelay()) {
-            return new CheckResult('ptr', CheckResult::PASS, 'Not needed with SES: Amazon sends the mail, so this server\'s reverse DNS does not matter.');
+            return new CheckResult('ptr', CheckResult::PASS, $this->provider->name === 'acs'
+                ? 'Not needed with Azure: Azure sends the mail, so this server\'s reverse DNS does not matter.'
+                : 'Not needed with SES: Amazon sends the mail, so this server\'s reverse DNS does not matter.');
         }
         $r = $this->dns->query(Records::reverseName($ip), 'PTR');
         if (Resolver::failed($r['status'])) return new CheckResult('ptr', CheckResult::UNKNOWN, "Could not look up the reverse DNS of $ip just now. Try again shortly.");
