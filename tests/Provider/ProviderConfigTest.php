@@ -43,7 +43,7 @@ final class ProviderConfigTest extends TestCase
         $this->assertNull((new ProviderConfig())->acsEndpoint);
     }
 
-    /** @dataProvider badEndpoints */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badEndpoints')]
     public function testAcsRejectsAnEndpointThatIsNotAzureOverHttps(string $endpoint): void
     {
         $this->expectException(\InvalidArgumentException::class);

@@ -79,7 +79,7 @@ final class AcsEventMapperTest extends TestCase
         $this->assertSame([], AcsEventMapper::map([]));
     }
 
-    /** @dataProvider hostileIds */
+    #[\PHPUnit\Framework\Attributes\DataProvider('hostileIds')]
     public function testAHostileMessageIdCarriesNoOutcome(mixed $messageId): void
     {
         $this->assertSame([], AcsEventMapper::map($this->report('Delivered', ['messageId' => $messageId])));
