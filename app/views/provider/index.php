@@ -3,7 +3,7 @@
 <?php if (!$provider->isRelay()): ?>
 <p class="ks-empty">Postfix-only mode. Nothing to set up.</p>
 <?php else: ?>
-<p class="ks-lede">Mail goes out through Amazon SES. Each check below says what is working and, when it is not, what to do about it.</p>
+<p class="ks-lede">Mail goes out through <?= $this->e($provider->label()) ?>. Each check below says what is working and, when it is not, what to do about it.</p>
 <ul class="ks-checks">
   <?php foreach ($checks as $c): ?>
   <li>

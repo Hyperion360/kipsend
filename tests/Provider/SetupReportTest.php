@@ -143,4 +143,70 @@ final class SetupReportTest extends TestCase
             }
         }
     }
+
+    // ---- acs ----
+
+    private const ACS_KEY = 'DISTINCTIVE-ACCESS-KEY-000111222333444';
+    private const ACS_SECRET = 'DISTINCTIVE-EVENTS-SECRET-998877665544';
+
+    private function acs(?string $endpoint = 'https://kip.communication.azure.com', ?string $key = self::ACS_KEY, ?string $secret = self::ACS_SECRET): ProviderConfig
+    {
+        return new ProviderConfig('acs', null, null, 'kipsend', $endpoint, $key, $secret);
+    }
+
+    public function test_an_healthy_acs_setup_lists_every_check(): void
+    {
+        $status = ['last_event_at' => $this->row(gmdate('Y-m-d H:i:s', self::NOW - 120), 120)];
+        $checks = SetupReport::build($this->acs(), $status, 0, self::NOW, 'mail.example.com');
+        $titles = array_column($checks, 'title');
+        foreach (['Azure Communication Services Sends Your Mail', 'Endpoint Is Set', 'Access Key Is Set', 'Events Secret Is Set',
+            'Event Grid Is Sending Reports', 'Events Are Arriving', 'No Messages Are Stuck'] as $want) {
+            $this->assertContains($want, $titles, $want);
+        }
+        foreach ($checks as $c) $this->assertTrue($c['ok'], $c['title'] . ': ' . $c['fix']);
+    }
+
+    public function test_acs_before_the_first_event_explains_the_subscription(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->acs(), [], 0, self::NOW, 'mail.example.com'));
+        $this->assertFalse($t['Event Grid Is Sending Reports']['ok']);
+        $fix = $t['Event Grid Is Sending Reports']['fix'];
+        $this->assertStringContainsString('https://mail.example.com/events/acs', $fix);
+        $this->assertStringContainsString('X-Kipsend-Events-Key', $fix);
+        $this->assertStringContainsString('EmailDeliveryReportReceived', $fix);
+        $this->assertFalse($t['Events Are Arriving']['ok']);
+        $this->assertArrayNotHasKey('Last Error from Azure', $t);
+        $this->assertTrue($t['No Messages Are Stuck']['ok']);
+    }
+
+    public function test_acs_with_missing_settings_names_the_env_vars(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->acs(null, '', 'short'), [], 0, self::NOW));
+        $this->assertFalse($t['Endpoint Is Set']['ok']);
+        $this->assertStringContainsString('KIPSEND_ACS_ENDPOINT', $t['Endpoint Is Set']['fix']);
+        $this->assertFalse($t['Access Key Is Set']['ok']);
+        $this->assertStringContainsString('KIPSEND_ACS_ACCESS_KEY', $t['Access Key Is Set']['fix']);
+        $this->assertFalse($t['Events Secret Is Set']['ok']);
+        $this->assertStringContainsString('KIPSEND_ACS_EVENTS_SECRET', $t['Events Secret Is Set']['fix']);
+    }
+
+    public function test_acs_rows_never_print_the_key_or_the_secret(): void
+    {
+        $status = ['last_error' => $this->row('The key was refused', 60), 'last_event_at' => $this->row(gmdate('Y-m-d H:i:s', self::NOW - 10), 10)];
+        $checks = SetupReport::build($this->acs(), $status, 2, self::NOW, 'mail.example.com');
+        $this->assertNotEmpty($checks);
+        foreach ($checks as $c) {
+            $this->assertStringNotContainsString(self::ACS_KEY, $c['title'] . ' ' . $c['fix']);
+            $this->assertStringNotContainsString(self::ACS_SECRET, $c['title'] . ' ' . $c['fix']);
+        }
+        $this->assertFalse($this->byTitle($checks)['No Messages Are Stuck']['ok']);
+        $this->assertStringContainsString('accepted by Azure', $this->byTitle($checks)['No Messages Are Stuck']['fix']);
+    }
+
+    public function test_acs_last_error_is_titled_for_azure(): void
+    {
+        $t = $this->byTitle(SetupReport::build($this->acs(), ['last_error' => $this->row('Wrong topic', 60)], 0, self::NOW));
+        $this->assertFalse($t['Last Error from Azure']['ok']);
+        $this->assertStringContainsString('Wrong topic', $t['Last Error from Azure']['fix']);
+    }
 }
