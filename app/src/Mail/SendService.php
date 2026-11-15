@@ -18,6 +18,8 @@ final class SendService
     private const MIN_ROW_CEILING = 1000;
     private const ROW_CEILING_FACTOR = 5;
     private ContentScorer $scorer;
+    /** The one way a finished message leaves: the relay transport when one is given, local sendmail otherwise. */
+    private Transport $transport;
     private \Closure $warn;
     private bool $handoffStarted = false;
     /** Largest message kept for a later retry; a bigger one is sent normally but cannot be retried. */
@@ -35,11 +37,18 @@ final class SendService
         ?object $scorer = null,
         ?callable $warn = null,
         private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig(),
+        // Same looseness for the relay transport (DELTA from the plan's "type the
+        // parameter Transport"): an interface-typed parameter would make the container
+        // try to instantiate the interface, which breaks autowired boots that bind
+        // Sendmail::class (SendTest and the prod default). Null keeps local sendmail.
+        ?object $relayTransport = null,
     ) {
         if ($scorer !== null && !$scorer instanceof ContentScorer) throw new \InvalidArgumentException('The scorer must implement ' . ContentScorer::class . '.');
+        if ($relayTransport !== null && !$relayTransport instanceof Transport) throw new \InvalidArgumentException('The relay transport must implement ' . Transport::class . '.');
         $this->scorer = $scorer ?? new NullScorer();
         $this->events ??= new Emitter($db);
         $this->warn = $warn !== null ? \Closure::fromCallable($warn) : static function (string $m): void { error_log($m); };
+        $this->transport = $relayTransport instanceof Transport ? $relayTransport : $this->sendmail;
     }
 
     /** True once the last send() reached Postfix for any recipient; a failure after that point may have sent mail. */
@@ -193,7 +202,7 @@ final class SendService
             }
             try {
                 $this->handoffStarted = true;
-                $this->sendmail->deliver($envelope, [$to], $raw);
+                $this->transport->deliver($envelope, [$to], $raw);
             } catch (\Throwable $e) {
                 $failed[$pid] = substr($e->getMessage(), 0, 300);
             }

@@ -6,12 +6,12 @@ namespace App\Mail;
  * owns the queue, retries and delivery. No shell is involved: the binary and
  * its arguments go straight to proc_open as an array.
  */
-final class Sendmail
+final class Sendmail implements Transport
 {
     public function __construct(private string $binary) {}
 
     /** @param list<string> $recipients */
-    public function deliver(string $envelopeFrom, array $recipients, string $raw): void
+    public function deliver(string $envelopeFrom, array $recipients, string $raw, array $meta = []): ?string
     {
         $cmd = [$this->binary, '-i', '-f', $envelopeFrom, '--', ...$recipients];
         $proc = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
@@ -24,5 +24,6 @@ final class Sendmail
         fclose($pipes[2]);
         $code = proc_close($proc);
         if ($code !== 0) throw new \RuntimeException('sendmail exited ' . $code . ($err !== '' ? ': ' . substr($err, 0, 300) : ''));
+        return null;
     }
 }
