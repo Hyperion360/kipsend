@@ -39,7 +39,8 @@ final class AcsEventMapper
 
         $out = ['type' => 'outcome', 'kind' => $kind, 'qid' => $messageId, 'to' => $recipient,
             'reply' => $statusMessage === null ? null : substr($statusMessage, 0, 500), 'relay' => 'acs',
-            'ts' => self::ts($data['deliveryAttemptTimeStamp'] ?? null)];
+            // Azure's live payload spells it deliveryAttemptTimestamp; the capital-S form is kept for safety.
+            'ts' => self::ts($data['deliveryAttemptTimestamp'] ?? $data['deliveryAttemptTimeStamp'] ?? null)];
         if ($kind === 'sent') {
             $out['provider'] = true;
         } elseif ($kind === 'bounced') {

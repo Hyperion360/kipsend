@@ -111,7 +111,9 @@ final class EventsController
         foreach ($events as $e) {
             if (!is_array($e)) continue;
             // A report older than retention cannot match any surviving row; skip it and answer 200.
-            $ts = is_string($e['data']['deliveryAttemptTimeStamp'] ?? null) ? strtotime($e['data']['deliveryAttemptTimeStamp']) : false;
+            // The live payload spells it deliveryAttemptTimestamp; the capital-S form is kept for safety.
+            $tsRaw = $e['data']['deliveryAttemptTimestamp'] ?? $e['data']['deliveryAttemptTimeStamp'] ?? null;
+            $ts = is_string($tsRaw) ? strtotime($tsRaw) : false;
             if ($ts !== false && $ts < time() - self::MAX_AGE_SECONDS) continue;
             foreach (AcsEventMapper::map($e) as $m2) {
                 $mapped[] = $m2;

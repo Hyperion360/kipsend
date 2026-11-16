@@ -1,0 +1,23 @@
+[
+  {
+    "id": "b49aa7fc-290b-4f80-9d99-1bf56ff85891",
+    "topic": "/subscriptions/redacted/resourceGroups/redacted/providers/Microsoft.Communication/CommunicationServices/redacted",
+    "subject": "redacted",
+    "data": {
+      "sender": "donotreply@example.azurecomm.net",
+      "recipient": "user@example.com",
+      "internetMessageId": "<202611160317.52060307c46e4ee1b0d8232068626ad6EXAMPLE@example.microsoft.com>",
+      "messageId": "52060307-c46e-4ee1-b0d8-232068626ad6",
+      "status": "Delivered",
+      "deliveryStatusDetails": {
+        "statusMessage": "",
+        "recipientMailServerHostName": "outlook-com.olc.protection.outlook.com"
+      },
+      "deliveryAttemptTimestamp": "2026-11-16T03:17:09.984+00:00"
+    },
+    "eventType": "Microsoft.Communication.EmailDeliveryReportReceived",
+    "dataVersion": "1.0",
+    "metadataVersion": "1",
+    "eventTime": "2026-11-16T03:19:30.0085769Z"
+  }
+]
