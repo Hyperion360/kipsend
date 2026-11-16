@@ -20,6 +20,20 @@ final class RetryTest extends DashboardTestCase
         return $id;
     }
 
+    /** In acs mode the screen says so instead of offering a button that would send unsigned mail. */
+    public function test_acs_mode_shows_the_blocker_and_refuses_the_endpoint(): void
+    {
+        $this->app->container->instance(\App\Provider\ProviderConfig::class,
+            new \App\Provider\ProviderConfig('acs', null, null, 'kipsend', 'https://kip.communication.azure.com', 'a2V5', 'topsecret'));
+        $id = $this->failed();
+        $page = $this->ok($this->admin->get('/messages/show/pub-r'));
+        $this->assertStringContainsString('Not retryable: This install sends through Azure Communication Services', $page);
+        $this->assertStringNotContainsString('Retry Sending', $page);
+        $this->admin->postWithToken('/messages/retry/pub-r');
+        $this->assertSame('failed', $this->db->one('SELECT status FROM messages WHERE id = ?', [$id])['status']);
+        $this->assertSame([], glob($this->spool . '/*.eml'), 'nothing reached any transport');
+    }
+
     private function retry(string $pid = 'pub-r'): string
     {
         $this->admin->postWithToken("/messages/retry/$pid");
