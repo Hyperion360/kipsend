@@ -128,6 +128,22 @@ secret, set the new value in the environment and edit the custom delivery header
 Event Grid subscription to match; reports carrying the old value are refused the moment
 the app reloads.
 
+### Confirmed by the 2026-11-16 Live Test
+
+A live relay through Azure settled the open questions (full record:
+`docs/superpowers/research/2026-11-16-acs-live-test-findings.md`). Azure echoes the
+Operation-Id Kipsend supplies: it comes back as the id in the 202 body, as the
+`messageId` in every delivery report, and inside the `internetMessageId`, so
+correlation needs no fallback key. The report payload carries `sender`, `recipient`,
+`internetMessageId`, `messageId`, `status`, `deliveryStatusDetails` and
+`deliveryAttemptTimestamp` (lowercase s; older code reading the capitalized spelling
+was fixed in bed669b). The payload carries no custom headers, so whether a header
+survived into the delivered mail can only be checked in a real inbox. A display name
+on the from address is accepted. Two setup notes the Azure docs understate: the
+Email Services resource takes location `global` with data location `unitedstates`,
+and the managed domain is only linked to the Communication Services resource through
+`properties.linkedDomains` on a plain resource PUT.
+
 ### Live-Test Runbook (Owner Only, 10 USD Hard Cap)
 
 Postfix-only mode needs none of this. This runbook is for the owner's first live send
