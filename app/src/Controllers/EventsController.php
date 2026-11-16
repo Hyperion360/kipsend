@@ -115,7 +115,9 @@ final class EventsController
             if ($ts !== false && $ts < time() - self::MAX_AGE_SECONDS) continue;
             foreach (AcsEventMapper::map($e) as $m2) {
                 $mapped[] = $m2;
-                $ages[$m2['qid']] = $ts === false ? time() : $ts;
+                // Same clamp the mapper applies: a future attempt time counts as now, so the
+                // retry hint below cannot hold a 503 open on an impossible date.
+                $ages[$m2['qid']] = $ts !== false && $ts <= time() ? $ts : time();
             }
         }
         if ($mapped !== []) $this->processor->process($mapped);

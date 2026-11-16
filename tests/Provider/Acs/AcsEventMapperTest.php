@@ -104,6 +104,15 @@ final class AcsEventMapperTest extends TestCase
         $this->assertSame(gmdate('Y-m-d H:i:s'), $e[0]['ts']);
     }
 
+    /** A future timestamp would land in daily_stats and messages.updated_at as-is; it is clamped to now. */
+    public function testAFutureTimestampIsClampedToNow(): void
+    {
+        $e = AcsEventMapper::map($this->report('Delivered', ['deliveryAttemptTimeStamp' => '9999-12-31T00:00:00+00:00']));
+        $this->assertSame(gmdate('Y-m-d H:i:s'), $e[0]['ts']);
+        $e = AcsEventMapper::map($this->report('Delivered', ['deliveryAttemptTimeStamp' => gmdate('Y-m-d\TH:i:sP', time() + 3600)]));
+        $this->assertSame(gmdate('Y-m-d H:i:s'), $e[0]['ts']);
+    }
+
     public function testAHostileReplyIsCutAndSafe(): void
     {
         $e = AcsEventMapper::map($this->report('Delivered', ['deliveryStatusDetails' => ['statusMessage' => str_repeat('r', 600)]]));

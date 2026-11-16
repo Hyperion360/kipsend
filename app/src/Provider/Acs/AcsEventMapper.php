@@ -57,10 +57,13 @@ final class AcsEventMapper
         return [$out];
     }
 
-    /** The report's attempt time in UTC, or now when it is missing or unreadable. */
+    /** The report's attempt time in UTC, or now when it is missing, unreadable, or in the future. */
     private static function ts(mixed $value): string
     {
         $t = is_string($value) ? strtotime($value) : false;
-        return gmdate('Y-m-d H:i:s', $t === false ? time() : $t);
+        // A future timestamp would land verbatim in message_events, messages.updated_at and
+        // the daily_stats day key; a clock-skewed second is folded to now with the same call.
+        if ($t === false || $t > time()) $t = time();
+        return gmdate('Y-m-d H:i:s', $t);
     }
 }

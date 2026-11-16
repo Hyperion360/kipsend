@@ -124,6 +124,18 @@ final class EventsControllerAcsTest extends TestCase
         $this->assertNotNull($this->note('last_event_at'));
     }
 
+    /** A report claiming a far-future attempt must not plant that date in stats or row timestamps. */
+    public function testAFutureAttemptTimeIsClampedToNow(): void
+    {
+        $res = $this->post([$this->reportEvent('Delivered', self::QID, '9999-12-31T00:00:00+00:00')]);
+        $this->assertSame(200, $res->status);
+        $this->assertSame('delivered', $this->msgStatus());
+        $now = gmdate('Y-m-d H:i:s');
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) AS n FROM daily_stats WHERE day > ?', [$now])['n']);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) AS n FROM messages WHERE updated_at > ?', [$now])['n']);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) AS n FROM message_events WHERE event_at > ?', [$now])['n']);
+    }
+
     public function testTheSameReportTwiceLeavesOneRow(): void
     {
         $body = [$this->reportEvent('Delivered')];
