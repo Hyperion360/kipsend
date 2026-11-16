@@ -123,9 +123,10 @@ messages are stuck. If something is off, start there.
 
 Azure lets you regenerate the access key on the Keys page. After regenerating, update
 `KIPSEND_ACS_ACCESS_KEY` and reload the app. Sends made between the two steps fail with
-a plain error and can be sent again. To change the events secret, set the new value in
-the environment and edit the custom delivery header on the Event Grid subscription to
-match; reports signed with the old value are refused the moment the app reloads.
+a plain error; send the message again once the new key is in place. To change the events
+secret, set the new value in the environment and edit the custom delivery header on the
+Event Grid subscription to match; reports carrying the old value are refused the moment
+the app reloads.
 
 ### Live-Test Runbook (Owner Only, 10 USD Hard Cap)
 
