@@ -98,6 +98,28 @@ final class SendServiceAcsTest extends OpsTestCase
         $this->assertSame(0, (int) $this->db->one("SELECT COUNT(*) AS n FROM messages WHERE status = 'accepted'")['n']);
     }
 
+    public function testAnOutcomeThatLandsDuringTheSendIsNotStompedToAccepted(): void
+    {
+        $db = $this->db;
+        $processor = new LogProcessor($db, new Suppressions($db), null, true);
+        // Event Grid can report a delivery while the batch is still sending later
+        // recipients: the report is linked, so it lands at once. The batch-end
+        // acceptance write must not overwrite it.
+        $relay = new class($db, $processor) implements \App\Mail\Transport {
+            public function __construct(private Database $db, private LogProcessor $processor) {}
+            public function deliver(string $envelopeFrom, array $recipients, string $raw, array $meta = []): ?string
+            {
+                $this->processor->process([['type' => 'outcome', 'kind' => 'sent', 'qid' => $meta['operation_id'],
+                    'to' => 'a@dest.test', 'reply' => '250 ok', 'relay' => 'acs', 'provider' => true,
+                    'ts' => gmdate('Y-m-d H:i:s')]]);
+                return null;
+            }
+        };
+        [$row, ] = $this->sendOne($this->acs(), $relay);
+        $this->assertSame('delivered', $row['status'], 'a delivered outcome that landed mid-send must win');
+        $this->assertSame('delivered', $this->db->one('SELECT status FROM messages WHERE public_id = ?', [$row['id']])['status']);
+    }
+
     public function testAcsHeadersCarryOnlyOurId(): void
     {
         [$row, $relay] = $this->sendOne($this->acs(), $this->fake());

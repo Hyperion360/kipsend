@@ -254,13 +254,23 @@ final class SendService
             });
         }
         // In acs mode a 202 from the provider means the message is accepted, not queued:
-        // the row and the API answer carry the same status.
+        // the row and the API answer carry the same status. The guard keeps this write from
+        // stomping an outcome that landed while the batch was still sending: a report for a
+        // linked id is applied the moment it arrives, so a later recipient's slow call gives
+        // it the whole rest of the loop to land. When it did, the row's real status wins.
         if ($acceptedPids !== []) {
             \App\Support\Tx::run($this->db, function () use ($acceptedPids, &$out) {
                 $at = gmdate('Y-m-d H:i:s');
                 foreach (array_keys($acceptedPids) as $pid) {
-                    $this->db->query("UPDATE messages SET status = 'accepted', updated_at = ? WHERE public_id = ?", [$at, $pid]);
-                    $out[$pid]['status'] = 'accepted';
+                    $fresh = $this->db->query(
+                        "UPDATE messages SET status = 'accepted', updated_at = ? WHERE public_id = ? AND status = 'queued'",
+                        [$at, $pid],
+                    )->rowCount() === 1;
+                    if ($fresh) {
+                        $out[$pid]['status'] = 'accepted';
+                    } else {
+                        $out[$pid]['status'] = (string) ($this->db->one('SELECT status FROM messages WHERE public_id = ?', [$pid])['status'] ?? 'accepted');
+                    }
                 }
             });
         }
