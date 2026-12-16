@@ -135,8 +135,7 @@ Operation-Id Kipsend supplies: it comes back as the id in the 202 body, as the
 `messageId` in every delivery report, and inside the `internetMessageId`, so
 correlation needs no fallback key. The report payload carries `sender`, `recipient`,
 `internetMessageId`, `messageId`, `status`, `deliveryStatusDetails` and
-`deliveryAttemptTimestamp` (lowercase s; older code reading the capitalized spelling
-was fixed in bed669b). The payload carries no custom headers, so whether a header
+`deliveryAttemptTimestamp` (lowercase s, and Kipsend reads that spelling). The payload carries no custom headers, so whether a header
 survived into the delivered mail can only be checked in a real inbox. A display name
 on the from address is accepted. Two setup notes the Azure docs understate: the
 Email Services resource takes location `global` with data location `unitedstates`,
