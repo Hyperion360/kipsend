@@ -4,7 +4,7 @@ Kipsend is a self-hosted sender for transactional email: order receipts, passwor
 
 It is for operators who want to own their sending reputation and see exactly what happened to every message.
 
-## What It Does
+## What it does
 
 - **Sends through an API.** `POST /v1/send` takes a message and queues one copy per recipient. See [docs/api.md](docs/api.md).
 - **Tracks every outcome.** It reads the Postfix log and records delivered, deferred, bounced and expired, with the receiving server's own reply.
@@ -15,15 +15,15 @@ It is for operators who want to own their sending reputation and see exactly wha
 - **Rates your wording.** An optional content check warns about, or blocks, copy that reads like spam. See [docs/content-scoring.md](docs/content-scoring.md).
 - **Gives you a dashboard.** Overview, messages, suppressions, API keys, domains, webhooks and settings. Admins only. It works with scripting turned off.
 
-## What You Need
+## What you need
 
-A server with a clean public IP address, port 25 open both ways, and DNS you control. Kipsend is built for a small Debian or Ubuntu server. PHP 8.3 or newer with SQLite is the only runtime requirement for the app itself.
+A server with a clean public IP address, port 25 open both ways, and DNS you control. Kipsend is built for a small Ubuntu 24.04 LTS server. PHP 8.3 or newer with SQLite is the only runtime requirement for the app itself.
 
-## Put It on a Server
+## Put it on a server
 
 Follow [docs/deploy.md](docs/deploy.md). It covers buying the server, DNS, installing, warming up the IP and a go-live checklist. If your mail starts landing in spam or a provider blocks you, use [docs/blocklist-runbook.md](docs/blocklist-runbook.md).
 
-## Try It on Your Own Machine
+## Try it on your own machine
 
 This runs the app and the dashboard with a stand-in for sendmail, so nothing is delivered. It needs PHP 8.3 or newer.
 
@@ -51,13 +51,13 @@ curl -sS http://localhost:8080/v1/send \
 
 The message appears in the dashboard and as a file under `spool/`. Delivery outcomes, bounces and the real DNS checks need a real server.
 
-## Run the Tests
+## Run the tests
 
 ```bash
-vendor/bin/phpunit
+php -d memory_limit=1G vendor/bin/phpunit
 ```
 
-## Daily Operator Commands
+## Daily operator commands
 
 `php bin/kipsend` runs these: `domain:add`, `domain:activate`, `domain:check`, `key:create`, `dkim:generate`, `dkim:activate`, `server:check`, `suppress:sync`, `resume domain|key <name>`, `warmup:status`, and `blocklist:status`. Key names are unique among live keys, so `resume key <name>` always means one key.
 
