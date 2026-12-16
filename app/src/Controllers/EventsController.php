@@ -77,8 +77,8 @@ final class EventsController
     /**
      * Event Grid delivery reports for Azure Communication Services. The order of the
      * checks is deliberate: the handshake is answered before the secret check because
-     * Azure's validation call may not carry our custom delivery header (research/
-     * acs-docs-check.md, assumption g); every write still needs the secret.
+     * Azure's validation call may not carry our custom delivery header;
+     * every write still needs the secret.
      */
     #[Post]
     public function acs(): Response

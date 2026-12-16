@@ -130,8 +130,7 @@ the app reloads.
 
 ### Confirmed by the 2026-11-16 Live Test
 
-A live relay through Azure settled the open questions (full record:
-`docs/superpowers/research/2026-11-16-acs-live-test-findings.md`). Azure echoes the
+A live relay through Azure settled the open questions. Azure echoes the
 Operation-Id Kipsend supplies: it comes back as the id in the 202 body, as the
 `messageId` in every delivery report, and inside the `internetMessageId`, so
 correlation needs no fallback key. The report payload carries `sender`, `recipient`,
