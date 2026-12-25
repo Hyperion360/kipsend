@@ -97,6 +97,45 @@ final class BinTest extends TestCase
         $this->assertSame(0, $code, $out);
     }
 
+    /** With attachments on, a bounce that returns the whole original is larger than the bytes read. */
+    public function test_ingest_bounce_records_a_bounce_longer_than_the_read_limit(): void
+    {
+        [$code, $out] = $this->exec('kipsend', ['domain:add', 'example.com', 'bounces.example.com']);
+        $this->assertSame(0, $code, $out);
+        $pid = 'msg_' . str_repeat('2', 24);
+        $this->db()->exec("INSERT INTO messages (public_id, domain_id, message_id, from_email, to_email, subject, status, size, created_at, updated_at)
+            VALUES ('$pid',1,'$pid@example.com','hi@example.com','ghost@dest.test','s','delivered',1,'2026-11-07','2026-11-07')");
+        $raw = str_replace(['{{PID}}', '{{TO}}'], [$pid, 'ghost@dest.test'], (string) file_get_contents(__DIR__ . '/../fixtures/dsn-user-unknown.eml'));
+        $raw = str_replace('--BOUNDARY_dsn_1--', str_repeat(str_repeat('A', 76) . "\n", 150_000) . '--BOUNDARY_dsn_1--', $raw);
+        [$code, $out] = $this->exec('ingest-bounce', ["bounce+$pid@bounces.example.com"], $raw);
+        $this->assertSame(0, $code, $out);
+        $this->assertSame('ghost@dest.test', $this->db()->query('SELECT email FROM suppressions')->fetchColumn());
+    }
+
+    /** A DMARC report has to arrive whole: a cut one must store nothing. */
+    public function test_ingest_bounce_stores_nothing_from_an_oversized_dmarc_report(): void
+    {
+        [$code, $out] = $this->exec('kipsend', ['domain:add', 'example.com', 'bounces.example.com']);
+        $this->assertSame(0, $code, $out);
+        $xml = '<feedback><report_metadata><org_name>R</org_name><report_id>big1</report_id><date_range><begin>1793836800</begin><end>1793923199</end></date_range></report_metadata>'
+            . '<policy_published><domain>example.com</domain><p>none</p></policy_published><record><row><source_ip>192.0.2.1</source_ip><count>3</count>'
+            . '<policy_evaluated><disposition>none</disposition><dkim>pass</dkim><spf>pass</spf></policy_evaluated></row><identifiers><header_from>example.com</header_from></identifiers></record></feedback>';
+        $mail = "Subject: Report\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/xml; name=\"r.xml\"\r\n\r\n$xml\r\n"
+            . "--b\r\nContent-Type: text/plain\r\n\r\n" . str_repeat('A', 6_000_000) . "\r\n--b--\r\n";
+        [$code, $out] = $this->exec('ingest-bounce', ['dmarc@bounces.example.com'], $mail);
+        $this->assertSame(0, $code, $out);
+        $this->assertSame(0, (int) $this->db()->query('SELECT COUNT(*) FROM dmarc_reports')->fetchColumn());
+    }
+
+    /** The migrator wraps the database error, as when two deliveries race to create the schema. Postfix must retry. */
+    public function test_ingest_bounce_asks_for_a_retry_when_a_migration_fails(): void
+    {
+        $this->db()->exec('CREATE TABLE domains (marker TEXT)'); // the table exists but no migration is recorded
+        [$code, $out] = $this->exec('ingest-bounce', ['bounce+msg_000000000000000000000001@bounces.example.com'], "Subject: x\n\nbody\n");
+        $this->assertSame(75, $code, $out);
+        $this->assertSame("ingest-bounce: db_unavailable RuntimeException\n", $out);
+    }
+
     public function test_a_boundary_bomb_is_survived_inside_the_memory_limit(): void
     {
         $bomb = "Content-Type: multipart/report; report-type=delivery-status; boundary=b\n\n" . str_repeat("--b\n", 1_200_000);

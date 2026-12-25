@@ -23,7 +23,9 @@ final class DsnIngest
     /** @return string "recorded" or "ignored: why" */
     public function handle(string $raw, string $envelopeRecipient): string
     {
-        if (strlen($raw) > self::MAX_BYTES) return 'ignored: too large';
+        // Cut, not refused: a bounce that returns a large original still has its report up front,
+        // and refusing it would leave the address unsuppressed. (DMARC reports need the whole message.)
+        if (strlen($raw) > self::MAX_BYTES) $raw = substr($raw, 0, self::MAX_BYTES);
         $msg = Mime::parse($raw);
         $ct = Mime::contentType(Mime::first($msg['headers'], 'content-type'));
         if ($ct['type'] !== 'multipart/report') return 'ignored: not a report';

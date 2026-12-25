@@ -72,6 +72,14 @@ final class DmarcTest extends DashboardTestCase
         $this->assertStringContainsString('rua=mailto:dmarc@bounces.example.com', $body);
     }
 
+    public function test_the_page_says_to_keep_a_parent_domains_enforcing_policy(): void
+    {
+        $advice = 'parent domain already enforces';
+        $this->assertSame(1, substr_count($this->ok($this->admin->get('/domains/dmarc/1')), $advice), 'empty state: in the record note');
+        $this->row($this->report(), '192.0.2.1', 1);
+        $this->assertSame(1, substr_count($this->ok($this->admin->get('/domains/dmarc/1')), $advice), 'with reports, where no record is shown');
+    }
+
     public function test_the_empty_state_adds_the_permission_record_for_an_outside_bounce_domain(): void
     {
         $this->db->query("UPDATE domains SET bounce_domain = 'bounces.mailer.test' WHERE id = 1");

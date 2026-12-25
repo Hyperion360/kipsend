@@ -7,7 +7,7 @@ final class DomainDetailTest extends DashboardTestCase
     public function test_the_page_spells_out_every_record_to_publish(): void
     {
         $body = $this->ok($this->admin->get('/domains/show/1'));
-        foreach (['mail.sender.test', '192.0.2.10', 'v=spf1', '_dmarc.example.com', 'v=DMARC1', 'bounces.example.com', 'Not checked'] as $s) {
+        foreach (['mail.sender.test', '192.0.2.10', 'v=spf1', '_dmarc.example.com', 'v=DMARC1', 'bounces.example.com', 'parent domain already enforces', 'Not checked'] as $s) {
             $this->assertStringContainsString($s, $body, $s);
         }
         $this->assertStringContainsString('10.2.0.192.in-addr.arpa', $body, 'the reverse name the hosting provider must set');

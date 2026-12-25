@@ -6,6 +6,9 @@ $d = $domain;
 <p class="ks-crumb"><a href="/domains">Domains</a> / <a href="/domains/show/<?= (int) $d['id'] ?>"><?= $this->e($d['name']) ?></a> / <span>DMARC reports</span></p>
 <h1>DMARC Reports for <?= $this->e($d['name']) ?></h1>
 <p class="muted">Receiving providers send these reports about mail that claimed to be from this domain. They are not verified, since anyone can send one, and they change nothing on their own. The totals cover the last 90 days.</p>
+<?php if ($sources !== [] || $after !== '' || $relay): // otherwise the record note below says this ?>
+<p class="muted">If a parent domain already enforces <code>p=quarantine</code> or <code>p=reject</code>, keep that policy in this domain's <code>_dmarc</code> record rather than <code>p=none</code>.</p>
+<?php endif; ?>
 
 <section aria-labelledby="src-h" class="ks-panel">
   <h2 id="src-h">Sending Addresses</h2>

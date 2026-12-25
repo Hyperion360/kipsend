@@ -546,19 +546,68 @@ final class DeployTest extends TestCase
     }
 
     /** Runs verify.sh's own policy and STARTTLS check with a fake curl and openssl. */
-    private function runVerifyMtaSts(string $answer, int $curlStatus = 0, int $tlsStatus = 0, ?string $domains = "bounces.example.com\n"): string
+    private function runVerifyMtaSts(string $answer, int $curlStatus = 0, int $tlsStatus = 0, ?string $domains = "bounces.example.com\n", bool $linked = false): string
     {
         $this->assertSame(1, preg_match('/^check_mta_sts\(\) \{.*?^\}/ms', $this->read('deploy/verify.sh'), $m), 'check_mta_sts() not found');
-        $list = tempnam(sys_get_temp_dir(), 'ks-bd');
-        file_put_contents($list, (string) $domains);
+        [$dir, $list] = $this->bounceList((string) $domains, $linked);
         $out = $this->bash('set -uo pipefail; pass() { echo "PASS $*"; }; warn() { echo "WARN $*"; }; fail() { echo "FAIL $*"; }' . "\n"
             . 'curl() { echo "CURL $*" >&2; printf ' . escapeshellarg($answer) . "; return $curlStatus; }\n"
             . 'timeout() { shift; "$@"; }; openssl() { echo "OPENSSL $*" >>' . escapeshellarg("$list.calls") . "; return $tlsStatus; }\n"
-            . 'BOUNCE_LIST=' . escapeshellarg($list) . "\n" . $m[0] . "\ncheck_mta_sts enforce 604800 mail.example.com");
+            . 'BOUNCE_LIST=' . escapeshellarg($list) . "\n" . $this->readBounceList() . $m[0] . "\ncheck_mta_sts enforce 604800 mail.example.com");
         $out .= (string) @file_get_contents("$list.calls");
-        unlink($list);
-        @unlink("$list.calls");
+        array_map('unlink', glob("$dir/*"));
+        rmdir($dir);
         return $out;
+    }
+
+    /** @return array{0:string,1:string} the scratch directory and the list path in it */
+    private function bounceList(string $domains, bool $linked): array
+    {
+        $dir = sys_get_temp_dir() . '/ks-bd-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        file_put_contents($linked ? "$dir/target" : "$dir/list", $domains);
+        if ($linked) symlink("$dir/target", "$dir/list");
+        return [$dir, "$dir/list"];
+    }
+
+    /** The reader of verify.sh plus the call the script makes to it. */
+    private function readBounceList(): string
+    {
+        return preg_match('/^read_bounce_list\(\) \{.*?^\}/ms', $this->read('deploy/verify.sh'), $m) === 1 ? $m[0] . "\nread_bounce_list\n" : '';
+    }
+
+    private function runVerifyBounceMap(string $domains, bool $linked = false): string
+    {
+        $this->assertSame(1, preg_match('/^check_bounce_map\(\) \{.*?^\}/ms', $this->read('deploy/verify.sh'), $m), 'check_bounce_map() not found');
+        [$dir, $list] = $this->bounceList($domains, $linked);
+        $out = $this->bash('set -uo pipefail; pass() { echo "PASS $*"; }; warn() { echo "WARN $*"; }; fail() { echo "FAIL $*"; }' . "\n"
+            . 'postmap() { echo "POSTMAP $2" >>' . escapeshellarg("$dir/calls") . "; echo kipsend-bounce:; }\n"
+            . 'BOUNCE_LIST=' . escapeshellarg($list) . "\n" . $this->readBounceList() . $m[0] . "\ncheck_bounce_map");
+        $out .= (string) @file_get_contents("$dir/calls");
+        array_map('unlink', glob("$dir/*"));
+        rmdir($dir);
+        return $out;
+    }
+
+    /** The app owns the list and verify.sh runs as root. */
+    public function testVerifyReadsTheBounceListOnlyWhenItIsPlainAndOnlyHostNames(): void
+    {
+        // The list is read once, before both loops that use it.
+        $this->assertMatchesRegularExpression('/^read_bounce_list\ncheck_bounce_map$.*check_mta_sts "\$sts_mode"/ms', $this->read('deploy/verify.sh'));
+        $good = 'version: STSv1\r\nmode: enforce\r\nmx: mail.example.com\r\nmax_age: 604800\r\n\n200';
+        $domains = "bounces.example.com\n/etc/shadow secret\n-x.example\n";
+        $map = $this->runVerifyBounceMap($domains);
+        $this->assertStringContainsString('POSTMAP bounces.example.com', $map);
+        foreach ([$map, $this->runVerifyMtaSts($good, domains: $domains)] as $out) {
+            $this->assertStringContainsString('FAIL', $out);
+            $this->assertStringNotContainsString('shadow', $out);
+            $this->assertStringNotContainsString('-x.example', $out);
+        }
+        foreach ([$this->runVerifyBounceMap("bounces.example.com\n", true), $this->runVerifyMtaSts($good, domains: "bounces.example.com\n", linked: true)] as $out) {
+            $this->assertStringContainsString('FAIL', $out);
+            $this->assertStringNotContainsString('POSTMAP', $out);
+            $this->assertStringNotContainsString('CURL', $out);
+        }
     }
 
     public function testVerifyChecksEveryPolicyUrlAndTheMailServerCertificate(): void

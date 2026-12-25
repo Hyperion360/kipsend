@@ -41,13 +41,40 @@ listening() { ss -H -ltn "sport = :$1" 2>/dev/null | grep -q "$2"; }
 pc() { postconf -h "$1" 2>/dev/null; }
 as_app() { runuser -u kipsend -- bash -c "set -a; . $ENV_FILE; set +a; cd $APP_DIR && $*"; }
 
+# The app owns the bounce list and this script runs as root, so the checks install.sh makes:
+# no link on the way to the file, and only host names are taken from it.
+read_bounce_list() {
+    local host_re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' bd bad=0
+    BOUNCE_NAMES=()
+    [[ -e $BOUNCE_LIST || -L $BOUNCE_LIST ]] || return 0
+    if [[ ! -f $BOUNCE_LIST || -L $BOUNCE_LIST || -L ${BOUNCE_LIST%/*} ]]; then
+        fail "$BOUNCE_LIST is not a plain file in a real folder, so it was not read"
+        return 0
+    fi
+    while read -r bd; do
+        [[ -n $bd ]] || continue
+        if [[ $bd =~ $host_re ]]; then BOUNCE_NAMES+=("$bd"); else bad=$((bad + 1)); fi
+    done <"$BOUNCE_LIST"
+    ((bad == 0)) || fail "$bad line(s) in $BOUNCE_LIST are not host names and were skipped"
+}
+
+check_bounce_map() {
+    local bd
+    if ((${#BOUNCE_NAMES[@]} == 0)); then
+        warn "no bounce domains listed yet (the app writes the list hourly once a domain exists)"
+        return 0
+    fi
+    for bd in "${BOUNCE_NAMES[@]}"; do
+        postmap -q "$bd" /etc/postfix/bounce_domains 2>/dev/null | grep -q kipsend-bounce && pass "Postfix accepts bounces for $bd" || fail "$bd is in the app's list but not in Postfix's map (run /usr/local/libexec/kipsend/apply)"
+    done
+}
+
 # The policy each sender would fetch for every bounce domain, then the certificate they
 # would be offered on port 25. curl checks the certificate, as senders do.
 check_mta_sts() { # check_mta_sts MODE MAX_AGE MX
     local mode=$1 age=$2 mx=$3 bd url resp body
-    if [[ -s $BOUNCE_LIST ]]; then
-        while read -r bd; do
-            [[ -n $bd ]] || continue
+    if ((${#BOUNCE_NAMES[@]})); then
+        for bd in "${BOUNCE_NAMES[@]}"; do
             url=https://mta-sts.$bd/.well-known/mta-sts.txt
             if ! resp=$(curl -s --max-time 10 -w '\n%{http_code}' --resolve "mta-sts.$bd:443:127.0.0.1" "$url" </dev/null); then
                 fail "$url did not answer over verified HTTPS (does the certificate name mta-sts.$bd?)"
@@ -59,7 +86,7 @@ check_mta_sts() { # check_mta_sts MODE MAX_AGE MX
             else
                 fail "$url does not answer 200 with mode $mode, mx $mx, max_age $age (re-run install.sh)"
             fi
-        done <"$BOUNCE_LIST"
+        done
     else
         warn "MTA-STS is on but no bounce domains are listed yet, so no policy URL was checked"
     fi
@@ -99,14 +126,8 @@ case "$(pc smtpd_banner)" in *[0-9]*.[0-9]*|*Postfix*) fail "banner shows a vers
 [[ $(pc myhostname) == "$(grep -E '^KIPSEND_HELO_NAME=' "$ENV_FILE" | cut -d= -f2-)" ]] && pass "myhostname matches KIPSEND_HELO_NAME" || fail "myhostname differs from KIPSEND_HELO_NAME"
 [[ -f /etc/postfix/kipsend-suppressed.db ]] && pass "suppression map built" || fail "no /etc/postfix/kipsend-suppressed.db"
 [[ -f /etc/postfix/bounce_domains.db ]] && pass "bounce domain map built" || fail "no /etc/postfix/bounce_domains.db (run /usr/local/libexec/kipsend/apply)"
-if [[ -s /var/lib/kipsend/postfix/kipsend-bounce-domains ]]; then
-    while read -r bd; do
-        [[ -n $bd ]] || continue
-        postmap -q "$bd" /etc/postfix/bounce_domains 2>/dev/null | grep -q kipsend-bounce && pass "Postfix accepts bounces for $bd" || fail "$bd is in the app's list but not in Postfix's map (run /usr/local/libexec/kipsend/apply)"
-    done </var/lib/kipsend/postfix/kipsend-bounce-domains
-else
-    warn "no bounce domains listed yet (the app writes the list hourly once a domain exists)"
-fi
+read_bounce_list
+check_bounce_map
 postconf -M kipsend-bounce/unix >/dev/null 2>&1 && pass "bounce pipe is defined" || fail "kipsend-bounce is missing from master.cf"
 for lane in slowgoogle slowmicrosoft slowyahoo; do check "$lane transport is defined" postconf -M "$lane/unix"; done
 

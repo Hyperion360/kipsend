@@ -33,6 +33,22 @@ final class DsnIngestTest extends BounceTestCase
         $this->assertSame('2026-11-07', $this->db->one('SELECT day FROM daily_stats')['day']);
     }
 
+    public function test_a_bounce_longer_than_the_read_limit_still_suppresses_the_address(): void
+    {
+        $pid = $this->message(1, 'ghost@dest.test', 'delivered');
+        $raw = str_replace('--BOUNDARY_dsn_1--', str_repeat("x\n", 3_000_000) . '--BOUNDARY_dsn_1--', $this->fixture('dsn-user-unknown.eml', $pid, 'ghost@dest.test'));
+        $this->assertSame('recorded', $this->ingest->handle($raw, $this->addr($pid)));
+        $this->assertSame(['ghost@dest.test' => 'hard_bounce'], $this->suppress->among(['ghost@dest.test']));
+    }
+
+    public function test_a_complaint_longer_than_the_read_limit_still_suppresses_the_address(): void
+    {
+        $pid = $this->message(1, 'reader@dest.test', 'delivered');
+        $raw = str_replace('Hello there.', str_repeat("x\n", 3_000_000), $this->fixture('arf-abuse.eml', $pid, 'reader@dest.test'));
+        $this->assertSame('recorded', $this->ingest->handle($raw, $this->addr($pid)));
+        $this->assertArrayHasKey('reader@dest.test', $this->suppress->among(['reader@dest.test']));
+    }
+
     public function test_the_same_dsn_delivered_twice_counts_once(): void
     {
         $pid = $this->message(1, 'ghost@dest.test');

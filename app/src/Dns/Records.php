@@ -76,7 +76,7 @@ final class Records
             $ours = (str_contains($serverIp, ':') ? 'ip6:' : 'ip4:') . $serverIp;
             $out[] = $row('spf', 'SPF', $name, 'TXT', "v=spf1 $ours -all", 'If this name already has an SPF record, add ' . $ours . ' to it instead of creating a second one.');
         }
-        $out[] = $row('dmarc', 'DMARC', '_dmarc.' . $name, 'TXT', DmarcPolicy::suggest(DmarcPolicy::reportAddress($name, $bounce, $relay)), 'Start in monitor mode (p=none). Move to p=quarantine once the reports look clean. A subdomain with no record of its own uses its parent domain\'s record.');
+        $out[] = $row('dmarc', 'DMARC', '_dmarc.' . $name, 'TXT', DmarcPolicy::suggest(DmarcPolicy::reportAddress($name, $bounce, $relay)), 'Start in monitor mode (p=none). Move to p=quarantine once the reports look clean. If a parent domain already enforces p=quarantine or p=reject, publish that policy here instead of p=none. A subdomain with no record of its own uses its parent domain\'s record.');
         // RFC 7489 section 7.1: a domain outside the one reported on has to say it takes the reports.
         if (!$relay && $bounce !== $name && !str_ends_with($bounce, '.' . $name)) {
             $out[] = $row('', 'DMARC Report Permission', "$name._report._dmarc.$bounce", 'TXT', 'v=DMARC1', "Publish this in the zone of $bounce. Receivers send reports to another domain only if that domain publishes this record.");
