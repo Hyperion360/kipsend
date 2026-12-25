@@ -68,6 +68,7 @@ php -d memory_limit=1G vendor/bin/phpunit
 | [docs/deploy.md](docs/deploy.md) | set up a server from nothing |
 | [docs/api.md](docs/api.md) | send mail or read back a message's status |
 | [docs/integration.md](docs/integration.md) | send from an old PHP app over SMTP, a Kip app, or curl, with unsubscribe links |
+| [docs/agent-prompt.md](docs/agent-prompt.md) | have a coding assistant wire your app to Kipsend |
 | [docs/webhooks.md](docs/webhooks.md) | get delivery events pushed to your app |
 | [docs/content-scoring.md](docs/content-scoring.md) | turn on the wording check |
 | [docs/blocklist-runbook.md](docs/blocklist-runbook.md) | handle a blocklist listing or a reputation drop |

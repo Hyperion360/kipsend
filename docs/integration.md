@@ -1,6 +1,7 @@
 # Sending From Your Apps
 
-Your apps can reach Kipsend two ways. Pick by what the app can do.
+Your apps can reach Kipsend two ways. Pick by what the app can do. To have a coding
+assistant do the JSON API wiring, paste in the [setup prompt](agent-prompt.md).
 
 | Your app | Use | Why |
 | --- | --- | --- |
