@@ -187,6 +187,7 @@ fi
 printf 'postfix postfix/main_mailer_type select No configuration\npostfix postfix/mailname string %s\n' "$HELO_NAME" | debconf-set-selections
 apt-get install -y -qq postfix opendkim opendkim-tools dovecot-core unbound \
     "php$PHP_VER-cli" "php$PHP_VER-fpm" "php$PHP_VER-sqlite3" "php$PHP_VER-curl" "php$PHP_VER-mbstring" \
+    "php$PHP_VER-xml" "php$PHP_VER-zip" \
     nginx certbot sqlite3 rsyslog fail2ban logrotate rsync ssl-cert ca-certificates curl bind9-dnsutils netcat-openbsd
 # Packages enable themselves for the next boot. Undo that until --start, so a reboot
 # half way through does not bring up a mail server without TLS or DKIM. Units that were

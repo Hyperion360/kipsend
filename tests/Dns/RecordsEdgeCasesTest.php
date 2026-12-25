@@ -38,13 +38,13 @@ final class RecordsEdgeCasesTest extends TestCase
         );
     }
 
-    public function test_names_are_lowercased_and_the_dmarc_suggestion_uses_the_mail_domain(): void
+    public function test_names_are_lowercased_and_the_dmarc_suggestion_uses_the_bounce_domain(): void
     {
         $rows = $this->rows([self::key('ks1', 'active')]);
         $this->assertSame('ks1._domainkey.example.test', $rows['DKIM (Current Key)']['host']);
         $this->assertSame('example.test', $rows['SPF']['host']);
         $this->assertSame('_dmarc.example.test', $rows['DMARC']['host']);
-        $this->assertSame('v=DMARC1; p=none; rua=mailto:postmaster@example.test', $rows['DMARC']['value']);
+        $this->assertSame('v=DMARC1; p=none; rua=mailto:dmarc@bounces.example.test', $rows['DMARC']['value']);
         $this->assertSame('bounces.example.test', $rows['Bounce MX']['host']);
         $this->assertSame('10 mail.sender.test.', $rows['Bounce MX']['value']);
         $this->assertSame('bounces.example.test', $rows['Bounce SPF']['host']);

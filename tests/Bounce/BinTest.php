@@ -116,6 +116,23 @@ final class BinTest extends TestCase
         }
     }
 
+    public function test_ingest_bounce_stores_a_gzipped_dmarc_report(): void
+    {
+        [$code, $out] = $this->exec('kipsend', ['domain:add', 'example.com', 'bounces.example.com']);
+        $this->assertSame(0, $code, $out);
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><feedback><report_metadata><org_name>Receiver Inc</org_name><report_id>bin1</report_id>'
+            . '<date_range><begin>1793836800</begin><end>1793923199</end></date_range></report_metadata>'
+            . '<policy_published><domain>example.com</domain><p>none</p></policy_published>'
+            . '<record><row><source_ip>192.0.2.1</source_ip><count>3</count><policy_evaluated><disposition>none</disposition><dkim>pass</dkim><spf>fail</spf></policy_evaluated></row>'
+            . '<identifiers><header_from>example.com</header_from></identifiers></record></feedback>';
+        $mail = "From: r@receiver.test\r\nSubject: Report\r\nMIME-Version: 1.0\r\nContent-Type: application/gzip; name=\"r.xml.gz\"\r\n"
+            . "Content-Disposition: attachment; filename=\"r.xml.gz\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode((string) gzencode($xml)));
+        [$code, $out] = $this->exec('ingest-bounce', ['dmarc@bounces.example.com'], $mail);
+        $this->assertSame(0, $code, $out);
+        $this->assertSame(1, (int) $this->db()->query('SELECT COUNT(*) FROM dmarc_reports')->fetchColumn());
+        $this->assertSame(1, (int) $this->db()->query('SELECT COUNT(*) FROM dmarc_rows')->fetchColumn());
+    }
+
     public function test_ingest_bounce_handles_a_signed_unsubscribe(): void
     {
         $run = function (string $to): int {

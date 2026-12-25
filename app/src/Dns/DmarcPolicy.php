@@ -31,6 +31,12 @@ final class DmarcPolicy
         return false;
     }
 
+    /** Where aggregate reports should go. A relay provider delivers nothing to the bounce domain, so it cannot take them. */
+    public static function reportAddress(string $name, string $bounce, bool $relay): string
+    {
+        return $relay ? "postmaster@$name" : "dmarc@$bounce";
+    }
+
     public static function suggest(string $rua): string
     {
         return "v=DMARC1; p=none; rua=mailto:$rua";

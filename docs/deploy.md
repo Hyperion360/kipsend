@@ -70,7 +70,7 @@ Create these at your DNS host. Replace `203.0.113.10` with your server's IPv4 ad
 | `example.com` | TXT | `v=spf1 ip4:203.0.113.10 -all` |
 | `bounces.example.com` | TXT | `v=spf1 ip4:203.0.113.10 -all` |
 | `bounces.example.com` | MX | `10 mail.example.com.` |
-| `_dmarc.example.com` | TXT | `v=DMARC1; p=none; rua=mailto:postmaster@example.com` |
+| `_dmarc.example.com` | TXT | `v=DMARC1; p=none; rua=mailto:dmarc@bounces.example.com` |
 | `<selector>._domainkey.example.com` | TXT | `v=DKIM1; k=rsa; p=...` (printed by the app) |
 
 Notes:
@@ -85,6 +85,33 @@ Notes:
 - You can ask the app for the exact values at any time:
   `kipsend domain:check example.com`. It also gates activation: a domain cannot go live
   until DKIM, SPF, bounce SPF and the bounce MX all pass.
+
+## DMARC Reports
+
+Receiving providers mail a daily summary of what they saw from your domain to the `rua`
+address in its `_dmarc` record. Kipsend takes these at `dmarc@` the bounce domain and
+stores them.
+
+On an existing install, first update as described under "Updates and Rollbacks". The
+installer adds two PHP packages (XML and ZIP) and lets Postfix accept `dmarc@`. Then
+change the `_dmarc` record to `rua=mailto:dmarc@bounces.example.com`. In the other order,
+reports sent before the update are refused.
+
+If the bounce domain is not the sending domain or a name under it, the bounce domain must
+also publish that it takes the reports (RFC 7489 section 7.1). For `example.com` with the
+bounce domain `bounces.mailer.example`:
+
+| Name | Type | Value |
+| --- | --- | --- |
+| `example.com._report._dmarc.bounces.mailer.example` | TXT | `v=DMARC1` |
+
+With Amazon SES or Azure Communication Services, keep `rua=mailto:postmaster@example.com`:
+this server does not take mail for the bounce domain there, so the app does not collect
+reports.
+
+Reports are unauthenticated mail: anyone can send one that names your domain. Each domain
+accepts at most 50 reports and 20,000 report rows a day, and anyone can use up that budget,
+which turns genuine reports away until it frees up. Treat the figures as hints.
 
 ## Install
 
@@ -176,15 +203,15 @@ Notes:
 ## Firewall
 
 Postfix listens on every interface (`inet_interfaces = all`) because port 25 must be public:
-the bounce MX points at this server, and bounce reports and unsubscribe mail arrive there.
-It does not relay for strangers. `mynetworks` is loopback only, and only the bounce and
-unsubscribe addresses the app creates are accepted from outside. The firewall is the second lock:
+the bounce MX points at this server, and bounce reports, unsubscribe mail and DMARC reports
+arrive there. It does not relay for strangers. `mynetworks` is loopback only, and only the
+bounce, unsubscribe and `dmarc@` addresses are accepted from outside. The firewall is the second lock:
 allow these five inbound ports and nothing else. Run this before `--start`, and add 22
 first so you do not lock yourself out:
 
 ```
 ufw allow 22/tcp     # SSH
-ufw allow 25/tcp     # bounce reports from other mail servers
+ufw allow 25/tcp     # bounce and DMARC reports from other mail servers
 ufw allow 80/tcp     # certificate issuing and redirect to HTTPS
 ufw allow 443/tcp    # the panel and the API
 ufw allow 587/tcp    # the legacy site's login (remove it if nothing sends by SMTP)

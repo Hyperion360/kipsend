@@ -59,7 +59,7 @@ final class DomainChecker
             $out[] = $this->spf($bounce, 'spf_bounce');
             $out[] = $this->bounceMx($bounce);
         }
-        $out[] = $this->dmarc($name);
+        $out[] = $this->dmarc($name, $bounce);
         $out[] = $this->alignment($name, $bounce);
         return $out;
     }
@@ -262,9 +262,9 @@ final class DomainChecker
         return new CheckResult('bounce_mx', CheckResult::PASS, "Bounces for $bounce reach this server.");
     }
 
-    private function dmarc(string $domain): CheckResult
+    private function dmarc(string $domain, string $bounce): CheckResult
     {
-        $suggest = DmarcPolicy::suggest("postmaster@$domain");
+        $suggest = DmarcPolicy::suggest(DmarcPolicy::reportAddress($domain, $bounce, $this->provider->isRelay()));
         foreach ([$domain, ...DmarcPolicy::parents($domain)] as $name) {
             $host = '_dmarc.' . $name;
             $r = $this->dns->query($host, 'TXT');

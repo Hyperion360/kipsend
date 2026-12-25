@@ -5,8 +5,8 @@
 # service type  private unpriv  chroot  wakeup  maxproc command + args
 # ==========================================================================
 
-# Port 25: receives bounce reports and unsubscribe mail only (relay_recipient_maps refuses
-# everything else). No milter here: inbound mail is not signed.
+# Port 25: receives bounce reports, unsubscribe mail and DMARC reports only
+# (relay_recipient_maps refuses everything else). No milter here: inbound mail is not signed.
 smtp      inet  n       -       n       -       -       smtpd
   -o smtpd_milters=
   -o smtpd_sasl_auth_enable=no
@@ -63,7 +63,7 @@ slowgoogle    unix - - n - - smtp
 slowmicrosoft unix - - n - - smtp
 slowyahoo     unix - - n - - smtp
 
-# Bounce reports from receiving servers and unsubscribe mail. One call per recipient (see main.cf).
+# Bounce reports from receiving servers, unsubscribe mail and DMARC reports. One call per recipient (see main.cf).
 # The wrapper loads /etc/kipsend/env first, because Postfix starts pipes with an empty
 # environment. Exit 75 (tempfail) makes Postfix keep the message and try again.
 kipsend-bounce unix - n n - 2 pipe

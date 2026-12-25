@@ -1,6 +1,9 @@
-# Accepts only the two kinds of address the app creates on a bounce domain: the return
-# address bounce+msg_<24 hex> and the unsubscribe address unsubscribe+<45 character token>.
+# Accepts only the three kinds of address the app uses on a bounce domain: the return
+# address bounce+msg_<24 hex>, the unsubscribe address unsubscribe+<45 character token>
+# and the DMARC report address dmarc.
 # Everything else sent to a bounce domain is refused during the SMTP conversation.
 /^bounce\+msg_[0-9a-f]{24}@/i OK
 # One-click unsubscribe by mail: the token is signed by the app.
 /^(unsubscribe|unsub)\+[a-z2-7]{45}@/i OK
+# DMARC aggregate reports, the rua address the app suggests. No i flag: it would make the match case-sensitive.
+/^dmarc@/ OK

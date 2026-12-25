@@ -343,7 +343,7 @@ final class DomainCheckerEdgeCasesTest extends TestCase
 
     public function test_a_missing_dmarc_suggests_a_starter_record_and_a_failed_lookup_is_unknown(): void
     {
-        $this->assertSame('v=DMARC1; p=none; rua=mailto:postmaster@example.test', $this->results([])['dmarc']->expected);
+        $this->assertSame('v=DMARC1; p=none; rua=mailto:dmarc@bounces.example.test', $this->results([])['dmarc']->expected);
         $this->assertSame('unknown', $this->results(['_dmarc.example.test' => ['TXT' => 'timeout']])['dmarc']->status);
     }
 

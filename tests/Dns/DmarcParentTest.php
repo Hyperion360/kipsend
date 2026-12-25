@@ -2,6 +2,7 @@
 namespace App\Tests\Dns;
 
 use App\Dns\DomainChecker;
+use App\Provider\ProviderConfig;
 use PHPUnit\Framework\TestCase;
 
 final class DmarcParentTest extends TestCase
@@ -50,7 +51,14 @@ final class DmarcParentTest extends TestCase
     {
         $r = $this->dmarc('mail.example.test', []);
         $this->assertSame('warn', $r->status);
-        $this->assertSame('v=DMARC1; p=none; rua=mailto:postmaster@mail.example.test', $r->expected);
+        $this->assertSame('v=DMARC1; p=none; rua=mailto:dmarc@bounces.mail.example.test', $r->expected);
+    }
+
+    public function test_a_relay_still_suggests_the_postmaster_address(): void
+    {
+        $checker = new DomainChecker((new FakeZone([]))->resolver(), '192.0.2.10', 'mail.sender.test', new ProviderConfig('ses'));
+        $found = array_values(array_filter($checker->check(['name' => 'example.test', 'bounce_domain' => 'bounces.example.test'], []), fn($r) => $r->name === 'dmarc'));
+        $this->assertSame('v=DMARC1; p=none; rua=mailto:postmaster@example.test', $found[0]->expected);
     }
 
     public function test_an_own_record_without_p_ends_the_walk(): void

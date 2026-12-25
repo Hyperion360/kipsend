@@ -29,7 +29,7 @@ final class RelayModeDnsTest extends TestCase
             'ptr | 10.2.0.192.in-addr.arpa | PTR | mail.sender.test.',
             'dkim | ks202611._domainkey.example.test | TXT | v=DKIM1; k=rsa; p=' . self::KEY,
             'spf | example.test | TXT | v=spf1 ip4:192.0.2.10 -all',
-            'dmarc | _dmarc.example.test | TXT | v=DMARC1; p=none; rua=mailto:postmaster@example.test',
+            'dmarc | _dmarc.example.test | TXT | v=DMARC1; p=none; rua=mailto:dmarc@bounces.example.test',
             'bounce_mx | bounces.example.test | MX | 10 mail.sender.test.',
             'spf_bounce | bounces.example.test | TXT | v=spf1 ip4:192.0.2.10 -all',
         ];

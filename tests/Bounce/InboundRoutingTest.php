@@ -31,6 +31,14 @@ final class InboundRoutingTest extends TestCase
         $this->assertFalse($this->accepts('anyone@bounces.example.com'));
     }
 
+    public function test_postfix_accepts_the_dmarc_report_address(): void
+    {
+        $this->assertTrue($this->accepts('dmarc@bounces.example.com'));
+        $this->assertTrue($this->accepts('DMARC@bounces.example.com'));
+        $this->assertFalse($this->accepts('xdmarc@bounces.example.com'));
+        $this->assertFalse($this->accepts('dmarc+x@bounces.example.com'));
+    }
+
     public function test_the_pipe_routes_unsubscribe_mail_to_its_handler(): void
     {
         $bin = file_get_contents(__DIR__ . '/../../bin/ingest-bounce');
