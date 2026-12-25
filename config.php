@@ -38,6 +38,9 @@ return [
         'spam_phrases_file' => getenv('KIPSEND_SPAM_PHRASES_FILE') ?: null,
         // Lets the send API accept 'attachments'. Off unless set to 1, true, yes or on.
         'attachments' => in_array(strtolower(trim((string) getenv('KIPSEND_ATTACHMENTS'))), ['1', 'true', 'yes', 'on'], true),
+        // Optional MTA-STS records and checks. The mode is testing, enforce or none; anything else is testing.
+        'mta_sts' => in_array(strtolower(trim((string) getenv('KIPSEND_MTA_STS'))), ['1', 'true', 'yes', 'on'], true),
+        'mta_sts_mode' => getenv('KIPSEND_MTA_STS_MODE') ?: 'testing',
         'recipient_hourly_cap' => 5, // messages to one address per rolling hour, all keys together
         // DNS and server health checks. server_ip is the public address mail leaves from;
         // helo_name is the name Postfix announces (its reverse DNS must match it).

@@ -1,6 +1,7 @@
 <?php // app/src/Dns/Records.php
 namespace App\Dns;
 
+use App\Mail\MtaSts;
 use App\Provider\ProviderConfig;
 
 /**
@@ -13,9 +14,10 @@ final class Records
     /**
      * @param array{name:string,bounce_domain:string} $domain
      * @param list<array{selector:string,public_key:string,status:string}> $keys the domain's dkim_keys rows
+     * @param ?string $mtaStsMode the MTA-STS policy mode, null when the feature is off
      * @return list<array{check:string,title:string,host:string,type:string,value:string,note:string,chunks:list<string>}>
      */
-    public static function for(array $domain, array $keys, string $serverIp, string $heloName, ?ProviderConfig $provider = null): array
+    public static function for(array $domain, array $keys, string $serverIp, string $heloName, ?ProviderConfig $provider = null, ?string $mtaStsMode = null): array
     {
         $p = $provider ?? new ProviderConfig();
         $relay = $p->isRelay();
@@ -93,6 +95,10 @@ final class Records
             }
             $out[] = $row('bounce_mx', 'Bounce MX', $bounce, 'MX', "10 $heloName.", 'Bounces for this domain are delivered to this server.');
             $out[] = $row('spf_bounce', 'Bounce SPF', $bounce, 'TXT', 'v=spf1 ' . (str_contains($serverIp, ':') ? 'ip6:' : 'ip4:') . $serverIp . ' -all', 'Receivers check SPF on the bounce address, so it needs its own record.');
+            if (MtaSts::enabled($mtaStsMode, $p)) {
+                $out[] = $row('mta_sts', 'MTA-STS Record', '_mta-sts.' . $bounce, 'TXT', MtaSts::txtValue($mtaStsMode, $heloName), 'Tells senders that a TLS policy exists for bounce mail. The id changes when the policy does, so update this record when the check says so.');
+                $out[] = $row('mta_sts', 'MTA-STS Policy Host', 'mta-sts.' . $bounce, str_contains($serverIp, ':') ? 'AAAA' : 'A', $serverIp, 'Senders fetch the policy from this name over HTTPS, so it must point at this server.');
+            }
         }
         return $out;
     }

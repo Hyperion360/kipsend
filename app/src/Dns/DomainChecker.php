@@ -1,8 +1,10 @@
 <?php // app/src/Dns/DomainChecker.php
 namespace App\Dns;
 
+use App\Mail\MtaSts;
+
 /**
- * The per-domain DNS checks: DKIM, SPF, bounce MX, DMARC and alignment.
+ * The per-domain DNS checks: DKIM, SPF, bounce MX, DMARC, alignment and, when switched on, MTA-STS.
  * A failed lookup (timeout, broken resolver) is always 'unknown', never 'fail':
  * a flaky resolver must not look like a broken record.
  */
@@ -16,6 +18,7 @@ final class DomainChecker
         private string $serverIp,
         private string $heloName,
         private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig(),
+        private ?string $mtaStsMode = null,
     ) {}
 
     /**
@@ -61,6 +64,9 @@ final class DomainChecker
         }
         $out[] = $this->dmarc($name, $bounce);
         $out[] = $this->alignment($name, $bounce);
+        if (MtaSts::enabled($this->mtaStsMode, $this->provider) && $this->serverIp !== '' && $this->heloName !== '') {
+            $out[] = $this->mtaSts($bounce);
+        }
         return $out;
     }
 
@@ -303,6 +309,33 @@ final class DomainChecker
             return new CheckResult('alignment', CheckResult::PASS, 'The bounce domain is aligned with the From domain.');
         }
         return new CheckResult('alignment', CheckResult::WARN, "The bounce domain $bounce is not under $from, so SPF will not count toward DMARC. Use a name like bounces.$from.");
+    }
+
+    /** A problem is only a warning: MTA-STS is optional, and mail still flows without it. */
+    private function mtaSts(string $bounce): CheckResult
+    {
+        $name = '_mta-sts.' . $bounce;
+        $expected = MtaSts::txtValue($this->mtaStsMode, $this->heloName);
+        $r = $this->dns->query($name, 'TXT');
+        if (Resolver::failed($r['status'])) return $this->unknown('mta_sts', $name);
+        // RFC 8461 section 3.1: only strings opening with v=STSv1; count, and more than one means no policy.
+        $records = array_values(array_filter($r['records'], fn($t) => (bool) preg_match('/^v=STSv1[ \t]*;/', $t)));
+        if (count($records) !== 1) {
+            return new CheckResult('mta_sts', CheckResult::WARN, $records === []
+                ? "No MTA-STS record found at $name."
+                : "$name has " . count($records) . ' MTA-STS records, so senders ignore them all. Keep exactly one.', $expected);
+        }
+        if (!preg_match('/;[ \t]*id=' . MtaSts::id($this->mtaStsMode, $this->heloName) . '[ \t]*(;|$)/D', $records[0])) {
+            return new CheckResult('mta_sts', CheckResult::WARN, "The MTA-STS id at $name does not match the current policy, so senders may keep an old copy.", $expected);
+        }
+        $host = 'mta-sts.' . $bounce;
+        $type = str_contains($this->serverIp, ':') ? 'AAAA' : 'A';
+        $a = $this->dns->query($host, $type);
+        if (Resolver::failed($a['status'])) return $this->unknown('mta_sts', $host);
+        if (!$this->hasIp($a['records'])) {
+            return new CheckResult('mta_sts', CheckResult::WARN, "$host does not resolve to this server's address ({$this->serverIp}), so senders cannot fetch the policy.", "$host. $type {$this->serverIp}");
+        }
+        return new CheckResult('mta_sts', CheckResult::PASS, "The MTA-STS records for $bounce are in place.");
     }
 
     private function unknown(string $check, string $name, string $message = ''): CheckResult

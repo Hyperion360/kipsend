@@ -33,7 +33,7 @@ final class DomainsController
         if ($found === null) return $this->missing();
         $server = $this->services->server();
         return $this->page->render('domains/show', 'domains', $found['domain']['name'], $found + [
-            'records' => Records::for($found['domain'], $found['keys'], $server['ip'], $server['helo'], $this->services->provider()),
+            'records' => Records::for($found['domain'], $found['keys'], $server['ip'], $server['helo'], $this->services->provider(), $this->services->mtaStsMode()),
             'configured' => $this->services->dnsConfigured(),
         ]);
     }

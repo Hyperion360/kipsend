@@ -1,7 +1,7 @@
 <?php // app/src/Ops/Services.php
 namespace App\Ops;
 use App\Dns\{CheckRunner, DkimKeys, DomainChecker, Resolver, ServerChecker};
-use App\Mail\{BounceDomains, Sendmail, SuppressMap, Suppressions};
+use App\Mail\{BounceDomains, MtaSts, Sendmail, SuppressMap, Suppressions};
 use App\Ops\Postmaster\{Fetch, GooglePostmaster, Snds};
 use Kip\Database;
 
@@ -105,13 +105,16 @@ final class Services
             $dns = $this->resolver();
             return new CheckRunner(
                 $this->db,
-                new DomainChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->provider()),
+                new DomainChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->provider(), $this->mtaStsMode()),
                 new ServerChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->k['probe_hosts'] ?? ServerChecker::DEFAULT_PROBES, $this->deps['probe'] ?? null, $this->provider()),
             );
         });
     }
 
     public function provider(): \App\Provider\ProviderConfig { return $this->once('provider', fn() => \App\Provider\ProviderConfig::fromConfig($this->k)); }
+
+    /** The MTA-STS policy mode, or null when the feature is off. */
+    public function mtaStsMode(): ?string { return !empty($this->k['mta_sts']) ? MtaSts::mode((string) ($this->k['mta_sts_mode'] ?? '')) : null; }
 
     public function dnsConfigured(): bool { return ($this->k['server_ip'] ?? '') !== '' && ($this->k['helo_name'] ?? '') !== ''; }
 

@@ -18,6 +18,7 @@ final class Fmt
     /** "hard_bounce" becomes "Hard bounce". */
     public static function label(?string $s): string
     {
+        if ($s === 'mta_sts') return 'MTA-STS';
         return $s === null || $s === '' ? '' : ucfirst(str_replace('_', ' ', $s));
     }
 
