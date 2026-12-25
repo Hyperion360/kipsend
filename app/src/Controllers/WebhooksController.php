@@ -5,7 +5,7 @@ use App\Webhooks\{Emitter, Registry, Screen, UrlGuard};
 use Kip\{Database, Http\Request, Http\Response};
 use Kip\Routing\{Auth, Post};
 
-/** Outgoing webhooks: list, create (secret shown once), switch on or off, delete, test, redeliver. Admins only. */
+/** Outgoing webhooks: list, create (secret shown once), rotate the secret, switch on or off, delete, test, redeliver. Admins only. */
 #[Auth]
 final class WebhooksController
 {
@@ -45,6 +45,21 @@ final class WebhooksController
         // Rendered straight from this POST, like a new API key: the secret is not in a URL or the session.
         $html = $this->page->render('webhooks/created', 'webhooks', 'New Webhook', [
             'id' => $made['id'], 'secret' => $made['secret'], 'url' => $url, 'events' => $events, 'domain' => $domain['name'] ?? null,
+        ]);
+        return new Response($html, 200, ['Cache-Control' => 'no-store']);
+    }
+
+    #[Post]
+    public function rotate(string $id = ''): mixed
+    {
+        if ($denied = $this->page->guard()) return $denied;
+        // Read first: once the secret changes, nothing that can fail should stand between it and the screen.
+        $row = $this->db->one('SELECT w.url, w.events, d.name AS domain FROM webhooks w LEFT JOIN domains d ON d.id = w.domain_id WHERE w.id = ?', [(int) $id]);
+        $secret = $row === null ? null : $this->registry->rotate((int) $id);
+        if ($secret === null) return $this->missing();
+        $html = $this->page->render('webhooks/created', 'webhooks', 'New Signing Secret', [
+            'id' => (int) $id, 'secret' => $secret, 'url' => $row['url'],
+            'events' => explode(',', $row['events']), 'domain' => $row['domain'], 'rotated' => true,
         ]);
         return new Response($html, 200, ['Cache-Control' => 'no-store']);
     }

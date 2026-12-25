@@ -2,7 +2,7 @@
 namespace App\Webhooks;
 use Kip\Database;
 
-/** Changes to webhooks from the screen: create, switch on or off, delete, send a test, redeliver. */
+/** Changes to webhooks from the screen: create, switch on or off, rotate the secret, delete, send a test, redeliver. */
 final class Registry
 {
     public function __construct(private Database $db, private Emitter $emitter, private Dispatcher $dispatcher) {}
@@ -10,13 +10,25 @@ final class Registry
     /** @param list<string> $events @return array{id:int,secret:string} the secret exists in the clear only in this return value and the row */
     public function create(string $url, array $events, ?int $domainId): array
     {
-        $secret = 'whsec_' . bin2hex(random_bytes(24));
+        $secret = self::newSecret();
         $this->db->query(
             'INSERT INTO webhooks (url, secret, events, domain_id, active, since_event_id, created_at)
              VALUES (?,?,?,?,1,(SELECT COALESCE(MAX(id), 0) FROM webhook_events),?)',
             [$url, $secret, implode(',', $events), $domainId, gmdate('Y-m-d H:i:s')]
         );
         return ['id' => (int) $this->db->lastInsertId(), 'secret' => $secret];
+    }
+
+    private static function newSecret(): string
+    {
+        return 'whsec_' . bin2hex(random_bytes(24));
+    }
+
+    /** The new secret, or null when there is no such webhook. Pending retries sign with it too. */
+    public function rotate(int $id): ?string
+    {
+        $secret = self::newSecret();
+        return $this->db->query('UPDATE webhooks SET secret = ? WHERE id = ?', [$secret, $id])->rowCount() > 0 ? $secret : null;
     }
 
     /** Switching off also cancels waiting deliveries, so a later switch-on does not replay stale retries. */
