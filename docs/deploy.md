@@ -110,8 +110,9 @@ this server does not take mail for the bounce domain there, so the app does not 
 reports.
 
 Reports are unauthenticated mail: anyone can send one that names your domain. Each domain
-accepts at most 50 reports and 20,000 report rows a day, and anyone can use up that budget,
-which turns genuine reports away until it frees up. Treat the figures as hints.
+accepts at most 50 reports and 20,000 report rows a day, and anyone can use up that budget.
+Until it frees up, the server still accepts genuine reports and then discards them. Treat the
+figures as hints.
 
 ## Install
 
@@ -242,13 +243,23 @@ in place. Then, for each bounce domain:
 record, run the command in step 3 again with every name, old and new, then do steps 4 and 5
 for the new domain. `verify.sh` fails for a bounce domain the certificate does not name.
 
+**Removing a domain** (you no longer point its `mta-sts` name at this server) also means
+reissuing the certificate, with the remaining names only. Renewal checks every name on the
+shared certificate, so one that no longer answers can make it fail for all of them.
+
 **Start in `testing`.** Senders that find a problem still deliver. Without TLS reporting
 (RFC 8460), which is not set up here, testing mode sends you no reports, so your evidence is
 `verify.sh`: it fetches each policy and checks that port 25 offers a certificate for the
-mail name. Run it over a week. If it stays clean, set `KIPSEND_MTA_STS_MODE=enforce`, run
-`install.sh`, then update each `_mta-sts` record with the new `id` that `domain:check`
+mail name. Run it over a week. If it stays clean, confirm that `kipsend domain:check` passes
+`bounce_mx` and `mta_sts` for every sending domain, then set `KIPSEND_MTA_STS_MODE=enforce`,
+run `install.sh`, and update each `_mta-sts` record with the new `id` that `domain:check`
 shows. From then on, a broken or expired certificate on port 25 stops mail to the bounce
 domain from senders that honor the policy.
+
+**Before you change the mail name (`KIPSEND_HELO_NAME`), a bounce domain's MX or your
+provider** (a move to Amazon SES or Azure included), withdraw MTA-STS first. Senders that
+hold the old `enforce` policy refuse to deliver to a server that no longer matches it, for up
+to `max_age`.
 
 **Withdrawing it** takes three steps, because senders cache the policy for up to `max_age`
 (one week when enforced, one day otherwise). Turning it straight off leaves them holding the
@@ -272,7 +283,7 @@ first so you do not lock yourself out:
 
 ```
 ufw allow 22/tcp     # SSH
-ufw allow 25/tcp     # bounce and DMARC reports from other mail servers
+ufw allow 25/tcp     # bounces, unsubscribe mail and DMARC reports from other mail servers
 ufw allow 80/tcp     # certificate issuing and redirect to HTTPS
 ufw allow 443/tcp    # the panel and the API
 ufw allow 587/tcp    # the legacy site's login (remove it if nothing sends by SMTP)

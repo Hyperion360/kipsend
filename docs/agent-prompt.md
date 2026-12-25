@@ -45,9 +45,10 @@ The whole request is limited to 2 MB, or 8 MB with attachments on.
 
 A 202 reply means queued, not delivered:
   {"messages": [{"id": "msg_...", "to": "ana@example.net", "status": "queued"}]}
-There is one entry per recipient. status is queued, suppressed (on the do-not-send
-list, so skipped) or failed; reason may be present to say why. Check every entry, not
-only the HTTP status. Do not crash on a status you do not know. Store each id.
+There is one entry per recipient. status is queued, accepted (a relay provider took
+it), suppressed (on the do-not-send list, so skipped) or failed; reason may be present
+to say why. Check every entry, not only the HTTP status. Do not crash on a status you do
+not know. Store each id.
 Do not resend a failed entry automatically: when the server sends through a relay
 provider, it may have gone out anyway. Report it. GET on the message cannot prove that
 it did not arrive. Resend only if a duplicate is acceptable or a person has confirmed it
@@ -99,8 +100,9 @@ LOOKING UP A MESSAGE
 GET $KIPSEND_URL/v1/messages/{id} with the same Authorization header. Only the key that
 sent a message can read it; anything else is 404 not_found. The reply includes id,
 from_email, to_email, subject, status, detail, created_at, updated_at and events. status
-is queued, delivered, deferred, bounced, expired, failed or suppressed; treat an unknown
-value as still pending.
+is queued, accepted (a relay provider took it; no outcome reported yet), delivered,
+deferred, bounced, expired, failed or suppressed; treat an unknown value as still
+pending.
 
 WEBHOOKS (optional; ask me first)
 Add an HTTPS POST endpoint. I create the webhook in the Kipsend dashboard and put its
@@ -125,6 +127,7 @@ FINISH
    5xx that reuses the key and body, and (if added) a bad webhook signature.
 2. Ask me for a test recipient, send one message, then call
    GET $KIPSEND_URL/v1/messages/{id} until status is no longer queued, for a few
-   minutes at most. Show me the result.
+   minutes at most. accepted is a final answer for this check: stop there, since the
+   provider's report can arrive much later. Show me the result.
 3. Tell me what you changed and which environment variables to set.
 ```

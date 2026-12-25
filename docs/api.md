@@ -102,8 +102,8 @@ A successful request returns `202 Accepted`. Accepted means queued, not delivere
 | --- | --- |
 | `messages[].id` | The message id. Use it with `GET /v1/messages/{id}`. |
 | `messages[].to` | The recipient. |
-| `messages[].status` | `queued` (handed to the mail server), `suppressed` (skipped because the address is on the do-not-send list), or `failed` (could not be handed over). |
-| `messages[].reason` | Present when the status is `suppressed` (why the address is listed) or `failed` (for example `recipient_domain_invalid`). |
+| `messages[].status` | `queued` (handed to the mail server), `accepted` (Azure mode: Azure took it), `suppressed` (skipped because the address is on the do-not-send list), or `failed` (could not be handed over). |
+| `messages[].reason` | Present when the status is `suppressed` (why the address is listed), or `failed` with `recipient_domain_invalid`. It is not set when the handoff itself fails; look the message up and read `detail`. |
 | `content` | Only for keys whose content policy is Warn or Block: `score`, `rating`, `categories`, `flagged`. See [content-scoring.md](content-scoring.md). |
 | `warnings` | A list of `{code, message}`. The only code today is `content_poor`, shown when the rating is Poor. |
 
@@ -148,7 +148,7 @@ You can only look up messages sent with the same key. Any other id returns `404`
 | --- | --- |
 | `id`, `public_id` | The message id (both hold the same value). |
 | `from_email`, `to_email`, `subject` | What was sent. The subject is cut at 255 characters. |
-| `status` | `queued`, `delivered`, `deferred` (the receiver said try later), `bounced`, `expired` (gave up retrying), `failed`, or `suppressed`. |
+| `status` | `queued`, `accepted` (a relay provider took it and has not reported the outcome), `delivered`, `deferred` (the receiver said try later), `bounced`, `expired` (gave up retrying), `failed`, or `suppressed`. |
 | `detail` | The latest server reply, or the reason for a suppressed or failed message. Can be null. |
 | `created_at`, `updated_at` | UTC, formatted `YYYY-MM-DD HH:MM:SS`. |
 | `events` | Every delivery outcome, oldest first, up to 200. Empty until the mail server reports something. |

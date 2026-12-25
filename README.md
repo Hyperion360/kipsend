@@ -17,7 +17,7 @@ It is for operators who want to own their sending reputation and see exactly wha
 
 ## What you need
 
-A server with a clean public IP address, port 25 open both ways, and DNS you control. Kipsend is built for a small Ubuntu 24.04 LTS server. PHP 8.3 or newer with SQLite is the only runtime requirement for the app itself.
+A server with a clean public IP address, port 25 open both ways, and DNS you control. Kipsend is built for a small Ubuntu 24.04 LTS server. The app itself needs PHP 8.3 or newer with the SQLite, mbstring, DOM, zip and zlib extensions; the installer adds them.
 
 ## Put it on a server
 

@@ -127,9 +127,10 @@ Do these steps in the Azure portal, in the region you will send from.
    Keys page. The endpoint looks like `https://<your resource>.communication.azure.com`.
    Kipsend refuses any endpoint that is not an HTTPS address under
    `*.communication.azure.com`, so a mistyped host cannot receive your signed requests.
-5. **Set the environment variables** from the table below and reload the app. The events
-   secret must be a long random string (at least 16 characters). Generate it with
-   `openssl rand -hex 24` or a password manager, and never commit it anywhere.
+5. **Set the environment variables** from the table below in `deploy/env` and run
+   `deploy/install.sh` again. The events secret must be a long random string (at least 16
+   characters). Generate it with `openssl rand -hex 24` or a password manager, and never
+   commit it anywhere.
 6. **Create the Event Grid subscription.** On the Communication Services resource, create
    a system topic and an event subscription with event type
    `EmailDeliveryReportReceived`, delivered by webhook to
@@ -155,11 +156,11 @@ messages are stuck. If something is off, start there.
 ### Key Rotation
 
 Azure lets you regenerate the access key on the Keys page. After regenerating, update
-`KIPSEND_ACS_ACCESS_KEY` and reload the app. Sends made between the two steps fail with
-a plain error; send the message again once the new key is in place. To change the events
-secret, set the new value in the environment and edit the custom delivery header on the
-Event Grid subscription to match; reports carrying the old value are refused the moment
-the app reloads.
+`KIPSEND_ACS_ACCESS_KEY` in `deploy/env` and run `deploy/install.sh` again. Sends made between
+the two steps fail with a plain error; send the message again once the new key is in place.
+To change the events secret, set the new value in `deploy/env`, run `deploy/install.sh` again
+and edit the custom delivery header on the Event Grid subscription to match; reports carrying the old value are refused as soon as
+the installer has restarted the app.
 
 ### Confirmed by the 2026-11-16 Live Test
 
@@ -261,7 +262,9 @@ systemctl reload postfix
 
 ## Environment Variables
 
-Set these where Kipsend reads its environment, then reload the app.
+Set these in `deploy/env`, then run `deploy/install.sh` again. It rewrites
+`/etc/postfix/main.cf`, so with Amazon SES (re)apply the
+[Postfix relay settings](#postfix-settings) afterwards.
 
 | Variable | What it does |
 | --- | --- |
@@ -316,11 +319,10 @@ there.
 
 ## Going Back to Postfix-Only
 
-1. Unset `KIPSEND_PROVIDER` (and the other `KIPSEND_SES_*` variables if you like), then
-   reload the app.
-2. Remove the `relayhost` line and every `smtp_sasl_*` line from `/etc/postfix/main.cf`.
-   Remove `smtp_tls_security_level` and `smtp_tls_note_starttls_offer` too if you added
-   them only for SES.
-3. Reload Postfix: `systemctl reload postfix`.
+1. Remove `KIPSEND_PROVIDER` (and the other `KIPSEND_SES_*` variables if you like) from
+   `deploy/env`.
+2. Run `deploy/install.sh` again. It rewrites `/etc/postfix/main.cf`, which drops the
+   `relayhost` and `smtp_sasl_*` lines you added for the relay.
+3. Check that Postfix no longer relays: `postconf -h relayhost` prints an empty line.
 4. Follow the [deploy guide](deploy.md) for your SPF record, reverse DNS and warm-up.
    Your own IP address starts without a reputation, so plan for the four-week warm-up.
