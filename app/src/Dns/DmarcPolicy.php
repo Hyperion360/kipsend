@@ -17,6 +17,20 @@ final class DmarcPolicy
         return $out;
     }
 
+    public static function isPolicy(string $value): bool
+    {
+        return in_array(strtolower($value), ['none', 'quarantine', 'reject'], true);
+    }
+
+    /** True when a rua value holds at least one address written as a URI. */
+    public static function hasReportUri(string $rua): bool
+    {
+        foreach (explode(',', $rua) as $uri) {
+            if (preg_match('/^[a-z][a-z0-9+.-]*:\S+$/i', trim($uri))) return true;
+        }
+        return false;
+    }
+
     public static function suggest(string $rua): string
     {
         return "v=DMARC1; p=none; rua=mailto:$rua";

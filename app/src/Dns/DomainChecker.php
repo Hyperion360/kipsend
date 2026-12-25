@@ -272,15 +272,21 @@ final class DomainChecker
             foreach ($r['records'] as $txt) {
                 $tags = DmarcPolicy::tags($txt);
                 if (strcasecmp($tags['v'] ?? '', 'DMARC1') !== 0) continue;
+                // The first DMARC record settles it, usable or not: receivers look no further.
                 $p = strtolower($tags['p'] ?? '');
-                if ($p === '') continue; // a record without p= is ignored by receivers
+                $sp = isset($tags['sp']) ? strtolower($tags['sp']) : null;
+                if (!DmarcPolicy::isPolicy($p) || ($sp !== null && !DmarcPolicy::isPolicy($sp))) {
+                    return new CheckResult('dmarc', CheckResult::WARN, DmarcPolicy::hasReportUri($tags['rua'] ?? '')
+                        ? "The DMARC record at $host has a missing or invalid policy, so receivers only monitor (as p=none). Use none, quarantine or reject."
+                        : "The DMARC record at $host is invalid (missing or unknown policy), so receivers ignore it. Use none, quarantine or reject.", $suggest);
+                }
                 if ($name === $domain) {
                     if ($p === 'none') {
                         return new CheckResult('dmarc', CheckResult::WARN, 'DMARC is in monitor-only mode (p=none). Move to quarantine once reports look clean.', preg_replace('/\bp=none\b/i', 'p=quarantine', $txt));
                     }
                     return new CheckResult('dmarc', CheckResult::PASS, "DMARC policy is $p.");
                 }
-                $effective = strtolower($tags['sp'] ?? '') ?: $p;
+                $effective = $sp ?? $p;
                 if ($effective === 'none') {
                     return new CheckResult('dmarc', CheckResult::WARN, "No record of its own; the one at $host applies and only monitors (none). Publish a record for $domain.", $suggest);
                 }

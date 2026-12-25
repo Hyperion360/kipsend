@@ -52,4 +52,31 @@ final class DmarcParentTest extends TestCase
         $this->assertSame('warn', $r->status);
         $this->assertSame('v=DMARC1; p=none; rua=mailto:postmaster@mail.example.test', $r->expected);
     }
+
+    public function test_an_own_record_without_p_ends_the_walk(): void
+    {
+        $parent = ['TXT' => ['v=DMARC1; p=reject']];
+        $r = $this->dmarc('mail.example.test', ['_dmarc.mail.example.test' => ['TXT' => ['v=DMARC1']], '_dmarc.example.test' => $parent]);
+        $this->assertSame('warn', $r->status);
+        $this->assertStringContainsString('invalid', $r->message);
+        $this->assertStringContainsString('_dmarc.mail.example.test', $r->message);
+
+        $r = $this->dmarc('mail.example.test', ['_dmarc.mail.example.test' => ['TXT' => ['v=DMARC1; rua=mailto:a@example.test']], '_dmarc.example.test' => $parent]);
+        $this->assertSame('warn', $r->status);
+        $this->assertStringContainsString('only monitor', $r->message);
+    }
+
+    public function test_an_invalid_policy_value_never_passes(): void
+    {
+        foreach (['v=DMARC1; p=rejct', 'v=DMARC1; p=reject; sp=rejct'] as $txt) {
+            foreach (['_dmarc.mail.example.test', '_dmarc.example.test'] as $host) {
+                $r = $this->dmarc('mail.example.test', [$host => ['TXT' => [$txt]]]);
+                $this->assertSame('warn', $r->status, "$txt at $host");
+                $this->assertStringContainsString('invalid', $r->message);
+                $r = $this->dmarc('mail.example.test', [$host => ['TXT' => ["$txt; rua=mailto:a@example.test"]]]);
+                $this->assertSame('warn', $r->status, "$txt with rua at $host");
+                $this->assertStringContainsString('only monitor', $r->message);
+            }
+        }
+    }
 }

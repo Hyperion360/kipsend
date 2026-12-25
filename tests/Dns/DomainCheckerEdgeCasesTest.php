@@ -324,7 +324,7 @@ final class DomainCheckerEdgeCasesTest extends TestCase
             'empty p tag' => [['v=DMARC1; p='], 'warn'],
             'wrong version' => [['v=DMARC2; p=reject'], 'warn'],
             'not dmarc at all' => [['hello'], 'warn'],
-            'an unknown policy value is passed through' => [['v=DMARC1; p=bogus'], 'pass'],
+            'an unknown policy value does not pass' => [['v=DMARC1; p=bogus'], 'warn'],
             'none is not rescued by sp=reject' => [['v=DMARC1; p=none; sp=reject'], 'warn'],
         ];
     }
