@@ -299,10 +299,12 @@ final class DeployTest extends TestCase
     }
 
     /** Stubs for systemctl and nginx that only log, plus the given units as active and enabled. */
-    private function fakeSystem(array $active, array $enabled, bool $nginxOk = true): string
+    private function fakeSystem(array $active, array $enabled, bool $nginxOk = true, bool $installed = true): string
     {
         if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
         return 'set -euo pipefail; PHP_VER=8.3; note() { echo "NOTE $*"; }; step() { echo "STEP $*"; }' . "\n"
+            // The env file marks a server where an earlier run got past the disable step.
+            . 'ENV_DEST=' . escapeshellarg($installed ? __FILE__ : __FILE__ . '.absent') . "\n"
             . 'ACTIVE=" ' . implode(' ', $active) . ' "; ENABLED=" ' . implode(' ', $enabled) . ' "' . "\n"
             . 'systemctl() { local verb=$1; shift; [[ ${1:-} != --quiet ]] || shift; case $verb in '
             . 'is-active) [[ $ACTIVE == *" $1 "* ]] ;; is-enabled) [[ $ENABLED == *" $1 "* ]] ;; '
@@ -313,9 +315,9 @@ final class DeployTest extends TestCase
     private const OS_UNITS = 'postfix opendkim dovecot unbound nginx php8.3-fpm fail2ban';
 
     /** Runs the installer's own unit functions with a fake systemctl and nginx. */
-    private function runUnitFunctions(array $active, array $enabled, bool $nginxOk = true, string $between = ''): string
+    private function runUnitFunctions(array $active, array $enabled, bool $nginxOk = true, string $between = '', bool $installed = true): string
     {
-        $script = $this->fakeSystem($active, $enabled, $nginxOk)
+        $script = $this->fakeSystem($active, $enabled, $nginxOk, $installed)
             . $this->shellFunction('snapshot_units') . $this->shellFunction('disable_new_units') . $this->shellFunction('apply_to_live')
             . 'snapshot_units ' . self::OS_UNITS . " kipsend-logd.service kipsend-webhooks.service\n"
             . 'disable_new_units ' . self::OS_UNITS . "\n" . $between . "\napply_to_live\necho END";
@@ -324,12 +326,34 @@ final class DeployTest extends TestCase
 
     public function testAFreshInstallLeavesEveryServiceDisabledAndStartsNothing(): void
     {
-        $out = $this->runUnitFunctions([], []);
+        $out = $this->runUnitFunctions([], [], installed: false);
         foreach (explode(' ', self::OS_UNITS) as $u) {
             $this->assertStringContainsString("CALL disable $u\n", $out);
         }
         $this->assertDoesNotMatchRegularExpression('/CALL (reload|try-restart|restart|start|enable|nginx)/', $out);
         $this->assertStringContainsString('END', $out);
+    }
+
+    public function testARerunAfterAFirstInstallKilledDuringAptDisablesTheEnabledUnits(): void
+    {
+        // kill -9 or power loss: no EXIT trap, packages left enabled, nothing running, no env file yet.
+        $enabled = explode(' ', self::OS_UNITS);
+        $out = $this->runUnitFunctions([], $enabled, installed: false);
+        foreach ($enabled as $u) {
+            $this->assertStringContainsString("CALL disable $u\n", $out);
+        }
+        $out = $this->closingMessage(
+            $this->fakeSystem([], $enabled, installed: false)
+            . $this->shellFunction('snapshot_units') . 'snapshot_units ' . self::OS_UNITS
+        );
+        $this->assertStringContainsString('Nothing was started or enabled', $out);
+        $this->assertStringContainsString('certbot certonly', $out);
+    }
+
+    public function testARunningUnitIsKeptEvenBeforeTheFirstInstallFinished(): void
+    {
+        $out = $this->runUnitFunctions(['nginx'], [], installed: false);
+        $this->assertStringNotContainsString("CALL disable nginx\n", $out);
     }
 
     public function testARerunKeepsUnitsInServiceAndAppliesSettingsToTheRunningOnes(): void
@@ -393,28 +417,31 @@ final class DeployTest extends TestCase
     }
 
     /** Runs the installer's own "stop here unless asked" block for a run without --start. */
-    private function closingMessage(string $keep, string $live): string
+    private function closingMessage(string $state): string
     {
         $this->assertSame(1, preg_match('/^# --- 13\..*?(?=^# --- 14\.)/ms', $this->read('deploy/install.sh'), $m), 'step 13 not found');
-        $script = $this->fakeSystem([], []) . 'apply_to_live() { echo APPLIED; }; START=no; DEPLOY=/x; PUBLIC_HOST=a.example; HELO_NAME=b.example' . "\n"
-            . 'KEEP=' . escapeshellarg($keep) . '; LIVE=' . escapeshellarg($live) . "\n" . $m[0];
+        $script = $state . "\n" . 'apply_to_live() { echo APPLIED; }; START=no; DEPLOY=/x; PUBLIC_HOST=a.example; HELO_NAME=b.example' . "\n"
+            . $m[0];
         return (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
     }
 
     public function testTheClosingMessageFitsTheStateOfTheServer(): void
     {
+        $message = fn (string $keep, string $live): string => $this->closingMessage(
+            $this->fakeSystem([], []) . 'KEEP=' . escapeshellarg($keep) . '; LIVE=' . escapeshellarg($live)
+        );
         foreach (['fresh' => ['', ''], 'certificate step' => [' nginx', ' nginx']] as $case => [$keep, $live]) {
-            $out = $this->closingMessage($keep, $live);
+            $out = $message($keep, $live);
             $this->assertStringContainsString('Nothing was started or enabled', $out, $case);
             $this->assertStringContainsString('certbot certonly', $out, $case);
             $this->assertStringContainsString('APPLIED', $out, $case);
         }
-        $out = $this->closingMessage(' postfix nginx', ' postfix nginx');
+        $out = $message(' postfix nginx', ' postfix nginx');
         $this->assertStringContainsString('APPLIED', $out);
         $this->assertStringContainsString('reloaded', $out);
         $this->assertDoesNotMatchRegularExpression('/Nothing was started|certbot|--start/', $out);
         // Enabled but stopped, as after a rollback: say how to bring it back.
-        $out = $this->closingMessage(' postfix', '');
+        $out = $message(' postfix', '');
         $this->assertStringContainsString('install.sh --start', $out);
         $this->assertDoesNotMatchRegularExpression('/certbot|reloaded/', $out);
     }

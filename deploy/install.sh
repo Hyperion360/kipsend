@@ -123,8 +123,10 @@ render() { # src dst mode owner:group
 }
 
 # --- Units already in service ------------------------------------------------
-# KEEP: enabled or running before this run, so never disabled. LIVE: running, so given the
-# new code and settings at the end. Both are space-separated strings.
+# KEEP: in service before this run, so never disabled. LIVE: running, so given the new code
+# and settings at the end. Both are space-separated strings.
+# Enabled but stopped counts only once the env file exists, which is written after the disable
+# step. A first install killed inside apt leaves its packages enabled; those get disabled.
 snapshot_units() { # snapshot_units UNIT...
     local u
     KEEP=""
@@ -133,7 +135,7 @@ snapshot_units() { # snapshot_units UNIT...
         if systemctl is-active --quiet "$u"; then
             KEEP+=" $u"
             LIVE+=" $u"
-        elif systemctl is-enabled --quiet "$u" 2>/dev/null; then
+        elif [[ -f $ENV_DEST ]] && systemctl is-enabled --quiet "$u" 2>/dev/null; then
             KEEP+=" $u"
         fi
     done
