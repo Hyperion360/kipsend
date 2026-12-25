@@ -6,21 +6,29 @@ namespace App\Mail\Dmarc;
  * Elements are matched by local name, so reports with and without a namespace
  * both work. A document with a DOCTYPE is refused: a report has no use for one,
  * and it is how entity attacks are carried.
+ *
+ * The parser's time and memory grow badly with some inputs, and its memory is
+ * outside PHP's memory_limit, so the text is bounded by affordable() first.
  */
 final class ReportParser
 {
     private const MAX_RECORDS = 5000;
     private const MAX_COUNT = 100_000_000;
+    /** Most occurrences of a byte in one document: they bound elements, attributes and entity references. */
+    private const MAX_BYTE_COUNTS = ['<' => 500_000, '=' => 1_000, '&' => 10_000];
+    private const MAX_COMMENT_DASH_PAIRS = 1_000;
+    private const ENCODINGS = ['utf-8', 'utf-16', 'us-ascii', 'iso-8859-1', 'windows-1252'];
 
     /** @return array{org_name:string,report_id:string,begin:int,end:int,domain:string,policy:string,rows:list<array{source_ip:string,count:int,disposition:string,dkim:string,spf:string,header_from:string}>}|null */
     public static function parse(string $xml): ?array
     {
-        if ($xml === '') return null;
-        $previous = libxml_use_internal_errors(true);
+        if (!self::affordable($xml)) return null;
+        // Errors are dropped, not collected: a hostile document has millions of them.
+        $previous = libxml_use_internal_errors(false);
         try {
             $dom = new \DOMDocument();
             // Never LIBXML_NOENT or LIBXML_DTDLOAD: entities stay unexpanded and nothing is fetched.
-            if (!$dom->loadXML($xml, LIBXML_NONET)) return null;
+            if (!$dom->loadXML($xml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) return null;
             // Asked of the parsed document because a text search would miss other encodings.
             if ($dom->doctype !== null) return null;
             return $dom->documentElement?->localName === 'feedback' ? self::read($dom->documentElement) : null;
@@ -28,6 +36,55 @@ final class ReportParser
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
         }
+    }
+
+    /** A linear look at the raw text, before the parser is given any of it. */
+    private static function affordable(string $xml): bool
+    {
+        // Only starts whose bytes can be inspected below. This also refuses an empty string.
+        if (preg_match('/^(?:<|\xEF\xBB\xBF|\xFF\xFE|\xFE\xFF)/', $xml) !== 1) return false;
+        // For inspection only: without its NUL bytes, UTF-16 shows the same ASCII markup as the rest.
+        $text = str_replace("\0", '', $xml);
+        $text = preg_replace('/^(?:\xEF\xBB\xBF|\xFF\xFE|\xFE\xFF)/', '', $text);
+        if (!str_starts_with($text, '<') || !self::knownEncoding($text)) return false;
+        foreach (self::MAX_BYTE_COUNTS as $byte => $max) {
+            if (substr_count($text, $byte) > $max) return false;
+        }
+        // A DOCTYPE opens a second grammar with its own slow paths, so it never reaches the parser.
+        return !str_contains($text, '<!DOCTYPE') && self::commentDashPairs($text) <= self::MAX_COMMENT_DASH_PAIRS;
+    }
+
+    /**
+     * Another encoding (UTF-7, say) could spell markup in bytes the counts do not see. The whole
+     * declaration has to have the standard form, so nothing in it can be read two ways.
+     */
+    private static function knownEncoding(string $text): bool
+    {
+        if (preg_match('/^<\?xml[ \t\r\n]/', $text) !== 1) return true;
+        $s = '[ \t\r\n]';
+        $eq = "$s*=$s*";
+        $declaration = "/^<\\?xml$s+version$eq(?:\"1\\.\\d\"|'1\\.\\d')(?:$s+encoding$eq([\"'])([A-Za-z0-9._-]+)\\1)?"
+            . "(?:$s+standalone$eq(?:\"(?:yes|no)\"|'(?:yes|no)'))?$s*\\?>/";
+        if (preg_match($declaration, $text, $m) !== 1) return false;
+        return !isset($m[2]) || in_array(strtolower($m[2]), self::ENCODINGS, true);
+    }
+
+    /**
+     * "--" is an error inside a comment, and each one costs the parser as much as the comment is
+     * long. Counted only there, because domain names (xn--) hold it too. Every "<!--" is looked
+     * at, so a false one inside CDATA cannot hide the real one behind it.
+     */
+    private static function commentDashPairs(string $text): int
+    {
+        $pairs = 0;
+        $end = 0;
+        for ($at = strpos($text, '<!--'); $at !== false; $at = strpos($text, '<!--', $at + 4)) {
+            if ($at + 4 <= $end) continue; // ends where the last one did, already counted
+            $end = strpos($text, '-->', $at + 4);
+            if ($end === false) $end = strlen($text);
+            $pairs += substr_count($text, '--', $at + 4, $end - $at - 4);
+        }
+        return $pairs;
     }
 
     private static function read(\DOMElement $feedback): ?array
@@ -51,14 +108,20 @@ final class ReportParser
             $rows[] = [
                 'source_ip' => $ip,
                 'count' => (int) $count,
-                'disposition' => self::text($record, 'row', 'policy_evaluated', 'disposition'),
-                'dkim' => self::text($record, 'row', 'policy_evaluated', 'dkim'),
-                'spf' => self::text($record, 'row', 'policy_evaluated', 'spf'),
+                'disposition' => self::verdict($record, 'disposition'),
+                'dkim' => self::verdict($record, 'dkim'),
+                'spf' => self::verdict($record, 'spf'),
                 'header_from' => self::text($record, 'identifiers', 'header_from'),
             ];
         }
         return ['org_name' => $org, 'report_id' => $id, 'begin' => (int) $begin, 'end' => (int) $end,
             'domain' => $domain, 'policy' => self::text($feedback, 'policy_published', 'p'), 'rows' => $rows];
+    }
+
+    /** A result word such as "quarantine". Cut short: these are stored once per row, and rows fill the disk. */
+    private static function verdict(\DOMElement $record, string $name): string
+    {
+        return mb_strcut(self::text($record, 'row', 'policy_evaluated', $name), 0, 16, 'UTF-8');
     }
 
     /** @return \Generator<\DOMElement> */

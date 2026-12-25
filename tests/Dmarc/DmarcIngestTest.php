@@ -276,6 +276,19 @@ final class DmarcIngestTest extends OpsTestCase
         $this->assertSame(str_repeat('a', 255), $this->db->one('SELECT org_name FROM dmarc_reports')['org_name']);
     }
 
+    public function test_result_fields_are_cut_to_16_bytes(): void
+    {
+        $record = '<record><row><source_ip>192.0.2.1</source_ip><count>1</count><policy_evaluated><disposition>' . str_repeat('a', 300)
+            . '</disposition><dkim>' . str_repeat('é', 20) . '</dkim><spf>' . str_repeat('a', 15) . 'é</spf></policy_evaluated></row>'
+            . '<identifiers><header_from>' . str_repeat('h', 300) . '</header_from></identifiers></record>';
+        $this->assertSame('recorded', $this->send($this->mail($this->doc($record))));
+        $row = $this->rowsOf('r1')[0];
+        $this->assertSame(
+            [str_repeat('a', 16), str_repeat('é', 8), str_repeat('a', 15), str_repeat('h', 255)],
+            [$row['disposition'], $row['dkim'], $row['spf'], $row['header_from']]
+        );
+    }
+
     public function test_an_oversized_message_is_refused(): void
     {
         $this->assertRejected('ignored: too large', str_pad($this->mail($this->xml()), 5_000_001, "\n"));
