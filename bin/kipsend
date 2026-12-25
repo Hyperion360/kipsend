@@ -13,6 +13,8 @@
 //   kipsend resume domain|key <name>
 //   kipsend warmup:status | warmup:set <n> | warmup:off
 //   kipsend blocklist:status | blocklist:check   (runbook: docs/blocklist-runbook.md)
+//   kipsend ses:setup <region> [--topic=kipsend-events] [--config-set=kipsend]
+//   kipsend ses:subscribe   (both read AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY; see docs/providers.md)
 declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -134,9 +136,56 @@ switch ($cmd) {
         try { echo (new App\Ops\Services($db, $config))->suppressSync(), "\n"; }
         catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
         break;
+    case 'ses:setup':
+        $options = ['topic' => 'kipsend-events', 'config-set' => 'kipsend'];
+        $words = [];
+        foreach (array_slice($argv, 2) as $arg) {
+            if (preg_match('/^--(topic|config-set)=(.+)$/D', $arg, $m) === 1) $options[$m[1]] = $m[2];
+            else $words[] = $arg;
+        }
+        if (count($words) !== 1 || str_starts_with($words[0], '-')) { fwrite(STDERR, "usage: kipsend ses:setup <region> [--topic=kipsend-events] [--config-set=kipsend]\n"); exit(2); }
+        $region = $words[0];
+        $domains = array_column($db->all("SELECT name FROM domains WHERE status = 'active' ORDER BY name"), 'name');
+        try { $out = kipsendSes($region)->run($options['topic'], $options['config-set'], $domains); }
+        catch (RuntimeException | InvalidArgumentException $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
+        echo "SNS topic, SES configuration set and event destination are in place.\n\n";
+        echo "Add these lines to deploy/env in your checkout, then run deploy/install.sh again:\n\n";
+        echo "KIPSEND_PROVIDER=ses\nKIPSEND_SES_REGION=$region\nKIPSEND_SES_TOPIC_ARN={$out['topic_arn']}\nKIPSEND_SES_CONFIG_SET={$options['config-set']}\n\n";
+        echo "After that, run: kipsend ses:subscribe\n\n";
+        if ($domains === []) echo "No domain is active yet, so none was added to SES. Activate one and run this again.\n";
+        foreach ($out['domains'] as $domain => $records) {
+            if ($records === []) { echo "$domain: SES gave no DKIM records. It signs with a key you supplied; check it in the SES console.\n"; continue; }
+            echo "DKIM records to publish for $domain:\n";
+            foreach ($records as $r) echo "  CNAME  {$r['name']}  ->  {$r['value']}\n";
+        }
+        echo "\nTwo steps are left to do by hand in the SES console:\n";
+        echo "  1. Create SMTP credentials for Postfix.\n";
+        echo "  2. Request production access. Until then SES delivers only to verified addresses.\n";
+        break;
+    case 'ses:subscribe':
+        $arn = $config['kipsend']['ses_topic_arn'];
+        $base = rtrim((string) $config['base_url'], '/');
+        if ($arn === null) { fwrite(STDERR, "set KIPSEND_SES_TOPIC_ARN first: ses:setup prints it\n"); exit(1); }
+        if (!str_starts_with($base, 'https://')) { fwrite(STDERR, "set KIP_BASE_URL to the https address of this server first\n"); exit(1); }
+        if ($config['kipsend']['provider'] !== 'ses') { fwrite(STDERR, "set KIPSEND_PROVIDER=ses first, or the events endpoint cannot confirm the subscription\n"); exit(1); }
+        try { kipsendSes(App\Provider\Ses\Setup::regionOfTopic($arn))->subscribe($arn, "$base/events/ses"); }
+        catch (RuntimeException | InvalidArgumentException $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
+        echo "Amazon SNS was asked to subscribe $base/events/ses.\n";
+        echo "The running app confirms it by itself; check the subscription in the SNS console.\n";
+        break;
     default:
-        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, suppress:sync, resume, warmup:status, warmup:set, warmup:off, blocklist:status, blocklist:check\n");
+        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, suppress:sync, resume, warmup:status, warmup:set, warmup:off, blocklist:status, blocklist:check, ses:setup, ses:subscribe\n");
         exit(2);
+}
+
+/** The AWS calls, signed with the credentials in the environment. Exits when there are none. */
+function kipsendSes(string $region): App\Provider\Ses\Setup
+{
+    $key = (string) getenv('AWS_ACCESS_KEY_ID');
+    $secret = (string) getenv('AWS_SECRET_ACCESS_KEY');
+    if ($key === '' || $secret === '') { fwrite(STDERR, "set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY first (and AWS_SESSION_TOKEN for temporary credentials)\n"); exit(1); }
+    $signer = new App\Provider\Ses\SigV4($key, $secret, getenv('AWS_SESSION_TOKEN') ?: null);
+    return new App\Provider\Ses\Setup($signer, App\Provider\Ses\Setup::curl(...), $region);
 }
 
 function kipsendDkim(Kip\Database $db, array $config): App\Dns\DkimKeys

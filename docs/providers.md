@@ -32,8 +32,36 @@ you ask for production access.
 
 ## Setting Up Amazon SES
 
-Do these steps in the AWS console, in the region you will send from (for example
-`us-east-1`).
+Two commands create most of what relay mode needs, in the region you will send from (for
+example `us-east-1`). Activate your domains in Kipsend first. Put AWS credentials in your
+shell as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (plus `AWS_SESSION_TOKEN` for
+temporary ones), then run this on the server:
+
+```bash
+sudo --preserve-env=AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN runuser -u kipsend -- bash -c "set -a; . /etc/kipsend/env; set +a; cd /opt/kipsend && php bin/kipsend ses:setup us-east-1"
+```
+
+`ses:setup` creates the SNS topic (`--topic=`, default `kipsend-events`), lets SES publish
+to it, creates the configuration set (`--config-set=`, default `kipsend`) with its event
+destination, and adds every active domain to SES. It prints the lines to add to
+`deploy/env` and the DKIM records to publish. Running it again is safe: it keeps any
+statement you added to the topic policy and shows the DKIM records again. It leaves an
+event destination that already exists as it is.
+
+Add the printed lines to `deploy/env`, run `deploy/install.sh` again, then run the same
+command with `ses:subscribe` in place of `ses:setup us-east-1`. That subscribes
+`<KIP_BASE_URL>/events/ses` to the topic; read the web server notes under
+[Subscribing the Events Endpoint](#subscribing-the-events-endpoint) first.
+
+Kipsend reads the AWS credentials from the environment for these two commands and does not
+store them. They need these IAM actions:
+
+- `sns:CreateTopic`, `sns:GetTopicAttributes`, `sns:SetTopicAttributes`, `sns:Subscribe`
+- `ses:CreateConfigurationSet`, `ses:CreateConfigurationSetEventDestination`,
+  `ses:CreateEmailIdentity`, `ses:GetEmailIdentity`
+
+SMTP credentials and production access (steps 4 and 5 below) are still yours to do in the
+console. To set up everything by hand instead, do all five steps there.
 
 1. **Verify your domain with Easy DKIM.** In SES, add your domain as an identity and
    choose Easy DKIM. SES shows three CNAME records. Publish all three at your DNS host.
