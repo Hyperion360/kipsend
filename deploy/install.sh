@@ -93,6 +93,24 @@ SERVER_IP=$(envval KIPSEND_SERVER_IP)
 SECRET=$(envval KIPSEND_SECRET)
 ALERT_EMAIL=$(envval KIPSEND_ALERT_EMAIL)
 
+# Request limit for /v1 in MB: 8 with attachments on, else 2. Reads the flag as PHP will see
+# it: systemd drops the spaces and quotes around a value, then config.php trims what is left
+# and ignores case.
+api_body_mb() {
+    local v
+    v=$(grep -E '^[[:space:]]*KIPSEND_ATTACHMENTS=' "$ENV_SRC" | tail -n1 | cut -d= -f2- || true)
+    v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+    case $v in
+        \"*\" | \'*\') v=${v:1:${#v}-2} ;;
+    esac
+    v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+    case $(printf '%s' "$v" | tr '[:upper:]' '[:lower:]') in
+        1 | true | yes | on) echo 8 ;;
+        *) echo 2 ;;
+    esac
+}
+API_BODY_MB=$(api_body_mb)
+
 host_re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 [[ $HELO_NAME =~ $host_re ]] || die "KIPSEND_HELO_NAME must be a lowercase host name"
 [[ $PUBLIC_HOST =~ $host_re ]] || die "KIPSEND_PUBLIC_HOST must be a lowercase host name"
@@ -107,13 +125,14 @@ grep -Eq '^(KIP_TRUSTED_PROXY|KIPSEND_WEBHOOKS_ALLOW_HTTP)=.+' "$ENV_SRC" && die
 # Dev-only switch: it makes the app accept recipient domains that cannot receive mail.
 grep -Eq '^KIPSEND_SKIP_RECIPIENT_DNS=.+' "$ENV_SRC" && die "KIPSEND_SKIP_RECIPIENT_DNS is for a laptop with no DNS, never a server; remove that line"
 [[ $(envval KIP_BASE_URL) == https://* ]] || die "KIP_BASE_URL must start with https://"
-note "mail name $HELO_NAME, panel $PUBLIC_HOST"
+note "mail name $HELO_NAME, panel $PUBLIC_HOST, send API body limit $API_BODY_MB MB"
 
 # Copies a template to its place with placeholders filled in. Keeps a backup of a changed file.
 render() { # src dst mode owner:group
     local src=$1 dst=$2 mode=$3 owner=$4 tmp
     tmp=$(mktemp)
-    sed -e "s|@HELO_NAME@|$HELO_NAME|g" -e "s|@PUBLIC_HOST@|$PUBLIC_HOST|g" -e "s|@BIND_ADDRESS@|$BIND_ADDRESS|g" "$src" >"$tmp"
+    sed -e "s|@HELO_NAME@|$HELO_NAME|g" -e "s|@PUBLIC_HOST@|$PUBLIC_HOST|g" -e "s|@BIND_ADDRESS@|$BIND_ADDRESS|g" \
+        -e "s|@API_BODY_MB@|$API_BODY_MB|g" "$src" >"$tmp"
     if grep -q '@[A-Z_]*@' "$tmp"; then rm -f "$tmp"; die "unfilled placeholder left in $src"; fi
     mkdir -p "$(dirname "$dst")"
     if [[ -f $dst ]] && ! cmp -s "$tmp" "$dst"; then cp -p "$dst" "$dst.kipsend-bak-$STAMP"; note "backed up $dst"; fi

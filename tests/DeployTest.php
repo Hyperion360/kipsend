@@ -41,7 +41,7 @@ final class DeployTest extends TestCase
 
     public function testNoTemplateKeepsAnUnknownPlaceholder(): void
     {
-        $known = ['@HELO_NAME@', '@PUBLIC_HOST@', '@BIND_ADDRESS@'];
+        $known = ['@HELO_NAME@', '@PUBLIC_HOST@', '@BIND_ADDRESS@', '@API_BODY_MB@'];
         foreach ($this->files() as $f) {
             if (str_ends_with($f, '.md') || str_ends_with($f, 'install.sh')) continue;
             preg_match_all('/@[A-Z][A-Z_]+@/', (string) file_get_contents($f), $m);
@@ -263,15 +263,71 @@ final class DeployTest extends TestCase
         $nginx = $this->read('deploy/nginx/kipsend.conf');
         preg_match('#location \^~ /v1/ \{(.*?)\n    \}#s', $nginx, $loc);
         $this->assertNotEmpty($loc, 'no /v1/ location');
-        preg_match('/client_max_body_size\s+(\d+)m;/', $loc[1], $m);
-        $this->assertNotEmpty($m, '/v1/ must set client_max_body_size in megabytes');
-        $this->assertLessThanOrEqual(2, (int) $m[1], 'unauthenticated bodies must stay small');
+        $this->assertStringContainsString('client_max_body_size @API_BODY_MB@m;', $loc[1]);
         $this->assertMatchesRegularExpression('/limit_conn\s+kipsend_conn\s+\d+;/', $loc[1]);
         $this->assertMatchesRegularExpression('/^limit_conn_zone \$binary_remote_addr zone=kipsend_conn:/m', $nginx);
         // php-fpm must not accept more than nginx lets through.
-        preg_match('/post_max_size\]\s*=\s*(\d+)M/', $this->read('deploy/php-fpm/kipsend.conf'), $p);
-        $this->assertSame((int) $m[1], (int) ($p[1] ?? -1));
-        $this->assertStringContainsString($m[1] . ' MB', $this->read('docs/api.md'));
+        $this->assertStringContainsString('php_admin_value[post_max_size] = @API_BODY_MB@M', $this->read('deploy/php-fpm/kipsend.conf'));
+        $install = $this->read('deploy/install.sh');
+        $this->assertStringContainsString('-e "s|@API_BODY_MB@|$API_BODY_MB|g"', $install);
+        $this->assertMatchesRegularExpression('/^API_BODY_MB=\$\(api_body_mb\)$/m', $install);
+        $api = $this->read('docs/api.md');
+        $this->assertStringContainsString('2 MB', $api);
+        $this->assertStringContainsString('8 MB', $api);
+    }
+
+    /**
+     * Env file text, and the value the pool's processes get from it: systemd drops the spaces
+     * and quotes around a value, and the last line for a name wins.
+     *
+     * @return list<array{string,?string}>
+     */
+    private static function attachmentFlagLines(): array
+    {
+        $cases = [['', null], ["#KIPSEND_ATTACHMENTS=1\n", null], ["XKIPSEND_ATTACHMENTS=1\n", null]];
+        $name = 'KIPSEND_ATTACHMENTS=';
+        foreach (['1', 'true', 'yes', 'on', 'TRUE', 'Yes', 'On', 'tRuE', '', '0', 'false', 'no', 'off', '2', '11', 'enabled', 'o n', 'on # note', '*'] as $v) {
+            $cases[] = [$name . $v . "\n", $v];
+        }
+        foreach (['on', 'Yes', '1', 'off', '0'] as $v) {
+            $cases[] = ["$name'$v'\n", $v];
+            $cases[] = ["$name\"$v\"\n", $v];
+            $cases[] = ["$name  $v \t\n", $v];
+            $cases[] = ["$name' $v '\n", " $v "];
+            $cases[] = ["$name\" $v\t\" \n", " $v\t"];
+            $cases[] = [$name . $v . "\r\n", $v];
+        }
+        $cases[] = [$name . "on\n" . $name . "0\n", '0'];
+        $cases[] = [$name . "0\n" . $name . "on\n", 'on'];
+        $cases[] = ["  {$name}on\n", 'on'];
+        return $cases;
+    }
+
+    /** The installer must size the limit for exactly the values that turn the flag on in config.php. */
+    public function testTheInstallerReadsTheAttachmentsFlagAsTheAppDoes(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $function = $this->shellFunction('api_body_mb');
+        $env = tempnam(sys_get_temp_dir(), 'ks-env');
+        $before = getenv('KIPSEND_ATTACHMENTS');
+        try {
+            foreach (self::attachmentFlagLines() as [$text, $seen]) {
+                putenv($seen === null ? 'KIPSEND_ATTACHMENTS' : "KIPSEND_ATTACHMENTS=$seen");
+                $expected = (require $this->root . '/config.php')['kipsend']['attachments'] ? '8' : '2';
+                file_put_contents($env, "KIPSEND_SECRET=x\n" . $text);
+                $script = 'set -euo pipefail; ENV_SRC=' . escapeshellarg($env) . "\n" . $function . 'api_body_mb';
+                $this->assertSame("$expected\n", (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1'), json_encode($text));
+            }
+        } finally {
+            unlink($env);
+            putenv($before === false ? 'KIPSEND_ATTACHMENTS' : "KIPSEND_ATTACHMENTS=$before");
+        }
+    }
+
+    /** A send holds one built message per recipient, so the pool gets more than the stock 128 MB. */
+    public function testThePoolMemoryLimitIs256M(): void
+    {
+        $this->assertStringContainsString('php_admin_value[memory_limit] = 256M', $this->read('deploy/php-fpm/kipsend.conf'));
     }
 
     public function testTheInstallerKeepsEveryDatabaseFileOwnerOnly(): void

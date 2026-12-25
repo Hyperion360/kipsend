@@ -434,6 +434,19 @@ final class AttachmentsTest extends TestCase
         $this->assertSame(202, $res->status, $res->body);
     }
 
+    /** A larger request limit for attachments must not let text and html grow with it. */
+    public function testTextAndHtmlTogetherBoundary(): void
+    {
+        $this->boot(['attachments' => true]);
+        $text = str_repeat('t', self::MB);
+        foreach ([['text' => $text, 'html' => str_repeat('h', self::MB + 1)], ['text' => str_repeat('t', 2 * self::MB + 1)],
+            ['text' => null, 'html' => str_repeat('h', 2 * self::MB + 1)]] as $over) {
+            $this->assertNothingHappened('body_too_large', $this->send($over));
+        }
+        $res = $this->send(['text' => $text, 'html' => str_repeat('h', self::MB)]);
+        $this->assertSame(202, $res->status, $res->body);
+    }
+
     public function testEachRecipientGetsTheFileByteForByte(): void
     {
         $this->boot(['attachments' => true]);

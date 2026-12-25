@@ -50,11 +50,40 @@ curl -sS https://mail.example.com/v1/send \
 | `html` | string | one of `text` or `html` | The HTML body. Send both for the best results. |
 | `reply_to` | string | no | One address for replies. |
 | `headers` | object of strings | no | Extra headers. Only these names are accepted: `List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `Precedence`, `Auto-Submitted`, `References`, `In-Reply-To`. Values cannot contain line breaks. |
+| `attachments` | list of objects | no | Files to send with the message. Refused unless the operator turned them on. See [Attachments](#attachments). |
 | `unsubscribe` | true or false | no | When true, Kipsend adds a signed one-click unsubscribe link and the matching headers. Needs `KIPSEND_SECRET` on the server. |
 
 Addresses must be plain `name@domain` forms. Quoted local parts and bracketed IP domains are refused.
 
-The whole request body can be at most 2 MB; a larger one is refused with `413` before it reaches Kipsend. There are no attachments. One client address can hold at most 10 connections to `/v1` open at once; more get a `429`.
+`text` and `html` together can be at most 2 MB (2,097,152 bytes), with attachments on or off; more is refused with `body_too_large`.
+
+The whole request body can be at most 2 MB, or 8 MB on a server with attachments turned on. A larger one is refused with `413` before it reaches Kipsend. One client address can hold at most 10 connections to `/v1` open at once; more get a `429`.
+
+### Attachments
+
+Attachments are off by default. When they are off, a request whose `attachments` holds anything other than `null` or an empty list is refused with `attachments_disabled`. Nothing is sent without its files.
+
+```json
+"attachments": [
+  {"filename": "invoice.pdf", "content_type": "application/pdf", "content": "JVBERi0xLjQK..."}
+]
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `filename` | yes | 1 to 200 bytes of UTF-8, with no control characters, double quotes, slashes or backslashes. |
+| `content` | yes | The file, base64 encoded. Line breaks and spaces are allowed. |
+| `content_type` | no | A lowercase `type/subtype` of at most 127 bytes, using `a-z`, `0-9`, `.`, `+` and `-`, with no parameters. `message/*` and `multipart/*` are refused. Defaults to `application/octet-stream`. |
+
+Limits for one request:
+
+- At most 10 files.
+- At most 5 MB (5,242,880 bytes) of files in total, counted after base64 decoding.
+- The total file size times the number of different recipients can be at most 10 MB (10,485,760 bytes). That is 5 MB to two people, or about 200 KB to fifty.
+
+The 8 MB request limit counts the base64 text, which is a third larger than the files, together with `text`, `html` and the rest of the JSON. The largest files and the largest `text` and `html` do not fit in one request. A relay provider can also set its own, smaller message limit.
+
+**For operators:** to turn attachments on, set `KIPSEND_ATTACHMENTS=1` in `deploy/env` (or the file `KIPSEND_ENV_FILE` points to) and run the installer again. The installer copies that file over `/etc/kipsend/env` and sets the request limit of the web server and PHP to match, so editing `/etc/kipsend/env` by hand is not enough. On a server that relays through a provider, every installer run replaces `/etc/postfix/main.cf`: add the `relayhost` and `smtp_sasl_*` lines again afterwards (see [providers.md](providers.md)).
 
 ### Response
 
@@ -164,6 +193,14 @@ Branch on `code`. The `message` is for people and may change. The code `content_
 | 422 | `invalid_header` | A header value has a line break. |
 | 422 | `header_too_long` | A custom header value is over 900 bytes. |
 | 422 | `invalid_unsubscribe` | `unsubscribe` is not true or false. |
+| 422 | `body_too_large` | `text` and `html` together are over 2 MB. |
+| 422 | `attachments_disabled` | `attachments` was given, but the server has them turned off. Ask the operator, or send without them. |
+| 422 | `invalid_attachments` | `attachments` is not a list, or an entry lacks a string `filename` or `content`, or `content_type` is not a string. |
+| 422 | `too_many_attachments` | More than 10 files. |
+| 422 | `invalid_attachment_filename` | A filename breaks the rules above. |
+| 422 | `invalid_attachment_type` | A `content_type` is malformed, or is `message/*` or `multipart/*`. |
+| 422 | `invalid_attachment_content` | A `content` is not valid base64. |
+| 422 | `attachments_too_large` | The files are over 5 MB in total, or their size times the number of recipients is over 10 MB. |
 | 422 | `unknown_domain` | The `from` domain is not set up here, or is retired. |
 | 422 | `domain_not_verified` | The domain is waiting for an operator to activate it. |
 | 422 | `recipient_domain_invalid` | No recipient domain can receive mail. Fix the address. |

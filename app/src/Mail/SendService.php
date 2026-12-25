@@ -17,6 +17,8 @@ final class SendService
     private const MAX_RECIPIENTS = 50;
     private const MIN_ROW_CEILING = 1000;
     private const ROW_CEILING_FACTOR = 5;
+    /** Bytes of text and html together. Every recipient's copy is built and held before the first handoff. */
+    private const MAX_BODY_BYTES = 2 * 1024 * 1024;
     private ContentScorer $scorer;
     /** The one way a finished message leaves: the relay transport when one is given, local sendmail otherwise. */
     private Transport $transport;
@@ -109,6 +111,9 @@ final class SendService
         $text = self::optString($in, 'text');
         $html = self::optString($in, 'html');
         if ($text === null && $html === null) throw new ApiError(422, 'missing_body', "Provide 'text', 'html', or both.");
+        if (strlen($text ?? '') + strlen($html ?? '') > self::MAX_BODY_BYTES) {
+            throw new ApiError(422, 'body_too_large', "'text' and 'html' together are limited to " . (self::MAX_BODY_BYTES >> 20) . ' MB.');
+        }
         $replyTo = self::optString($in, 'reply_to');
         if ($replyTo !== null && !self::validEmail($replyTo)) throw new ApiError(422, 'invalid_reply_to', 'reply_to must be an email address.');
         $extra = $in['headers'] ?? [];

@@ -36,7 +36,12 @@ JSON body:
 - unsubscribe (optional, true or false): true adds a one-click unsubscribe link. Use it
   for newsletters and other bulk mail, not for password resets, sign-in codes or
   receipts.
-Addresses must be plain ASCII name@domain. Attachments are not supported.
+- attachments (optional): a list of {"filename", "content" (base64), "content_type"
+  (optional)}. Off unless the server's operator turned them on; if it answers
+  attachments_disabled, tell me and do not send the message without the files. At most
+  10 files and 5 MB decoded in total, and total size times recipients at most 10 MB.
+Addresses must be plain ASCII name@domain. text and html together are limited to 2 MB.
+The whole request is limited to 2 MB, or 8 MB with attachments on.
 
 A 202 reply means queued, not delivered:
   {"messages": [{"id": "msg_...", "to": "ana@example.net", "status": "queued"}]}
