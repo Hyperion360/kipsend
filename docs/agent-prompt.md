@@ -41,8 +41,12 @@ Addresses must be plain ASCII name@domain. Attachments are not supported.
 A 202 reply means queued, not delivered:
   {"messages": [{"id": "msg_...", "to": "ana@example.net", "status": "queued"}]}
 There is one entry per recipient. status is queued, suppressed (on the do-not-send
-list, so skipped) or failed; reason says why for the last two. Check every entry, not
+list, so skipped) or failed; reason may be present to say why. Check every entry, not
 only the HTTP status. Do not crash on a status you do not know. Store each id.
+To resend a failed entry, make a new request with a new Idempotency-Key addressed only
+to that recipient, never the whole list: repeating the old key only returns the same
+answer, and a new key with the whole list sends again to everyone already queued. Do
+not resend if reason is recipient_domain_invalid.
 
 IDEMPOTENCY AND RETRIES
 - Make one Idempotency-Key per logical message (a UUID works; letters, digits and
@@ -74,10 +78,12 @@ and code, never on message. The web server in front of Kipsend can also answer 4
   with the same key. If it does not clear, stop: the first attempt may have sent. Report
   it so a person can check the Messages page in the Kipsend dashboard. Do not switch to
   a new key.
+- 422 idempotency_key_reused: do not retry and do not switch keys. An earlier attempt
+  with a different body used this key and may have been sent. Report it.
 - Every other 4xx: do not retry. Log the code and fix the request. This includes
   401 unauthorized, 403 domain_not_allowed, 413, 422 content_flagged,
-  422 recipient_suppressed (stop mailing that address), 422 recipient_domain_invalid
-  and 422 idempotency_key_reused.
+  422 recipient_suppressed (stop mailing that address) and
+  422 recipient_domain_invalid.
 
 If the app has a job queue, send from it so retries and long waits survive a restart.
 
