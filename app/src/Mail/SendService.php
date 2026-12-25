@@ -44,6 +44,8 @@ final class SendService
         ?object $relayTransport = null,
         // The queue_links writer: it is what bumps daily_stats.sent for link events.
         private ?\App\Mail\Bounce\LogProcessor $processor = null,
+        // Attachments are refused unless the operator turned them on.
+        private bool $attachments = false,
     ) {
         if ($scorer !== null && !$scorer instanceof ContentScorer) throw new \InvalidArgumentException('The scorer must implement ' . ContentScorer::class . '.');
         if ($relayTransport !== null && !$relayTransport instanceof Transport) throw new \InvalidArgumentException('The relay transport must implement ' . Transport::class . '.');
@@ -122,6 +124,8 @@ final class SendService
             throw new ApiError(500, 'unsubscribe_unavailable', 'Unsubscribe links need KIPSEND_SECRET to be set on the server.');
         }
 
+        $attachments = $this->attachments($in['attachments'] ?? null, count($recipients));
+
         // Scored once per request, before anything is recorded, so a block leaves no rows behind.
         $content = $this->scoreContent($key, $subject, $text, $html);
 
@@ -146,7 +150,7 @@ final class SendService
         $stamp = gmdate('Y-m-d H:i:s', $now);
         $queued = [];
         $out = [];
-        \App\Support\Tx::run($this->db, function () use ($key, $recipients, $sendable, $suppressed, $invalid, $unsubscribe, $domain, $domainName, $fromEmail, $fromName, $subject, $text, $html, $replyTo, $extra, $now, $stamp, $content, &$queued, &$out) {
+        \App\Support\Tx::run($this->db, function () use ($key, $recipients, $sendable, $suppressed, $invalid, $unsubscribe, $domain, $domainName, $fromEmail, $fromName, $subject, $text, $html, $replyTo, $extra, $attachments, $now, $stamp, $content, &$queued, &$out) {
             // Checked again now that we hold the write lock: two requests that both passed the early
             // check cannot both fit under the limit.
             $this->assertUnderDailyLimit($key, count($sendable));
@@ -176,7 +180,8 @@ final class SendService
                         'extra' => $this->provider->name === 'ses'
                             ? ['X-SES-CONFIGURATION-SET' => $this->provider->configurationSet, 'X-Kipsend-Id' => $pid]
                             : ($this->provider->name === 'acs' ? ['X-Kipsend-Id' => $pid] : []),
-                    ] + ($link !== null ? ['unsubscribe' => $link] : []);
+                    ] + ($link !== null ? ['unsubscribe' => $link] : [])
+                      + ($attachments !== [] ? ['attachments' => $attachments] : []);
                     $raw = MessageBuilder::build($input);
                     $queued[$pid] = [$to, $raw, 'bounce+' . $pid . '@' . $domain['bounce_domain'], $input];
                 }
@@ -291,6 +296,23 @@ final class SendService
             }
         }
         return $result;
+    }
+
+    /**
+     * The request's attachments, checked and decoded. Refused, never dropped, when they are turned off.
+     *
+     * @return list<array{filename:string,content_type:string,content:string}>
+     */
+    private function attachments(mixed $in, int $recipients): array
+    {
+        if ($in === null || $in === []) return [];
+        if (!$this->attachments) throw new ApiError(422, 'attachments_disabled', 'Attachments are turned off on this server.');
+        $parsed = Attachments::parse($in);
+        $bytes = array_sum(array_map(static fn(array $a): int => strlen($a['content']), $parsed));
+        if ($bytes * $recipients > Attachments::MAX_DELIVERED_BYTES) {
+            throw new ApiError(422, 'attachments_too_large', 'The attachment size times the number of recipients is limited to ' . (Attachments::MAX_DELIVERED_BYTES >> 20) . ' MB.');
+        }
+        return $parsed;
     }
 
     private function assertUnderDailyLimit(array $key, int $adding): void

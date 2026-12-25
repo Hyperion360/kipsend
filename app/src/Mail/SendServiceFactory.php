@@ -22,6 +22,7 @@ final class SendServiceFactory
             $p,
             $acs,
             $acs !== null ? $c->make(\App\Mail\Bounce\LogProcessor::class) : null,
+            (bool) ($kipsend['attachments'] ?? false),
         );
     }
 }

@@ -46,6 +46,9 @@ final class AcsPayload
         if (isset($m['reply_to']) && is_string($m['reply_to']) && $m['reply_to'] !== '') {
             $body['replyTo'] = [['address' => $m['reply_to']]];
         }
+        foreach ($m['attachments'] ?? [] as $a) {
+            $body['attachments'][] = ['name' => $a['filename'], 'contentType' => $a['content_type'], 'contentInBase64' => base64_encode($a['content'])];
+        }
         return $body;
     }
 }

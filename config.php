@@ -36,6 +36,8 @@ return [
         // Unset, scoring is off. The bundled App\Mail\Content\PhraseListScorer reads the phrase list below.
         'content_scorer' => getenv('KIPSEND_CONTENT_SCORER') ?: null,
         'spam_phrases_file' => getenv('KIPSEND_SPAM_PHRASES_FILE') ?: null,
+        // Lets the send API accept 'attachments'. Off unless set to 1, true, yes or on.
+        'attachments' => in_array(strtolower(trim((string) getenv('KIPSEND_ATTACHMENTS'))), ['1', 'true', 'yes', 'on'], true),
         'recipient_hourly_cap' => 5, // messages to one address per rolling hour, all keys together
         // DNS and server health checks. server_ip is the public address mail leaves from;
         // helo_name is the name Postfix announces (its reverse DNS must match it).

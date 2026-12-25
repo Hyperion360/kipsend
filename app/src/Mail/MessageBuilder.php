@@ -4,6 +4,7 @@ namespace App\Mail;
 /**
  * Builds one RFC 5322 message: multipart/alternative when both text and HTML
  * are given, quoted-printable UTF-8 bodies, RFC 2047 encoded subject and names.
+ * Attachments wrap that body in multipart/mixed.
  * Every header value is checked for CR and LF so input can never inject a header.
  * Needs no extension beyond core PHP.
  */
@@ -16,7 +17,7 @@ final class MessageBuilder
     private const MAX_HEADER_BYTES = 900;
 
     /**
-     * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int,feedback_id:string,unsubscribe?:array{url:string,mailto:?string},extra?:array<string,string>} $m
+     * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int,feedback_id:string,unsubscribe?:array{url:string,mailto:?string},extra?:array<string,string>,attachments?:list<array{filename:string,content_type:string,content:string}>} $m
      */
     public static function build(array $m): string
     {
@@ -54,17 +55,56 @@ final class MessageBuilder
         $text = $m['text'];
         $html = $m['html'];
         if ($text !== null && $html !== null) {
-            $b = '=_ks_' . bin2hex(random_bytes(12));
-            $h['Content-Type'] = "multipart/alternative; boundary=\"$b\"";
+            $b = self::boundary();
+            $content = ['Content-Type' => "multipart/alternative; boundary=\"$b\""];
             $body = "--$b\r\n" . self::part('text/plain', $text)
                   . "--$b\r\n" . self::part('text/html', $html)
                   . "--$b--\r\n";
-            return self::headers($h) . "\r\n" . $body;
+        } else {
+            $content = [
+                'Content-Type' => ($html !== null ? 'text/html' : 'text/plain') . '; charset=UTF-8',
+                'Content-Transfer-Encoding' => 'quoted-printable',
+            ];
+            $body = self::qp($html ?? $text ?? '');
         }
-        $only = $html ?? $text ?? '';
-        $h['Content-Type'] = ($html !== null ? 'text/html' : 'text/plain') . '; charset=UTF-8';
-        $h['Content-Transfer-Encoding'] = 'quoted-printable';
-        return self::headers($h) . "\r\n" . self::qp($only);
+        $attachments = $m['attachments'] ?? [];
+        if ($attachments !== []) {
+            $mixed = self::boundary();
+            // The CRLF after the body belongs to the next delimiter.
+            $body = "--$mixed\r\n" . self::headers($content) . "\r\n" . $body . "\r\n";
+            foreach ($attachments as $a) $body .= "--$mixed\r\n" . self::attachment($a);
+            $body .= "--$mixed--\r\n";
+            $content = ['Content-Type' => "multipart/mixed; boundary=\"$mixed\""];
+        }
+        return self::headers(array_merge($h, $content)) . "\r\n" . $body;
+    }
+
+    private static function boundary(): string
+    {
+        return '=_ks_' . bin2hex(random_bytes(12));
+    }
+
+    /**
+     * One base64 part. A name outside printable ASCII goes in filename* (RFC 2231),
+     * with an ASCII stand-in in filename for readers that ignore it.
+     *
+     * @param array{filename:string,content_type:string,content:string} $a
+     */
+    private static function attachment(array $a): string
+    {
+        $name = $a['filename'];
+        self::guard($name);
+        self::guard($a['content_type']);
+        $ascii = preg_match('/^[\x20-\x7e]*$/D', $name) === 1;
+        $plain = $ascii ? $name : (string) preg_replace('/[^\x20-\x7e]/u', '_', $name);
+        $disposition = 'attachment; filename="' . addcslashes($plain, '"\\') . '"';
+        // Folded before filename*, which percent-encoding can make three times the name's length.
+        if (!$ascii) $disposition .= ";\r\n filename*=UTF-8''" . rawurlencode($name);
+        return self::headers([
+            'Content-Type' => $a['content_type'],
+            'Content-Transfer-Encoding' => 'base64',
+            'Content-Disposition' => $disposition,
+        ]) . "\r\n" . chunk_split(base64_encode($a['content']));
     }
 
     /**
