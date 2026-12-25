@@ -176,9 +176,9 @@ Notes:
 ## Firewall
 
 Postfix listens on every interface (`inet_interfaces = all`) because port 25 must be public:
-the bounce MX points at this server and receiving servers deliver bounce reports there.
-It does not relay for strangers. `mynetworks` is loopback only, and only the bounce
-addresses the app creates are accepted from outside. The firewall is the second lock:
+the bounce MX points at this server, and bounce reports and unsubscribe mail arrive there.
+It does not relay for strangers. `mynetworks` is loopback only, and only the bounce and
+unsubscribe addresses the app creates are accepted from outside. The firewall is the second lock:
 allow these five inbound ports and nothing else. Run this before `--start`, and add 22
 first so you do not lock yourself out:
 

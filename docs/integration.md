@@ -216,9 +216,10 @@ Mailbox providers want a one-click unsubscribe on anything that is not strictly
 one-to-one account mail. The header is `List-Unsubscribe`, and it works together with
 `List-Unsubscribe-Post`.
 
-- **With the API:** send `"unsubscribe": true`. Kipsend adds a signed link, a `mailto:`
-  address and both headers for you. When someone uses it, the address goes on the do-not-send
-  list, and Postfix skips that address from then on. The server needs `KIPSEND_SECRET` set.
+- **With the API:** send `"unsubscribe": true`. Kipsend adds a signed link and both headers
+  for you. When this server delivers the mail itself (not through SES or Azure), it adds a
+  `mailto:` address too. When someone uses either one, the address goes on the do-not-send
+  list and is skipped from then on. The server needs `KIPSEND_SECRET` set.
 - **With SMTP:** Kipsend does not build the link for you. Your app must add the headers
   itself, pointing at an unsubscribe page it owns, and must keep its own list:
 

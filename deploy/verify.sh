@@ -38,7 +38,7 @@ pc() { postconf -h "$1" 2>/dev/null; }
 as_app() { runuser -u kipsend -- bash -c "set -a; . $ENV_FILE; set +a; cd $APP_DIR && $*"; }
 
 echo "== Listening ports"
-listening 25 ':25' && pass "port 25 (inbound bounces)" || fail "port 25 is not listening"
+listening 25 ':25' && pass "port 25 (inbound bounces and unsubscribes)" || fail "port 25 is not listening"
 listening 587 ':587' && pass "port 587 (submission)" || fail "port 587 is not listening"
 listening 80 ':80' && pass "port 80" || fail "port 80 is not listening"
 listening 443 ':443' && pass "port 443" || fail "port 443 is not listening"

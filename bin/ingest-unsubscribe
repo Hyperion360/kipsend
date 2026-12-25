@@ -1,12 +1,13 @@
 #!/usr/bin/env php
 <?php
-// bin/ingest-unsubscribe: Postfix pipe transport for unsubscribe+*@<bounce domain>,
-// the mailto: target in List-Unsubscribe. Reads (and discards) one message on stdin;
+// bin/ingest-unsubscribe: standalone Postfix pipe transport for unsubscribe+*@<bounce domain>,
+// the mailto: target in List-Unsubscribe. The shipped deploy files do not use it:
+// bin/ingest-bounce handles that mail on the bounce pipe. Reads (and discards) one message on stdin;
 // argv[1] is the full recipient address. Exit 0 for anything wrong with the message
 // itself, so Postfix never bounces our mailbox. Exit 75 (try again later) only when
 // the database is unavailable.
 //
-// Postfix wiring (the deploy script writes the real files):
+// Wiring for a Postfix you configure by hand:
 //   master.cf:
 //     kipsend-unsub unix - n n - - pipe
 //       flags=Fq user=kipsend argv=/path/to/bin/ingest-unsubscribe ${original_recipient}

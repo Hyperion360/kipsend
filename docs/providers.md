@@ -20,8 +20,8 @@ giving the outgoing letters to a courier who already has a good reputation.
 **Azure Communication Services (ACS)** hands each message to Microsoft's email service
 over its REST API. Postfix delivers nothing outbound in this mode; Kipsend signs the
 request with your resource key, Azure sends from your verified domain, and Azure Event
-Grid reports what happened to an endpoint on this server. Postfix stays for inbound mail
-only (bounces and one-click unsubscribes).
+Grid reports what happened to an endpoint on this server. Bounces come back through those
+reports, not as mail to this server, and unsubscribes arrive only over HTTPS.
 
 SES bills per message. ACS bills per email and per Event Grid operation; check
 Microsoft's current pricing before you switch. Kipsend adds no cost of its own. Note the
