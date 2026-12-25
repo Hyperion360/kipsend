@@ -1,7 +1,9 @@
 <?php // tests/AttachmentsTest.php
 namespace App\Tests;
-use App\Mail\{ApiError, ApiKeys, Attachments, MessageBuilder, RecipientDomains, SendService, SendServiceFactory, Sendmail};
-use App\Provider\Acs\AcsPayload;
+use App\Mail\{ApiError, ApiKeys, Attachments, MessageBuilder, RecipientDomains, SendService, SendServiceFactory, Sendmail, Suppressions};
+use App\Mail\Bounce\LogProcessor;
+use App\Provider\Acs\{AcsPayload, AcsTransport};
+use App\Provider\ProviderConfig;
 use Kip\{App, Database};
 use Kip\Testing\TestClient;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -287,6 +289,35 @@ final class AttachmentsTest extends TestCase
             ['name' => 'a.pdf', 'contentType' => 'application/pdf', 'contentInBase64' => base64_encode("\x00PDF")],
             ['name' => "caf\u{00e9}.csv", 'contentType' => 'text/csv', 'contentInBase64' => base64_encode('a,b')],
         ], $body['attachments']);
+    }
+
+    public function testAcsSendPostsTheLargestAttachmentAndIsAccepted(): void
+    {
+        $this->boot([]);
+        $sent = [];
+        $suppressions = new Suppressions($this->db);
+        $service = new SendService(
+            db: $this->db,
+            suppressions: $suppressions,
+            sendmail: new Sendmail('/usr/bin/true'), // never reached in acs mode
+            recipientDomains: new RecipientDomains($this->db, fn(string $d, string $t): array => $t === 'MX' ? ['mx.' . $d] : []),
+            provider: new ProviderConfig('acs', null, null, 'kipsend', 'https://kip.communication.azure.com', 'a2V5', 'topsecret'),
+            relayTransport: new AcsTransport('https://kip.communication.azure.com', 'a2V5', function (string $method, string $url, array $headers, string $body) use (&$sent): array {
+                $sent[] = json_decode($body, true);
+                return ['status' => 202, 'headers' => [], 'body' => ''];
+            }),
+            processor: new LogProcessor($this->db, $suppressions, null, true),
+            attachments: true,
+        );
+        $bytes = random_bytes(5 * self::MB);
+        $out = $service->send($this->db->one('SELECT * FROM api_keys'), [
+            'from' => 'hi@example.com', 'to' => 'a@dest.test', 'subject' => 's', 'text' => 't',
+            'attachments' => [self::item("caf\u{00e9}.bin", $bytes)],
+        ]);
+        // A transport refusal (the 10 MB request limit, say) would show as a failed row, not an exception.
+        $this->assertSame('accepted', $out['messages'][0]['status']);
+        $this->assertCount(1, $sent);
+        $this->assertSame([['name' => "caf\u{00e9}.bin", 'contentType' => 'application/octet-stream', 'contentInBase64' => base64_encode($bytes)]], $sent[0]['attachments']);
     }
 
     public function testAcsPayloadAddsNothingWithoutAttachments(): void
