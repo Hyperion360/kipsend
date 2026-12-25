@@ -10,7 +10,8 @@
 # the tarball and run this script from inside it, or pass its path with --release.
 #
 # Safe to run again: each step checks before it changes anything, and a config file that
-# differs from the template is copied to <file>.kipsend-bak-<time> first.
+# differs from the template is copied to <file>.kipsend-bak-<time> first. Services already in
+# service stay enabled; running nginx, Postfix, PHP-FPM and Kipsend services are reloaded.
 # Costs: apt downloads (free). It never contacts a paid service and never runs certbot;
 # issuing the certificate is a step you run yourself.
 set -euo pipefail
@@ -25,9 +26,13 @@ PHP_VER=8.3
 START=no
 STAMP=$(date +%Y%m%d%H%M%S)
 TMPSRC=""
+DISABLE_PENDING=""
 # One cleanup for every exit path: the apt start-blocker and an unpacked release.
 cleanup() {
     rm -f /usr/sbin/policy-rc.d
+    # A run that stops inside apt must not leave new services enabled for the next boot.
+    # shellcheck disable=SC2086
+    [[ -z $DISABLE_PENDING ]] || disable_new_units $DISABLE_PENDING
     [[ -z $TMPSRC ]] || rm -rf "$TMPSRC"
 }
 trap cleanup EXIT
@@ -40,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --start) START=yes; shift ;;
         --release) RELEASE=${2:-}; [[ -n $RELEASE ]] || die "--release needs the path of a tarball"; shift 2 ;;
-        -h|--help) sed -n '2,15p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) die "unknown option: $1 (try --help)" ;;
     esac
 done
@@ -117,8 +122,58 @@ render() { # src dst mode owner:group
     note "wrote $dst"
 }
 
+# --- Units already in service ------------------------------------------------
+# KEEP: enabled or running before this run, so never disabled. LIVE: running, so given the
+# new code and settings at the end. Both are space-separated strings.
+snapshot_units() { # snapshot_units UNIT...
+    local u
+    KEEP=""
+    LIVE=""
+    for u in "$@"; do
+        if systemctl is-active --quiet "$u"; then
+            KEEP+=" $u"
+            LIVE+=" $u"
+        elif systemctl is-enabled --quiet "$u" 2>/dev/null; then
+            KEEP+=" $u"
+        fi
+    done
+}
+
+disable_new_units() { # disable_new_units UNIT...
+    local u
+    for u in "$@"; do
+        if [[ " $KEEP " != *" $u "* ]]; then systemctl disable "$u" 2>/dev/null || true; fi
+    done
+}
+
+# Reloads or restarts only what was running at the snapshot. OpenDKIM, Dovecot, Unbound and
+# fail2ban are left alone.
+apply_to_live() {
+    local u applied=""
+    [[ -n $LIVE ]] || return 0
+    nginx -t # a broken config stops the script here, before anything is touched
+    for u in nginx postfix "php$PHP_VER-fpm" kipsend-logd.service kipsend-webhooks.service; do
+        [[ " $LIVE " == *" $u "* ]] || continue
+        if ! systemctl is-active --quiet "$u"; then
+            note "$u was running and has stopped; check: systemctl status $u"
+            continue
+        fi
+        case $u in
+            nginx | postfix) systemctl reload "$u" ;;
+            *) systemctl try-restart "$u" ;;
+        esac
+        applied+=" $u"
+    done
+    [[ -z $applied ]] || note "reloaded or restarted:$applied"
+}
+
 # --- 1. Packages ---------------------------------------------------------------
 step "Installing packages (no service is started)"
+OS_UNITS="postfix opendkim dovecot unbound nginx php$PHP_VER-fpm fail2ban"
+# Taken before apt, which enables whatever it installs.
+# shellcheck disable=SC2086
+snapshot_units $OS_UNITS kipsend-logd.service kipsend-webhooks.service
+DISABLE_PENDING=$OS_UNITS
 # Blocks apt from starting daemons while their default config is still in place.
 printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
 chmod 0755 /usr/sbin/policy-rc.d
@@ -132,10 +187,11 @@ apt-get install -y -qq postfix opendkim opendkim-tools dovecot-core unbound \
     "php$PHP_VER-cli" "php$PHP_VER-fpm" "php$PHP_VER-sqlite3" "php$PHP_VER-curl" "php$PHP_VER-mbstring" \
     nginx certbot sqlite3 rsyslog fail2ban logrotate rsync ssl-cert ca-certificates curl bind9-dnsutils netcat-openbsd
 # Packages enable themselves for the next boot. Undo that until --start, so a reboot
-# half way through does not bring up a mail server without TLS or DKIM.
-for u in postfix opendkim dovecot unbound nginx "php$PHP_VER-fpm" fail2ban; do
-    systemctl disable "$u" >/dev/null 2>&1 || true
-done
+# half way through does not bring up a mail server without TLS or DKIM. Units that were
+# already in service stay enabled.
+# shellcheck disable=SC2086
+disable_new_units $OS_UNITS
+DISABLE_PENDING=""
 rm -f /usr/sbin/policy-rc.d
 
 # --- 2. User and folders -------------------------------------------------------
@@ -276,6 +332,18 @@ note "migrations ran"
 
 # --- 13. Stop here unless asked ---------------------------------------------------------------------
 if [[ $START != yes ]]; then
+    apply_to_live
+    # Postfix enabled or running means --start has happened: no first-install checklist.
+    if [[ " $KEEP " == *" postfix "* ]]; then
+        if [[ " $LIVE " == *" postfix "* ]]; then
+            step "Done. The services that were running were reloaded or restarted."
+            note "OpenDKIM, Dovecot, Unbound and fail2ban were not restarted (docs/deploy.md)."
+        else
+            step "Done. Postfix is not running and nothing was started."
+            note "To bring everything up, run it again the same way: install.sh --start"
+        fi
+        exit 0
+    fi
     step "Done. Nothing was started or enabled."
     cat <<NEXT
     Next:
@@ -324,4 +392,6 @@ systemctl enable --now fail2ban
 systemctl enable --now kipsend-logd.service kipsend-webhooks.service
 systemctl enable --now kipsend-apply.path kipsend-apply.timer
 systemctl enable --now kipsend-cron-hourly.timer kipsend-cron-sixhourly.timer kipsend-cron-daily.timer
+# enable --now leaves a running service as it was.
+apply_to_live
 step "Started. Run deploy/verify.sh next."

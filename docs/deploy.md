@@ -269,16 +269,21 @@ sudo KIPSEND_CONFIRM=yes ./install.sh --release ~/kipsend-<version>.tar.gz   # a
 
 Build a new release on your machine, copy it over, unpack it and run the script from
 inside it (or pass `--release`). The script copies the new code and libraries over
-`/opt/kipsend` and runs migrations when the app next starts. Restart the long-running services after:
+`/opt/kipsend`, writes the configs and runs the database migrations. Services that were
+enabled stay enabled. If they were running, it then checks the nginx config, reloads nginx
+and Postfix, and restarts PHP-FPM, `kipsend-logd` and `kipsend-webhooks`, so there is
+nothing to restart by hand for those. It starts nothing that was stopped.
+
+It does not restart OpenDKIM, Dovecot, Unbound or fail2ban, although it rewrites their
+config files. After a release that changes their settings, restart those by hand:
 
 ```
-systemctl restart kipsend-logd kipsend-webhooks
-systemctl reload php8.3-fpm
+systemctl restart opendkim dovecot unbound fail2ban
 ```
 
 Before any update, take a backup (above). Migrations only move forward. To roll back, stop
 the services, restore the databases from the backup, and install the previous release
-tarball again.
+tarball again with `--start`: without it the stopped services stay stopped.
 
 ## Swap File (1 GB Servers)
 

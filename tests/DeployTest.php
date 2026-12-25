@@ -290,4 +290,132 @@ final class DeployTest extends TestCase
         $out = (string) shell_exec('bash -c ' . escapeshellarg($script));
         $this->assertSame('ok[2Jxbadend', $out);
     }
+
+    /** Pulls one column-0 shell function out of the installer. */
+    private function shellFunction(string $name): string
+    {
+        $this->assertSame(1, preg_match('/^' . $name . '\(\) \{.*?^\}/ms', $this->read('deploy/install.sh'), $m), "$name() not found");
+        return $m[0] . "\n";
+    }
+
+    /** Stubs for systemctl and nginx that only log, plus the given units as active and enabled. */
+    private function fakeSystem(array $active, array $enabled, bool $nginxOk = true): string
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        return 'set -euo pipefail; PHP_VER=8.3; note() { echo "NOTE $*"; }; step() { echo "STEP $*"; }' . "\n"
+            . 'ACTIVE=" ' . implode(' ', $active) . ' "; ENABLED=" ' . implode(' ', $enabled) . ' "' . "\n"
+            . 'systemctl() { local verb=$1; shift; [[ ${1:-} != --quiet ]] || shift; case $verb in '
+            . 'is-active) [[ $ACTIVE == *" $1 "* ]] ;; is-enabled) [[ $ENABLED == *" $1 "* ]] ;; '
+            . '*) echo "CALL $verb $*" ;; esac; }' . "\n"
+            . 'nginx() { echo "CALL nginx $*"; return ' . ($nginxOk ? '0' : '1') . '; }' . "\n";
+    }
+
+    private const OS_UNITS = 'postfix opendkim dovecot unbound nginx php8.3-fpm fail2ban';
+
+    /** Runs the installer's own unit functions with a fake systemctl and nginx. */
+    private function runUnitFunctions(array $active, array $enabled, bool $nginxOk = true, string $between = ''): string
+    {
+        $script = $this->fakeSystem($active, $enabled, $nginxOk)
+            . $this->shellFunction('snapshot_units') . $this->shellFunction('disable_new_units') . $this->shellFunction('apply_to_live')
+            . 'snapshot_units ' . self::OS_UNITS . " kipsend-logd.service kipsend-webhooks.service\n"
+            . 'disable_new_units ' . self::OS_UNITS . "\n" . $between . "\napply_to_live\necho END";
+        return (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
+    }
+
+    public function testAFreshInstallLeavesEveryServiceDisabledAndStartsNothing(): void
+    {
+        $out = $this->runUnitFunctions([], []);
+        foreach (explode(' ', self::OS_UNITS) as $u) {
+            $this->assertStringContainsString("CALL disable $u\n", $out);
+        }
+        $this->assertDoesNotMatchRegularExpression('/CALL (reload|try-restart|restart|start|enable|nginx)/', $out);
+        $this->assertStringContainsString('END', $out);
+    }
+
+    public function testARerunKeepsUnitsInServiceAndAppliesSettingsToTheRunningOnes(): void
+    {
+        $units = [...explode(' ', self::OS_UNITS), 'kipsend-logd.service', 'kipsend-webhooks.service'];
+        $out = $this->runUnitFunctions($units, $units);
+        $this->assertStringNotContainsString('CALL disable', $out);
+        $this->assertStringContainsString("CALL nginx -t\nCALL reload nginx\nCALL reload postfix\n", $out);
+        foreach (['php8.3-fpm', 'kipsend-logd.service', 'kipsend-webhooks.service'] as $u) {
+            $this->assertStringContainsString("CALL try-restart $u\n", $out);
+        }
+    }
+
+    public function testOnlyRunningUnitsAreReloadedAndAnEnabledOneStaysEnabled(): void
+    {
+        $out = $this->runUnitFunctions(['nginx'], ['dovecot']);
+        $this->assertStringNotContainsString("CALL disable nginx\n", $out);
+        $this->assertStringNotContainsString("CALL disable dovecot\n", $out);
+        $this->assertStringContainsString("CALL disable postfix\n", $out);
+        $this->assertStringContainsString("CALL reload nginx\n", $out);
+        $this->assertStringNotContainsString('CALL reload postfix', $out);
+        $this->assertStringNotContainsString('CALL try-restart', $out);
+        $this->assertStringContainsString('END', $out);
+    }
+
+    public function testABrokenNginxConfigStopsBeforeAnyReload(): void
+    {
+        $out = $this->runUnitFunctions(['nginx', 'postfix'], [], false);
+        $this->assertStringContainsString('CALL nginx -t', $out);
+        $this->assertDoesNotMatchRegularExpression('/CALL (reload|try-restart)/', $out);
+        $this->assertStringNotContainsString('END', $out);
+    }
+
+    public function testAUnitThatStoppedDuringTheRunIsNotedNotReloaded(): void
+    {
+        $out = $this->runUnitFunctions(['nginx', 'postfix'], [], true, 'ACTIVE=" nginx "');
+        $this->assertStringNotContainsString('CALL reload postfix', $out);
+        $this->assertMatchesRegularExpression('/NOTE postfix .*stopped/', $out);
+        $this->assertStringContainsString('END', $out);
+    }
+
+    public function testAnInstallThatDiesDuringAptStillDisablesTheNewUnits(): void
+    {
+        $src = $this->read('deploy/install.sh');
+        $script = $this->fakeSystem(['nginx'], []) . 'rm() { :; }; TMPSRC=""' . "\n"
+            . $this->shellFunction('snapshot_units') . $this->shellFunction('disable_new_units') . $this->shellFunction('cleanup')
+            . "trap cleanup EXIT\nsnapshot_units nginx postfix\nDISABLE_PENDING=\"nginx postfix\"\nfalse";
+        $out = (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
+        $this->assertSame("CALL disable postfix\n", $out);
+        $this->assertLessThan(strpos($src, "\napt-get update"), (int) strpos($src, "\nDISABLE_PENDING=\$OS_UNITS"), 'armed before apt');
+        $this->assertStringContainsString("\nDISABLE_PENDING=\"\"\nrm -f /usr/sbin/policy-rc.d", $src, 'cleared once done');
+    }
+
+    public function testTheInstallerTakesTheSnapshotBeforeAptAndAppliesOnBothPaths(): void
+    {
+        $src = $this->read('deploy/install.sh');
+        $at = strpos($src, "\nsnapshot_units ");
+        $this->assertNotFalse($at);
+        $this->assertLessThan(strpos($src, 'apt-get update'), $at);
+        $this->assertSame(2, preg_match_all('/^\s*apply_to_live$/m', $src));
+    }
+
+    /** Runs the installer's own "stop here unless asked" block for a run without --start. */
+    private function closingMessage(string $keep, string $live): string
+    {
+        $this->assertSame(1, preg_match('/^# --- 13\..*?(?=^# --- 14\.)/ms', $this->read('deploy/install.sh'), $m), 'step 13 not found');
+        $script = $this->fakeSystem([], []) . 'apply_to_live() { echo APPLIED; }; START=no; DEPLOY=/x; PUBLIC_HOST=a.example; HELO_NAME=b.example' . "\n"
+            . 'KEEP=' . escapeshellarg($keep) . '; LIVE=' . escapeshellarg($live) . "\n" . $m[0];
+        return (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
+    }
+
+    public function testTheClosingMessageFitsTheStateOfTheServer(): void
+    {
+        foreach (['fresh' => ['', ''], 'certificate step' => [' nginx', ' nginx']] as $case => [$keep, $live]) {
+            $out = $this->closingMessage($keep, $live);
+            $this->assertStringContainsString('Nothing was started or enabled', $out, $case);
+            $this->assertStringContainsString('certbot certonly', $out, $case);
+            $this->assertStringContainsString('APPLIED', $out, $case);
+        }
+        $out = $this->closingMessage(' postfix nginx', ' postfix nginx');
+        $this->assertStringContainsString('APPLIED', $out);
+        $this->assertStringContainsString('reloaded', $out);
+        $this->assertDoesNotMatchRegularExpression('/Nothing was started|certbot|--start/', $out);
+        // Enabled but stopped, as after a rollback: say how to bring it back.
+        $out = $this->closingMessage(' postfix', '');
+        $this->assertStringContainsString('install.sh --start', $out);
+        $this->assertDoesNotMatchRegularExpression('/certbot|reloaded/', $out);
+    }
 }
