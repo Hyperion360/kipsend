@@ -90,7 +90,7 @@ Notes:
 
 Receiving providers mail a daily summary of what they saw from your domain to the `rua`
 address in its `_dmarc` record. Kipsend takes these at `dmarc@` the bounce domain and
-stores them.
+stores them. Each domain's page links to the totals per sending address.
 
 On an existing install, first update as described under "Updates and Rollbacks". The
 installer adds two PHP packages (XML and ZIP) and lets Postfix accept `dmarc@`. Then

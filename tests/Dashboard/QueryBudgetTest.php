@@ -35,7 +35,7 @@ final class QueryBudgetTest extends DashboardTestCase
         $plan = implode("\n", array_column($this->db->all('EXPLAIN QUERY PLAN ' . $page[0], array_fill(0, substr_count($page[0], '?'), 1)), 'detail'));
         if (!$allowSort) $this->assertStringNotContainsString('TEMP B-TREE', $plan, $path);
         // domains and api_keys hold a handful of rows; the tables that grow must never be scanned bare.
-        $this->assertDoesNotMatchRegularExpression('/^SCAN (messages|message_events|daily_stats|suppressions)$/m', $plan, $path);
+        $this->assertDoesNotMatchRegularExpression('/^SCAN (messages|message_events|daily_stats|suppressions|dmarc_rows|dmarc_reports)$/m', $plan, $path);
     }
 
     public function test_overview_is_one_query(): void { $this->budget('/dashboard'); }
@@ -48,6 +48,7 @@ final class QueryBudgetTest extends DashboardTestCase
     public function test_keys_is_one_query(): void { $this->budget('/keys'); }
     public function test_domains_is_one_query(): void { $this->budget('/domains'); }
     public function test_domain_detail_is_one_query(): void { $this->budget('/domains/show/1'); }
+    public function test_domain_dmarc_is_one_query(): void { $this->budget('/domains/dmarc/1'); }
     public function test_settings_is_one_query(): void
     {
         // The queue size is kept for a minute; a warm entry means the page runs its one query and nothing else.

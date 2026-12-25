@@ -1,6 +1,6 @@
 <?php // app/src/Controllers/DomainsController.php
 namespace App\Controllers;
-use App\Dashboard\{DomainDetail, DomainList, Page};
+use App\Dashboard\{DmarcScreen, DomainDetail, DomainList, Page};
 use App\Dns\Records;
 use App\Ops\Services;
 use Kip\Http\{Request, Response};
@@ -16,6 +16,7 @@ final class DomainsController
         private Request $request,
         private DomainDetail $detail,
         private Services $services,
+        private DmarcScreen $dmarcScreen,
     ) {}
 
     public function index(): mixed
@@ -29,13 +30,27 @@ final class DomainsController
     {
         if ($denied = $this->page->guard()) return $denied;
         $found = $this->detail->find((int) $id);
-        if ($found === null) {
-            return new Response($this->page->render('dashboard/missing', 'domains', 'Domain Not Found', ['what' => 'domain', 'back' => '/domains']), 404);
-        }
+        if ($found === null) return $this->missing();
         $server = $this->services->server();
         return $this->page->render('domains/show', 'domains', $found['domain']['name'], $found + [
             'records' => Records::for($found['domain'], $found['keys'], $server['ip'], $server['helo'], $this->services->provider()),
             'configured' => $this->services->dnsConfigured(),
+        ]);
+    }
+
+    /** /domains/dmarc/{id}: what receivers reported about mail claiming to be from this domain. */
+    public function dmarc(string $id = ''): mixed
+    {
+        if ($denied = $this->page->guard()) return $denied;
+        $after = substr($this->request->str('after'), 0, 64);
+        $found = $this->dmarcScreen->show((int) $id, $after);
+        if ($found === null) return $this->missing();
+        $server = $this->services->server();
+        $provider = $this->services->provider();
+        // The DMARC row and, for a bounce domain elsewhere, the row that lets it take the reports.
+        $records = array_filter(Records::for($found['domain'], [], $server['ip'], $server['helo'], $provider), fn ($r) => str_contains($r['host'], '_dmarc.'));
+        return $this->page->render('domains/dmarc', 'domains', 'DMARC Reports for ' . $found['domain']['name'], $found + [
+            'records' => array_values($records), 'relay' => $provider->isRelay(), 'after' => $after,
         ]);
     }
 
@@ -75,6 +90,11 @@ final class DomainsController
         if ($denied = $this->page->guard()) return $denied;
         $r = $this->services->rotation()->activate((int) $id);
         return $this->page->back('/domains/show/' . (int) $id, $r['ok'] ? 'ok' : 'error', $r['message']);
+    }
+
+    private function missing(): Response
+    {
+        return new Response($this->page->render('dashboard/missing', 'domains', 'Domain Not Found', ['what' => 'domain', 'back' => '/domains']), 404);
     }
 
     private function nameOf(string $id): ?string

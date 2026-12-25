@@ -15,6 +15,7 @@ $verdict = fn (string $check) => $check === '' ? null : ($checks[$check] ?? $ser
 <h1><?= $this->e($d['name']) ?></h1>
 <p><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::label($d['status'])) ?></span>
   <?php if ($d['paused_at']): ?><span class="ks-badge ks-badge--bad">Paused</span> <span class="muted"><?= $this->e($d['paused_reason'] ?? '') ?></span><?php endif; ?></p>
+<p><a href="/domains/dmarc/<?= $id ?>">DMARC reports</a></p>
 
 <?php if (!$configured): ?>
 <p class="ks-flash ks-flash--error" role="alert">The server address and name are not set, so the records that depend on them are hidden and checks cannot run. Set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME in the environment.</p>
