@@ -14,10 +14,13 @@ final class ReportParser
 {
     private const MAX_RECORDS = 5000;
     private const MAX_COUNT = 100_000_000;
-    /** Most occurrences of a byte in one document: they bound elements, attributes and entity references. */
-    private const MAX_BYTE_COUNTS = ['<' => 500_000, '=' => 1_000, '&' => 10_000];
+    /**
+     * Most occurrences in one document: they bound elements, attributes, entity references and
+     * namespace declarations (each name in the document may be looked up against all of those).
+     */
+    private const MAX_COUNTS = ['<' => 500_000, '=' => 20_000, '&' => 10_000, 'xmlns' => 1_000];
     private const MAX_COMMENT_DASH_PAIRS = 1_000;
-    private const ENCODINGS = ['utf-8', 'utf-16', 'us-ascii', 'iso-8859-1', 'windows-1252'];
+    private const ENCODINGS = ['utf-8', 'utf8', 'utf-16', 'utf-16le', 'utf-16be', 'us-ascii', 'iso-8859-1', 'iso-8859-15', 'windows-1252'];
 
     /** @return array{org_name:string,report_id:string,begin:int,end:int,domain:string,policy:string,rows:list<array{source_ip:string,count:int,disposition:string,dkim:string,spf:string,header_from:string}>}|null */
     public static function parse(string $xml): ?array
@@ -27,8 +30,7 @@ final class ReportParser
         $previous = libxml_use_internal_errors(false);
         try {
             $dom = new \DOMDocument();
-            // Never LIBXML_NOENT or LIBXML_DTDLOAD: entities stay unexpanded and nothing is fetched.
-            if (!$dom->loadXML($xml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) return null;
+            if (!self::load($dom, $xml)) return null;
             // Asked of the parsed document because a text search would miss other encodings.
             if ($dom->doctype !== null) return null;
             return $dom->documentElement?->localName === 'feedback' ? self::read($dom->documentElement) : null;
@@ -38,17 +40,33 @@ final class ReportParser
         }
     }
 
+    /** Some PHP warnings get past both libxml flags, and they quote the sender's text, so they are dropped too. */
+    private static function load(\DOMDocument $dom, string $xml): bool
+    {
+        set_error_handler(static fn(): bool => true);
+        try {
+            // Never LIBXML_NOENT or LIBXML_DTDLOAD: entities stay unexpanded and nothing is fetched.
+            return $dom->loadXML($xml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
     /** A linear look at the raw text, before the parser is given any of it. */
     private static function affordable(string $xml): bool
     {
         // Only starts whose bytes can be inspected below. This also refuses an empty string.
-        if (preg_match('/^(?:<|\xEF\xBB\xBF|\xFF\xFE|\xFE\xFF)/', $xml) !== 1) return false;
+        if (preg_match('/^(?:[ \t\r\n]*<|\xEF\xBB\xBF|\xFF\xFE|\xFE\xFF)/', $xml) !== 1) return false;
         // For inspection only: without its NUL bytes, UTF-16 shows the same ASCII markup as the rest.
         $text = str_replace("\0", '', $xml);
         $text = preg_replace('/^(?:\xEF\xBB\xBF|\xFF\xFE|\xFE\xFF)/', '', $text);
-        if (!str_starts_with($text, '<') || !self::knownEncoding($text)) return false;
-        foreach (self::MAX_BYTE_COUNTS as $byte => $max) {
-            if (substr_count($text, $byte) > $max) return false;
+        $markup = ltrim($text, " \t\r\n");
+        if (!str_starts_with($markup, '<')) return false;
+        // A declaration counts only at the very start, so after whitespace there must be none.
+        if ($markup !== $text && preg_match('/^<\?xml[ \t\r\n]/', $markup) === 1) return false;
+        if (!self::knownEncoding($text)) return false;
+        foreach (self::MAX_COUNTS as $needle => $max) {
+            if (substr_count($text, $needle) > $max) return false;
         }
         // A DOCTYPE opens a second grammar with its own slow paths, so it never reaches the parser.
         return !str_contains($text, '<!DOCTYPE') && self::commentDashPairs($text) <= self::MAX_COMMENT_DASH_PAIRS;
