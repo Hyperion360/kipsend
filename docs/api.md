@@ -55,7 +55,7 @@ curl -sS https://mail.example.com/v1/send \
 
 Addresses must be plain `name@domain` forms. Quoted local parts and bracketed IP domains are refused.
 
-`text` and `html` together can be at most 2 MB (2,097,152 bytes), with attachments on or off; more is refused with `body_too_large`.
+`text` and `html` together can be at most 2 MB (2,097,152 bytes), with attachments on or off. With attachments on, more is refused with `body_too_large`; with them off, a request that large is already over the body limit below and gets a `413`.
 
 The whole request body can be at most 2 MB, or 8 MB on a server with attachments turned on. A larger one is refused with `413` before it reaches Kipsend. One client address can hold at most 10 connections to `/v1` open at once; more get a `429`.
 
@@ -193,7 +193,7 @@ Branch on `code`. The `message` is for people and may change. The code `content_
 | 422 | `invalid_header` | A header value has a line break. |
 | 422 | `header_too_long` | A custom header value is over 900 bytes. |
 | 422 | `invalid_unsubscribe` | `unsubscribe` is not true or false. |
-| 422 | `body_too_large` | `text` and `html` together are over 2 MB. |
+| 422 | `body_too_large` | `text` and `html` together are over 2 MB. Only with attachments on; with them off the request gets a `413` first. |
 | 422 | `attachments_disabled` | `attachments` was given, but the server has them turned off. Ask the operator, or send without them. |
 | 422 | `invalid_attachments` | `attachments` is not a list, or an entry lacks a string `filename` or `content`, or `content_type` is not a string. |
 | 422 | `too_many_attachments` | More than 10 files. |

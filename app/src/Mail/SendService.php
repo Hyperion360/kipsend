@@ -188,7 +188,8 @@ final class SendService
                     ] + ($link !== null ? ['unsubscribe' => $link] : [])
                       + ($attachments !== [] ? ['attachments' => $attachments] : []);
                     $raw = MessageBuilder::build($input);
-                    $queued[$pid] = [$to, $raw, 'bounce+' . $pid . '@' . $domain['bounce_domain'], $input];
+                    // Only the input is kept: holding every recipient's built message multiplies the memory by the batch.
+                    $queued[$pid] = [$to, 'bounce+' . $pid . '@' . $domain['bounce_domain'], $input];
                 }
                 $this->db->query(
                     'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at, raw_message, spam_score, spam_rating, spam_categories)
@@ -227,13 +228,15 @@ final class SendService
         // Costs one extra indexed query per recipient. Outcomes are recorded together afterward.
         $suppressedNow = [];
         $failed = [];
-        foreach ($queued as $pid => [$to, $raw, $envelope, $input]) {
+        foreach ($queued as $pid => [$to, $envelope, $input]) {
             $reason = $this->suppressions->among([$to])[$to] ?? null;
             if ($reason !== null) {
                 $suppressedNow[$pid] = $reason;
                 continue;
             }
             try {
+                // The same bytes the row's size and raw_message were taken from.
+                $raw = MessageBuilder::build($input);
                 $this->handoffStarted = true;
                 if ($this->provider->name === 'acs') {
                     $returned = $this->transport->deliver($envelope, [$to], $raw, ['input' => $input, 'operation_id' => $opIds[$pid]]);
@@ -249,6 +252,8 @@ final class SendService
             } catch (\Throwable $e) {
                 $failed[$pid] = substr($e->getMessage(), 0, 300);
             }
+            // Freed now, not when the next build replaces it, so two are never held at once.
+            unset($raw);
         }
         if ($suppressedNow !== [] || $failed !== []) {
             \App\Support\Tx::run($this->db, function () use ($suppressedNow, $failed, $domain, &$out) {

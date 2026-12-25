@@ -289,6 +289,19 @@ final class AttachmentsTest extends TestCase
         }
     }
 
+    /** SendService builds once to record the message and again to send it, so the two must match. */
+    public function testTheSameInputBuildsTheSameBytes(): void
+    {
+        $input = self::input('Plain', '<p>Rich</p>', ['attachments' => [['filename' => 'a.txt', 'content_type' => 'text/plain', 'content' => 'x']]]);
+        $raw = MessageBuilder::build($input);
+        $this->assertSame($raw, MessageBuilder::build($input));
+        // Two boundaries, the outer and the inner, and neither repeats for another message.
+        preg_match_all('/boundary="([^"]+)"/', $raw, $m);
+        $this->assertCount(2, array_unique($m[1]));
+        preg_match_all('/boundary="([^"]+)"/', MessageBuilder::build(['message_id' => 'msg_2@example.com'] + $input), $other);
+        $this->assertSame([], array_intersect($m[1], $other[1]));
+    }
+
     // Azure body
 
     public function testAcsPayloadCarriesEachAttachment(): void
@@ -445,6 +458,27 @@ final class AttachmentsTest extends TestCase
         }
         $res = $this->send(['text' => $text, 'html' => str_repeat('h', self::MB)]);
         $this->assertSame(202, $res->status, $res->body);
+    }
+
+    public function testTheStoredMessageAndSizeAreTheBytesHandedOver(): void
+    {
+        $this->boot(['attachments' => true]);
+        // One message small enough to be kept for a retry, and one that only its size is kept for.
+        foreach (['small' => 10, 'large' => SendService::RAW_KEEP_BYTES] as $case => $length) {
+            $res = $this->send(['to' => ["$case-a@dest.test", "$case-b@dest.test"], 'html' => '<p>h</p>', 'unsubscribe' => false,
+                'attachments' => [self::item(bytes: str_repeat('x', $length))]]);
+            $this->assertSame(202, $res->status, $res->body);
+        }
+        $files = glob($this->spool . '/*.eml') ?: [];
+        $this->assertCount(4, $files);
+        foreach ($files as $file) {
+            [$envelope, $delivered] = explode("\n", (string) file_get_contents($file), 2);
+            $this->assertSame(1, preg_match('/bounce\+(msg_[0-9a-f]+)@/', $envelope, $m));
+            $row = $this->db->one('SELECT to_email, size, raw_message FROM messages WHERE public_id = ?', [$m[1]]);
+            $this->assertStringEndsWith(' ' . $row['to_email'], $envelope);
+            $this->assertSame(strlen($delivered), (int) $row['size']);
+            $this->assertSame(str_starts_with($row['to_email'], 'small') ? $delivered : null, $row['raw_message']);
+        }
     }
 
     public function testEachRecipientGetsTheFileByteForByte(): void

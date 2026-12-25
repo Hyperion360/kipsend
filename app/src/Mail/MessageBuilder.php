@@ -6,6 +6,7 @@ namespace App\Mail;
  * are given, quoted-printable UTF-8 bodies, RFC 2047 encoded subject and names.
  * Attachments wrap that body in multipart/mixed.
  * Every header value is checked for CR and LF so input can never inject a header.
+ * The same input always builds the same bytes.
  * Needs no extension beyond core PHP.
  */
 final class MessageBuilder
@@ -55,7 +56,7 @@ final class MessageBuilder
         $text = $m['text'];
         $html = $m['html'];
         if ($text !== null && $html !== null) {
-            $b = self::boundary();
+            $b = self::boundary('alternative', $m['message_id']);
             $content = ['Content-Type' => "multipart/alternative; boundary=\"$b\""];
             $body = "--$b\r\n" . self::part('text/plain', $text)
                   . "--$b\r\n" . self::part('text/html', $html)
@@ -69,7 +70,7 @@ final class MessageBuilder
         }
         $attachments = $m['attachments'] ?? [];
         if ($attachments !== []) {
-            $mixed = self::boundary();
+            $mixed = self::boundary('mixed', $m['message_id']);
             // The CRLF after the body belongs to the next delimiter.
             $body = "--$mixed\r\n" . self::headers($content) . "\r\n" . $body . "\r\n";
             foreach ($attachments as $a) $body .= "--$mixed\r\n" . self::attachment($a);
@@ -79,9 +80,14 @@ final class MessageBuilder
         return self::headers(array_merge($h, $content)) . "\r\n" . $body;
     }
 
-    private static function boundary(): string
+    /**
+     * Derived from the Message-ID rather than drawn at random, so a rebuild matches.
+     * The id holds a random part chosen after the caller's content, which therefore
+     * cannot contain the boundary on purpose.
+     */
+    private static function boundary(string $kind, string $messageId): string
     {
-        return '=_ks_' . bin2hex(random_bytes(12));
+        return '=_ks_' . substr(hash('sha256', "$kind $messageId"), 0, 24);
     }
 
     /**
