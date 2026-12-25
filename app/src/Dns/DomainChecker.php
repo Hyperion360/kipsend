@@ -73,7 +73,7 @@ final class DomainChecker
         if (Resolver::failed($r['status'])) return $this->unknown($check, $host);
         $published = [];
         foreach ($r['records'] as $txt) {
-            $tags = self::tags($txt);
+            $tags = DmarcPolicy::tags($txt);
             if (isset($tags['p']) || strcasecmp($tags['v'] ?? '', 'DKIM1') === 0) $published[] = $tags;
         }
         if ($published === []) {
@@ -264,21 +264,30 @@ final class DomainChecker
 
     private function dmarc(string $domain): CheckResult
     {
-        $host = '_dmarc.' . $domain;
-        $suggest = "v=DMARC1; p=none; rua=mailto:postmaster@$domain";
-        $r = $this->dns->query($host, 'TXT');
-        if (Resolver::failed($r['status'])) return $this->unknown('dmarc', $host);
-        foreach ($r['records'] as $txt) {
-            $tags = self::tags($txt);
-            if (strcasecmp($tags['v'] ?? '', 'DMARC1') !== 0) continue;
-            $p = strtolower($tags['p'] ?? '');
-            if ($p === '') break; // a DMARC record without p= is ignored by receivers
-            if ($p === 'none') {
-                return new CheckResult('dmarc', CheckResult::WARN, 'DMARC is in monitor-only mode (p=none). Move to quarantine once reports look clean.', preg_replace('/\bp=none\b/i', 'p=quarantine', $txt));
+        $suggest = DmarcPolicy::suggest("postmaster@$domain");
+        foreach ([$domain, ...DmarcPolicy::parents($domain)] as $name) {
+            $host = '_dmarc.' . $name;
+            $r = $this->dns->query($host, 'TXT');
+            if (Resolver::failed($r['status'])) return $this->unknown('dmarc', $host);
+            foreach ($r['records'] as $txt) {
+                $tags = DmarcPolicy::tags($txt);
+                if (strcasecmp($tags['v'] ?? '', 'DMARC1') !== 0) continue;
+                $p = strtolower($tags['p'] ?? '');
+                if ($p === '') continue; // a record without p= is ignored by receivers
+                if ($name === $domain) {
+                    if ($p === 'none') {
+                        return new CheckResult('dmarc', CheckResult::WARN, 'DMARC is in monitor-only mode (p=none). Move to quarantine once reports look clean.', preg_replace('/\bp=none\b/i', 'p=quarantine', $txt));
+                    }
+                    return new CheckResult('dmarc', CheckResult::PASS, "DMARC policy is $p.");
+                }
+                $effective = strtolower($tags['sp'] ?? '') ?: $p;
+                if ($effective === 'none') {
+                    return new CheckResult('dmarc', CheckResult::WARN, "No record of its own; the one at $host applies and only monitors (none). Publish a record for $domain.", $suggest);
+                }
+                return new CheckResult('dmarc', CheckResult::PASS, "Covered by $host: policy is $effective.");
             }
-            return new CheckResult('dmarc', CheckResult::PASS, "DMARC policy is $p.");
         }
-        return new CheckResult('dmarc', CheckResult::WARN, "No valid DMARC record at $host. It is recommended, not required.", $suggest);
+        return new CheckResult('dmarc', CheckResult::WARN, "No valid DMARC record at _dmarc.$domain or its parents. It is recommended, not required.", $suggest);
     }
 
     private function alignment(string $from, string $bounce): CheckResult
@@ -307,19 +316,6 @@ final class DomainChecker
     private static function spfRecords(array $txts): array
     {
         return array_values(array_filter($txts, fn($t) => (bool) preg_match('/^\s*v=spf1(\s|$)/i', $t)));
-    }
-
-    /** @return array<string, string> lowercase tag => value, first one wins */
-    private static function tags(string $txt): array
-    {
-        $out = [];
-        foreach (explode(';', $txt) as $part) {
-            if (!str_contains($part, '=')) continue;
-            [$k, $v] = explode('=', $part, 2);
-            $k = strtolower(trim($k));
-            if (!isset($out[$k])) $out[$k] = trim($v);
-        }
-        return $out;
     }
 
     private static function lastToken(string $mx): string
