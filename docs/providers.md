@@ -45,10 +45,15 @@ sudo --preserve-env=AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN ru
 to it, creates the configuration set (`--config-set=`, default `kipsend`) with its event
 destination, and adds every active domain to SES. It prints the lines to add to
 `deploy/env` and the DKIM records to publish. Running it again is safe: it keeps any
-statement you added to the topic policy and shows the DKIM records again. It leaves an
-event destination that already exists as it is.
+statement you added to the topic policy and shows the DKIM records again. An event
+destination that already exists is NOT changed, and the command says so. When it does,
+check in SES that the destination (`kipsend-sns` if `ses:setup` created it) is enabled and
+points at the printed topic. After a run with another `--topic` it still points at the old
+one, and bounces and complaints stop reaching Kipsend until you edit it.
 
-Add the printed lines to `deploy/env`, run `deploy/install.sh` again, then run the same
+Add the printed lines to `deploy/env` and run `deploy/install.sh` again. It rewrites
+`/etc/postfix/main.cf`, so then (re)apply the [Postfix relay settings](#postfix-settings).
+After that, run the same
 command with `ses:subscribe` in place of `ses:setup us-east-1`. That subscribes
 `<KIP_BASE_URL>/events/ses` to the topic; read the web server notes under
 [Subscribing the Events Endpoint](#subscribing-the-events-endpoint) first.
@@ -223,6 +228,10 @@ page), the events secret you set, and a staging copy of Kipsend on a public HTTP
    total Azure spend, and say so plainly if it exceeded the cap.
 
 ## Postfix Settings
+
+`deploy/install.sh` writes `/etc/postfix/main.cf` from its own template, without these
+lines. (Re)apply them after every run of it, upgrades included. Until you do, Postfix
+delivers mail directly instead of relaying, even with `KIPSEND_PROVIDER=ses`.
 
 Add these lines to `/etc/postfix/main.cf`. Change the region in the hostname if you send
 from somewhere other than `us-east-1`.

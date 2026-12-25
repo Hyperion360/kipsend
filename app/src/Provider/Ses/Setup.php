@@ -34,7 +34,7 @@ final class Setup
 
     /**
      * @param list<string> $domains
-     * @return array{topic_arn:string,domains:array<string,list<array{name:string,value:string}>>}
+     * @return array{topic_arn:string,destination_existed:bool,domains:array<string,list<array{name:string,value:string}>>}
      */
     public function run(string $topic, string $configSet, array $domains): array
     {
@@ -78,7 +78,8 @@ final class Setup
         ]);
 
         $this->ses('CreateConfigurationSet', 'POST', 'configuration-sets', ['ConfigurationSetName' => $configSet]);
-        $this->ses('CreateConfigurationSetEventDestination', 'POST', "configuration-sets/$configSet/event-destinations", [
+        // An existing destination is not updated, so it may still point somewhere else.
+        $destinationExisted = null === $this->ses('CreateConfigurationSetEventDestination', 'POST', "configuration-sets/$configSet/event-destinations", [
             'EventDestinationName' => self::DESTINATION,
             'EventDestination' => ['Enabled' => true, 'MatchingEventTypes' => self::EVENTS, 'SnsDestination' => ['TopicArn' => $arn]],
         ]);
@@ -89,7 +90,18 @@ final class Setup
                 ?? $this->ses('GetEmailIdentity', 'GET', 'identities/' . rawurlencode($domain));
             $records[$domain] = self::dkimRecords($domain, (string) $identity);
         }
-        return ['topic_arn' => $arn, 'domains' => $records];
+        return ['topic_arn' => $arn, 'destination_existed' => $destinationExisted, 'domains' => $records];
+    }
+
+    /** What the operator is told about the result of run(). */
+    public static function summary(array $out, string $configSet): string
+    {
+        if (!$out['destination_existed']) return 'SNS topic, SES configuration set and event destination are in place.';
+        return "SNS topic and SES configuration set are in place.\n\n"
+            . 'WARNING: the event destination ' . self::DESTINATION . " already existed and was NOT changed.\n"
+            . "Check in SES, under configuration set $configSet, that it is enabled and publishes to\n"
+            . "{$out['topic_arn']}\n"
+            . 'If it points at another topic, bounces and complaints will not reach Kipsend.';
     }
 
     /** @return string the subscription ARN, or "pending confirmation" until the endpoint answers Amazon */

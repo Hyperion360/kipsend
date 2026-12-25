@@ -163,6 +163,8 @@ final class SetupTest extends TestCase
             $this->assertSame(self::TOKEN, $c['headers']['X-Amz-Security-Token']);
         }
         $this->assertSame(self::ARN, $out['topic_arn']);
+        $this->assertFalse($out['destination_existed']);
+        $this->assertSame('SNS topic, SES configuration set and event destination are in place.', Setup::summary($out, 'kipsend'));
         $this->assertSame(['example.com', 'example.org'], array_keys($out['domains']));
         $this->assertSame(['name' => 'tok1._domainkey.example.com', 'value' => 'tok1.dkim.amazonses.com'], $out['domains']['example.com'][0]);
         $this->assertCount(3, $out['domains']['example.org']);
@@ -188,6 +190,19 @@ final class SetupTest extends TestCase
         $get = $this->call('GetEmailIdentity');
         $this->assertSame(['GET', 'https://email.us-east-1.amazonaws.com/v2/email/identities/example.com', ''], [$get['method'], $get['url'], $get['body']]);
         $this->assertSame([['name' => 'tok1._domainkey.example.com', 'value' => 'tok1.dkim.eu-south-1.amazonses.com']], $out['domains']['example.com']);
+    }
+
+    public function test_an_existing_event_destination_is_reported_as_not_changed(): void
+    {
+        $out = $this->setupWith(['CreateConfigurationSetEventDestination' => $this->sesError(400, 'AlreadyExistsException')])
+            ->run('kipsend-events', 'kipsend', []);
+        $this->assertTrue($out['destination_existed']);
+        $summary = Setup::summary($out, 'kipsend');
+        $this->assertStringContainsString('was NOT changed', $summary);
+        $this->assertStringContainsString('Check in SES', $summary);
+        $this->assertStringContainsString(self::ARN, $summary);
+        $this->assertStringContainsString('kipsend-sns', $summary);
+        $this->assertStringNotContainsString('event destination are in place', $summary);
     }
 
     public function test_an_identity_with_its_own_key_gets_no_cname_records(): void
