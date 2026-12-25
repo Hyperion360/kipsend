@@ -1,6 +1,7 @@
 #!/usr/bin/env php
 <?php
-// bin/ingest-bounce: Postfix pipe transport for bounce+*@<bounce domain>.
+// bin/ingest-bounce: Postfix pipe transport for everything a bounce domain accepts:
+// bounce reports to bounce+*@ and unsubscribe mail to unsubscribe+<token>@.
 // Reads one message on stdin; argv[1] is the full recipient address (master.cf:
 // argv=/path/to/bin/ingest-bounce ${original_recipient}). Exit 0 for anything
 // wrong with the message itself, so Postfix never bounces our bounces. Exit 75
@@ -20,8 +21,13 @@ try {
     $app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
     $db = $app->container->make(Kip\Database::class);
     (new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
-    $ingest = new App\Mail\Bounce\DsnIngest($db, new App\Mail\Bounce\LogProcessor($db, new App\Mail\Suppressions($db)));
-    $result = $ingest->handle($raw, $recipient);
+    $suppressions = new App\Mail\Suppressions($db);
+    if (preg_match('/^<?(unsubscribe|unsub)\+/i', $recipient) === 1) {
+        $tokens = new App\Mail\UnsubscribeTokens($config['kipsend']['secret'] ?? null, $config['base_url']);
+        $result = (new App\Mail\UnsubscribeIngest($db, $suppressions, $tokens))->handle($recipient);
+    } else {
+        $result = (new App\Mail\Bounce\DsnIngest($db, new App\Mail\Bounce\LogProcessor($db, $suppressions)))->handle($raw, $recipient);
+    }
     if (getenv('KIPSEND_DEBUG')) fwrite(STDERR, $result . "\n");
 } catch (PDOException $e) {
     // Class and a short code only: Postfix logs this stream, and exception text can carry paths or SQL.

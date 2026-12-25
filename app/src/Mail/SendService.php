@@ -164,7 +164,9 @@ final class SendService
                     $link = null;
                     if ($unsubscribe) {
                         $token = $this->unsubscribeTokens->sign($pid);
-                        $link = ['url' => $this->unsubscribeTokens->url($token), 'mailto' => 'unsubscribe+' . $token . '@' . $domain['bounce_domain']];
+                        // Relayed mail has no bounce MX pointing here, so a mailto: address would go nowhere.
+                        $link = ['url' => $this->unsubscribeTokens->url($token),
+                            'mailto' => $this->provider->isRelay() ? null : 'unsubscribe+' . $token . '@' . $domain['bounce_domain']];
                     }
                     $input = [
                         'from_email' => $fromEmail, 'from_name' => $fromName, 'to' => $to, 'subject' => $subject,

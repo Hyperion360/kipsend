@@ -85,6 +85,17 @@ final class UnsubscribeTest extends TestCase
         $this->assertStringContainsString("List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n", $raw);
     }
 
+    public function test_a_relay_provider_gets_no_mailto_address(): void
+    {
+        $c = $this->app->container;
+        $c->instance(SendService::class, new SendService($this->db, $c->make(Suppressions::class), $c->make(Sendmail::class), $c->make(RecipientDomains::class), 5, $this->tokens,
+            provider: new \App\Provider\ProviderConfig('ses', region: 'us-east-1')));
+        $this->client = new TestClient($this->app);
+        $this->send('reader@dest.test', ['unsubscribe' => true]);
+        $this->assertStringContainsString('List-Unsubscribe: <https://send.example.com/u/', $this->lastRaw());
+        $this->assertStringNotContainsString('mailto:', $this->lastRaw());
+    }
+
     public function test_flag_wins_over_caller_headers_and_must_be_boolean(): void
     {
         $this->send('bulk@dest.test', ['unsubscribe' => true, 'headers' => ['List-Unsubscribe' => '<https://evil.test/>']]);

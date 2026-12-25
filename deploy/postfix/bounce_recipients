@@ -1,3 +1,6 @@
-# Accepts only the return addresses the app creates: bounce+msg_<24 hex>@<bounce domain>.
+# Accepts only the two kinds of address the app creates on a bounce domain: the return
+# address bounce+msg_<24 hex> and the unsubscribe address unsubscribe+<45 character token>.
 # Everything else sent to a bounce domain is refused during the SMTP conversation.
 /^bounce\+msg_[0-9a-f]{24}@/i OK
+# One-click unsubscribe by mail: the token is signed by the app.
+/^(unsubscribe|unsub)\+[a-z2-7]{45}@/i OK

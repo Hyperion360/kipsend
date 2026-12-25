@@ -21,8 +21,9 @@ final class AcsPayload
         foreach ($extra as $name => $value) {
             $headers[$name] = $value;
         }
-        if (is_array($m['unsubscribe'] ?? null) && isset($m['unsubscribe']['url'], $m['unsubscribe']['mailto'])) {
-            $headers['List-Unsubscribe'] = '<' . $m['unsubscribe']['url'] . '>, <mailto:' . $m['unsubscribe']['mailto'] . '>';
+        if (is_array($m['unsubscribe'] ?? null) && isset($m['unsubscribe']['url'])) {
+            $mailto = $m['unsubscribe']['mailto'] ?? null;
+            $headers['List-Unsubscribe'] = '<' . $m['unsubscribe']['url'] . '>' . ($mailto === null ? '' : ', <mailto:' . $mailto . '>');
             $headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
         }
         if (isset($m['feedback_id']) && is_string($m['feedback_id']) && $m['feedback_id'] !== '') {

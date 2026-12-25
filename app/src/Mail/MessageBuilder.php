@@ -16,7 +16,7 @@ final class MessageBuilder
     private const MAX_HEADER_BYTES = 900;
 
     /**
-     * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int,feedback_id:string,unsubscribe?:array{url:string,mailto:string},extra?:array<string,string>} $m
+     * @param array{from_email:string,from_name:?string,to:string,subject:string,text:?string,html:?string,reply_to:?string,headers:array<string,string>,message_id:string,date:int,feedback_id:string,unsubscribe?:array{url:string,mailto:?string},extra?:array<string,string>} $m
      */
     public static function build(array $m): string
     {
@@ -38,7 +38,8 @@ final class MessageBuilder
         }
         // The flag, not the caller, owns these two headers when it is set (RFC 8058 one-click).
         if (isset($m['unsubscribe'])) {
-            $h['List-Unsubscribe'] = '<' . $m['unsubscribe']['url'] . '>, <mailto:' . $m['unsubscribe']['mailto'] . '>';
+            $mailto = $m['unsubscribe']['mailto'] ?? null;
+            $h['List-Unsubscribe'] = '<' . $m['unsubscribe']['url'] . '>' . ($mailto === null ? '' : ', <mailto:' . $mailto . '>');
             $h['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
             foreach ($h as $v) self::guard($v);
         }

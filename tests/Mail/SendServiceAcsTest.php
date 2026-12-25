@@ -69,6 +69,26 @@ final class SendServiceAcsTest extends OpsTestCase
         $this->assertSame('accepted', $this->db->one('SELECT status FROM messages WHERE public_id = ?', [$row['id']])['status']);
     }
 
+    public function testAcsUnsubscribeSendsTheLinkWithoutAMailtoAddress(): void
+    {
+        $relay = $this->fake();
+        $service = new SendService(
+            db: $this->db,
+            suppressions: new Suppressions($this->db),
+            sendmail: new Sendmail('/usr/bin/true'),
+            recipientDomains: new RecipientDomains($this->db, fn(string $d, string $t): ?array => $t === 'MX' ? ['mx.' . $d] : []),
+            unsubscribeTokens: new \App\Mail\UnsubscribeTokens('secret', 'https://send.example.com'),
+            provider: $this->acs(),
+            relayTransport: $relay,
+            processor: new LogProcessor($this->db, new Suppressions($this->db), null, true),
+        );
+        $service->send($this->keyRow(), ['from' => 'hi@example.com', 'to' => 'a@dest.test', 'subject' => 'Hello', 'text' => 'T', 'unsubscribe' => true]);
+        $headers = \App\Provider\Acs\AcsPayload::fromInput($relay->seenMeta['input'])['headers'];
+        $this->assertStringStartsWith('<https://send.example.com/u/', $headers['List-Unsubscribe']);
+        $this->assertStringNotContainsString('mailto:', $headers['List-Unsubscribe']);
+        $this->assertSame('List-Unsubscribe=One-Click', $headers['List-Unsubscribe-Post']);
+    }
+
     public function testAcsSendAnswersAcceptedAndBumpsSentStats(): void
     {
         [$row, ] = $this->sendOne($this->acs(), $this->fake());

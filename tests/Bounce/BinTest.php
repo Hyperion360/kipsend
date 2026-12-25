@@ -115,4 +115,29 @@ final class BinTest extends TestCase
             $this->assertSame("$script: db_unavailable PDOException\n", $out);
         }
     }
+
+    public function test_ingest_bounce_handles_a_signed_unsubscribe(): void
+    {
+        $run = function (string $to): int {
+            $p = proc_open([$this->php, dirname(__DIR__, 2) . '/bin/ingest-bounce', $to], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null,
+                ['KIP_DATA_DIR' => $this->dir, 'KIPSEND_SECRET' => 'bin-secret', 'PATH' => (string) getenv('PATH')]);
+            fwrite($pipes[0], "Subject: x\n\nbody\n");
+            fclose($pipes[0]);
+            stream_get_contents($pipes[1]);
+            stream_get_contents($pipes[2]);
+            return proc_close($p);
+        };
+        $this->assertSame(0, $run('unsubscribe+garbage@bounces.example.com')); // creates the schema
+        $pid = 'msg_' . str_repeat('1', 24);
+        $this->db()->exec("INSERT INTO domains (name, bounce_domain, status, created_at) VALUES ('example.com','bounces.example.com','active','2026-01-01')");
+        $this->db()->exec("INSERT INTO messages (public_id, domain_id, message_id, from_email, to_email, subject, status, size, created_at, updated_at)
+            VALUES ('$pid',1,'$pid@example.com','hi@example.com','reader@dest.test','s','delivered',1,'2026-11-07','2026-11-07')");
+        // Right shape, wrong key: Postfix lets it in, the signature check must not.
+        $forged = (new \App\Mail\UnsubscribeTokens('other-secret'))->sign($pid);
+        $this->assertSame(0, $run("unsubscribe+$forged@bounces.example.com"));
+        $this->assertSame(0, (int) $this->db()->query('SELECT COUNT(*) FROM suppressions')->fetchColumn());
+        $token = (new \App\Mail\UnsubscribeTokens('bin-secret'))->sign($pid);
+        $this->assertSame(0, $run("unsubscribe+$token@bounces.example.com"));
+        $this->assertSame('reader@dest.test', $this->db()->query('SELECT email FROM suppressions')->fetchColumn());
+    }
 }
