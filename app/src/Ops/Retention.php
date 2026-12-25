@@ -4,8 +4,8 @@ use App\Support\Tx;
 use Kip\Database;
 
 /**
- * Deletes old messages, delivery events and webhook outbox rows. Suppressions and daily_stats are
- * kept: they are small and they are the long-term memory. VACUUM is not run
+ * Deletes old messages, delivery events, webhook outbox rows and DMARC reports. Suppressions and
+ * daily_stats are kept: they are small and they are the long-term memory. VACUUM is not run
  * here; it locks the database, so an operator picks the moment. Work is done in chunks of
  * CHUNK rows per transaction so senders waiting for the write lock are never held up for seconds.
  */
@@ -13,6 +13,9 @@ final class Retention
 {
     /** Stored raw copies (kept only so Retry works) are dropped after this many days, well before the rows themselves. */
     public const RAW_DAYS = 7;
+
+    /** DMARC reports are kept this long, whatever the window for the rest. */
+    public const DMARC_DAYS = 90;
 
     /** Rows removed per transaction. The write lock is held for one chunk at a time, never for the whole run. */
     public const CHUNK = 10000;
@@ -38,6 +41,10 @@ final class Retention
             'created_at < ? AND fanned_out_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM webhook_deliveries d WHERE d.event_id = webhook_events.id)',
             [$cutoff]
         );
+        // Rows first: they are found through their report.
+        $dmarcCutoff = gmdate('Y-m-d H:i:s', $now - self::DMARC_DAYS * 86400);
+        $this->sweep('dmarc_rows', 'report_pk IN (SELECT id FROM dmarc_reports WHERE received_at < ?)', [$dmarcCutoff]);
+        $this->sweep('dmarc_reports', 'received_at < ?', [$dmarcCutoff]);
         return ['messages' => $messages, 'events' => $events, 'webhook_deliveries' => $deliveries, 'webhook_events' => $hooks];
     }
 
