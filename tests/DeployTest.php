@@ -41,7 +41,7 @@ final class DeployTest extends TestCase
 
     public function testNoTemplateKeepsAnUnknownPlaceholder(): void
     {
-        $known = ['@HELO_NAME@', '@PUBLIC_HOST@', '@BIND_ADDRESS@', '@API_BODY_MB@'];
+        $known = ['@HELO_NAME@', '@PUBLIC_HOST@', '@BIND_ADDRESS@', '@API_BODY_MB@', '@MTA_STS_MODE@', '@MTA_STS_MAX_AGE@'];
         foreach ($this->files() as $f) {
             if (str_ends_with($f, '.md') || str_ends_with($f, 'install.sh')) continue;
             preg_match_all('/@[A-Z][A-Z_]+@/', (string) file_get_contents($f), $m);
@@ -307,7 +307,7 @@ final class DeployTest extends TestCase
     public function testTheInstallerReadsTheAttachmentsFlagAsTheAppDoes(): void
     {
         if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
-        $function = $this->shellFunction('api_body_mb');
+        $function = $this->shellFunction('env_as_app') . $this->shellFunction('flag_on') . $this->shellFunction('api_body_mb');
         $env = tempnam(sys_get_temp_dir(), 'ks-env');
         $before = getenv('KIPSEND_ATTACHMENTS');
         try {
@@ -345,6 +345,249 @@ final class DeployTest extends TestCase
         $script = $m[0] . "\nshort \"\$(printf 'ok\\033[2Jx\\rbad\\tend\\nsecond')\"";
         $out = (string) shell_exec('bash -c ' . escapeshellarg($script));
         $this->assertSame('ok[2Jxbadend', $out);
+    }
+
+    public function testOnlyTheMainSiteIsTheDefaultServer(): void
+    {
+        $main = $this->read('deploy/nginx/kipsend.conf');
+        foreach (['listen 80 default_server;', 'listen [::]:80 default_server;', 'listen 443 ssl http2 default_server;', 'listen [::]:443 ssl http2 default_server;'] as $line) {
+            $this->assertStringContainsString("    $line\n", $main);
+        }
+        $bootstrap = $this->read('deploy/nginx/kipsend-bootstrap.conf');
+        $this->assertStringContainsString("    listen 80 default_server;\n    listen [::]:80 default_server;\n", $bootstrap);
+        $policy = $this->read('deploy/nginx/kipsend-mta-sts.conf');
+        $this->assertDoesNotMatchRegularExpression('/^[^#\n]*default_server/m', $policy);
+        // The order nginx reads them in is why the marks above are needed.
+        $this->assertLessThan(0, strcmp('kipsend-mta-sts.conf', 'kipsend.conf'));
+    }
+
+    public function testThePolicySiteServesOneFileAndNothingElse(): void
+    {
+        $policy = $this->read('deploy/nginx/kipsend-mta-sts.conf');
+        $this->assertStringContainsString("    listen 443 ssl http2;\n    listen [::]:443 ssl http2;\n", $policy);
+        $this->assertStringContainsString('server_name ~^mta-sts\\.;', $policy);
+        foreach (['fullchain.pem', 'privkey.pem'] as $f) $this->assertStringContainsString("/etc/letsencrypt/live/kipsend-mta-sts/$f;", $policy);
+        preg_match_all('/^\s*location\s+(.+?)\s*\{/m', $policy, $m);
+        $this->assertSame(['= /.well-known/mta-sts.txt', '/'], $m[1]);
+        $this->assertMatchesRegularExpression('#location / \{\s*return 404;\s*\}#', $policy);
+        $this->assertStringContainsString('default_type text/plain;', $policy);
+        $this->assertStringNotContainsString('limit_req', $policy, 'the zones are defined in a file the bootstrap site lacks');
+    }
+
+    /** Env file lines for one setting, and the value the pool's processes get (see attachmentFlagLines). */
+    private static function settingLines(string $name, array $values): array
+    {
+        $cases = [['', null], ["#$name=enforce\n", null], ["X$name=enforce\n", null]];
+        foreach ($values as $v) {
+            $cases[] = ["$name=$v\n", $v];
+            $cases[] = ["$name='$v'\n", $v];
+            $cases[] = ["$name=\" $v\t\" \n", " $v\t"];
+            $cases[] = ["  $name=$v\r\n", $v];
+        }
+        $cases[] = ["$name=enforce\n$name=none\n", 'none'];
+        $cases[] = ["$name=none\n$name=on\n", 'on'];
+        return $cases;
+    }
+
+    /** Runs a shell script and returns everything it printed. */
+    private function bash(string $script): string
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        return (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
+    }
+
+    /** The settings config.php reads with exactly these variables set, then the old ones restored. */
+    private function configWith(array $env): array
+    {
+        $before = [];
+        foreach ($env as $name => $value) {
+            $before[$name] = getenv($name);
+            putenv($value === null ? $name : "$name=$value");
+        }
+        try {
+            return (require $this->root . '/config.php')['kipsend'];
+        } finally {
+            foreach ($before as $name => $value) putenv($value === false ? $name : "$name=$value");
+        }
+    }
+
+    private function mtaStsReaders(string $envText): string
+    {
+        $env = tempnam(sys_get_temp_dir(), 'ks-env');
+        file_put_contents($env, $envText);
+        $script = 'set -euo pipefail; ENV_SRC=' . escapeshellarg($env) . "\n";
+        foreach (['env_as_app', 'flag_on', 'mta_sts_on', 'mta_sts_mode', 'mta_sts_max_age'] as $f) $script .= $this->shellFunction($f);
+        $out = $this->bash($script . 'if mta_sts_on; then echo on; else echo off; fi; m=$(mta_sts_mode); echo "$m $(mta_sts_max_age "$m")"');
+        unlink($env);
+        return $out;
+    }
+
+    /** The served file must agree with the DNS id the app computes, so both read the settings alike. */
+    public function testTheInstallerReadsTheMtaStsSettingsAsTheAppDoes(): void
+    {
+        $flags = ['1', 'true', 'yes', 'on', 'TRUE', 'On', '', '0', 'off', 'false', 'enabled'];
+        foreach (self::settingLines('KIPSEND_MTA_STS', $flags) as [$text, $seen]) {
+            $on = $this->configWith(['KIPSEND_MTA_STS' => $seen])['mta_sts'];
+            $this->assertStringStartsWith($on ? "on\n" : "off\n", $this->mtaStsReaders($text), json_encode($text));
+        }
+        $modes = ['testing', 'enforce', 'none', 'ENFORCE', 'None', '', '0', 'enforced', 'en force', 'bogus', '*'];
+        foreach (self::settingLines('KIPSEND_MTA_STS_MODE', $modes) as [$text, $seen]) {
+            $mode = \App\Mail\MtaSts::mode($this->configWith(['KIPSEND_MTA_STS_MODE' => $seen])['mta_sts_mode']);
+            $this->assertSame("off\n$mode " . \App\Mail\MtaSts::maxAge($mode) . "\n", $this->mtaStsReaders($text), json_encode($text));
+        }
+    }
+
+    public function testARelayProviderTurnsTheMtaStsSiteOff(): void
+    {
+        foreach (['ses' => 'off', 'ACS' => 'off', 'postfix' => 'on', '' => 'on'] as $provider => $expected) {
+            $out = $this->mtaStsReaders("KIPSEND_MTA_STS=on\nKIPSEND_PROVIDER=$provider\n");
+            $this->assertStringStartsWith("$expected\n", $out, "provider '$provider'");
+        }
+    }
+
+    public function testTheRenderedPolicyMatchesTheDnsRecord(): void
+    {
+        foreach (['testing' => 86400, 'enforce' => 604800, 'none' => 86400] as $mode => $age) {
+            $out = tempnam(sys_get_temp_dir(), 'ks-sts');
+            unlink($out);
+            $this->bash('set -euo pipefail; note() { :; }; die() { echo "$*"; exit 1; }; install() { cp "${@: -2:1}" "${@: -1}"; }' . "\n"
+                . "HELO_NAME=mail.example.com; PUBLIC_HOST=send.example.com; BIND_ADDRESS=; API_BODY_MB=2; STAMP=x; MTA_STS_MODE=$mode; MTA_STS_MAX_AGE=$age\n"
+                . $this->shellFunction('render') . 'render ' . escapeshellarg($this->root . '/deploy/nginx/kipsend-mta-sts.conf') . ' ' . escapeshellarg($out) . ' 0644 root:root');
+            $this->assertFileExists($out);
+            $conf = (string) file_get_contents($out);
+            unlink($out);
+            $this->assertSame(1, preg_match('/return 200 "([^"]*)";/', $conf, $m), 'no policy body');
+            // nginx turns \r and \n in a quoted string into the control characters.
+            $this->assertSame("version: STSv1\r\nmode: $mode\r\nmx: mail.example.com\r\nmax_age: $age\r\n", strtr($m[1], ['\\r' => "\r", '\\n' => "\n"]));
+            $this->assertSame(\App\Mail\MtaSts::id($mode, 'mail.example.com'), substr(hash('sha256', "$mode\nmail.example.com\n$age"), 0, 16));
+        }
+        $install = $this->read('deploy/install.sh');
+        $this->assertMatchesRegularExpression('/^MTA_STS_MODE=\$\(mta_sts_mode\)$/m', $install);
+        $this->assertMatchesRegularExpression('/^MTA_STS_MAX_AGE=\$\(mta_sts_max_age "\$MTA_STS_MODE"\)$/m', $install);
+    }
+
+    /**
+     * Runs the installer's own mta_sts_site in a scratch tree.
+     *
+     * @return array{string,bool} what it printed, and whether the site is enabled afterwards
+     */
+    private function runMtaStsSite(bool $on, bool $cert, bool $linked, ?string $domains = null, bool $listIsLink = false): array
+    {
+        $dir = sys_get_temp_dir() . '/ks-sts-' . bin2hex(random_bytes(4));
+        foreach (['nginx/sites-available', 'nginx/sites-enabled', 'live/kipsend-mta-sts', 'data/postfix'] as $d) mkdir("$dir/$d", 0755, true);
+        $link = "$dir/nginx/sites-enabled/kipsend-mta-sts.conf";
+        if ($linked) symlink("$dir/nginx/sites-available/kipsend-mta-sts.conf", $link);
+        if ($cert) touch("$dir/live/kipsend-mta-sts/fullchain.pem");
+        $list = "$dir/data/postfix/kipsend-bounce-domains";
+        if ($domains !== null) {
+            file_put_contents($listIsLink ? "$dir/elsewhere" : $list, $domains);
+            if ($listIsLink) symlink("$dir/elsewhere", $list);
+        }
+        $out = $this->bash('set -euo pipefail; note() { echo "NOTE $*"; }; render() { echo "RENDER ${1##*/} ${2#' . $dir . '/}"; : >"$2"; }' . "\n"
+            . 'DEPLOY=/x; SEED_BOUNCE_DOMAINS="seed.example.com"; host_re=' . escapeshellarg('^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$') . "\n"
+            . "NGINX_DIR=$dir/nginx; LE_LIVE=$dir/live; DATA_DIR=$dir/data\n"
+            . 'mta_sts_on() { ' . ($on ? 'true' : 'false') . "; }\n" . $this->shellFunction('mta_sts_site') . 'mta_sts_site; echo END');
+        $enabled = is_link($link);
+        $this->bash('rm -rf ' . escapeshellarg($dir));
+        $this->assertStringContainsString('END', $out);
+        return [$out, $enabled];
+    }
+
+    public function testTheInstallerLinksThePolicySiteOnlyWithTheFlagAndACertificate(): void
+    {
+        [$out, $enabled] = $this->runMtaStsSite(on: true, cert: true, linked: false);
+        $this->assertStringContainsString('RENDER kipsend-mta-sts.conf nginx/sites-available/kipsend-mta-sts.conf', $out);
+        $this->assertTrue($enabled);
+        $this->assertStringNotContainsString('certbot', $out);
+
+        // No certificate: a link left from before would make nginx -t fail.
+        [$out, $enabled] = $this->runMtaStsSite(on: true, cert: false, linked: true, domains: "bounces.example.com\nb.example.net\n\nbad name; rm\n");
+        $this->assertFalse($enabled);
+        $this->assertStringNotContainsString('RENDER', $out);
+        $this->assertStringContainsString('WARNING', $out);
+        $this->assertStringContainsString('certbot certonly --webroot -w /var/www/certbot --cert-name kipsend-mta-sts -d mta-sts.bounces.example.com -d mta-sts.b.example.net --email', $out);
+        $this->assertStringNotContainsString('rm', str_replace('--', '', (string) strstr($out, '-d mta-sts')));
+
+        [$out, $enabled] = $this->runMtaStsSite(on: false, cert: true, linked: true);
+        $this->assertFalse($enabled);
+        $this->assertStringNotContainsString('RENDER', $out);
+        $this->assertStringNotContainsString('certbot', $out);
+    }
+
+    public function testTheCertificateCommandNeverReadsALinkedListAndFallsBackToTheSeed(): void
+    {
+        [$out] = $this->runMtaStsSite(on: true, cert: false, linked: false, domains: "private.example.com\n", listIsLink: true);
+        $this->assertStringNotContainsString('private.example.com', $out);
+        $this->assertStringContainsString('-d mta-sts.seed.example.com', $out);
+    }
+
+    public function testTheInstallerRunsTheMtaStsStepAndNeverRunsCertbot(): void
+    {
+        $install = $this->read('deploy/install.sh');
+        $this->assertMatchesRegularExpression('/^mta_sts_site$/m', $install);
+        $this->assertDoesNotMatchRegularExpression('/^\s*certbot /m', preg_replace('/^.*<<NEXT$.*?^NEXT$/ms', '', $install));
+    }
+
+    public function testTheEnvExampleSaysWhatTurningMtaStsOnNeeds(): void
+    {
+        $example = $this->read('deploy/env.example');
+        foreach (['#KIPSEND_MTA_STS=', '#KIPSEND_MTA_STS_MODE=testing', 'kipsend-mta-sts', 're-run install.sh'] as $text) {
+            $this->assertStringContainsString($text, $example);
+        }
+    }
+
+    public function testVerifyAsksTheAppWhetherAndWhatToCheck(): void
+    {
+        $this->assertSame(1, preg_match("/^MTA_STS_PHP='([^']+)'$/m", $this->read('deploy/verify.sh'), $m), 'MTA_STS_PHP not found');
+        $run = fn (string $env): string => (string) shell_exec('cd ' . escapeshellarg($this->root) . " && env $env " . escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($m[1]) . ' 2>&1');
+        $this->assertSame('enforce 604800 mail.example.com', $run('KIPSEND_MTA_STS=on KIPSEND_MTA_STS_MODE=Enforce KIPSEND_PROVIDER=postfix KIPSEND_HELO_NAME=mail.example.com'));
+        $this->assertSame('', $run('KIPSEND_MTA_STS=off KIPSEND_PROVIDER=postfix'));
+        $this->assertSame('', $run('KIPSEND_MTA_STS=on KIPSEND_PROVIDER=ses'));
+    }
+
+    /** Runs verify.sh's own policy and STARTTLS check with a fake curl and openssl. */
+    private function runVerifyMtaSts(string $answer, int $curlStatus = 0, int $tlsStatus = 0, ?string $domains = "bounces.example.com\n"): string
+    {
+        $this->assertSame(1, preg_match('/^check_mta_sts\(\) \{.*?^\}/ms', $this->read('deploy/verify.sh'), $m), 'check_mta_sts() not found');
+        $list = tempnam(sys_get_temp_dir(), 'ks-bd');
+        file_put_contents($list, (string) $domains);
+        $out = $this->bash('set -uo pipefail; pass() { echo "PASS $*"; }; warn() { echo "WARN $*"; }; fail() { echo "FAIL $*"; }' . "\n"
+            . 'curl() { echo "CURL $*" >&2; printf ' . escapeshellarg($answer) . "; return $curlStatus; }\n"
+            . 'timeout() { shift; "$@"; }; openssl() { echo "OPENSSL $*" >>' . escapeshellarg("$list.calls") . "; return $tlsStatus; }\n"
+            . 'BOUNCE_LIST=' . escapeshellarg($list) . "\n" . $m[0] . "\ncheck_mta_sts enforce 604800 mail.example.com");
+        $out .= (string) @file_get_contents("$list.calls");
+        unlink($list);
+        @unlink("$list.calls");
+        return $out;
+    }
+
+    public function testVerifyChecksEveryPolicyUrlAndTheMailServerCertificate(): void
+    {
+        $good = 'version: STSv1\r\nmode: enforce\r\nmx: mail.example.com\r\nmax_age: 604800\r\n\n200';
+        $out = $this->runVerifyMtaSts($good, domains: "bounces.example.com\nb.example.net\n");
+        foreach (['bounces.example.com', 'b.example.net'] as $d) {
+            $this->assertStringContainsString("--resolve mta-sts.$d:443:127.0.0.1 https://mta-sts.$d/.well-known/mta-sts.txt", $out);
+            $this->assertStringContainsString("PASS https://mta-sts.$d/", $out);
+        }
+        $this->assertDoesNotMatchRegularExpression('/CURL .*(\s-\w*k\w*\s|--insecure)/', $out, 'senders validate the certificate, so must we');
+        $this->assertStringContainsString('-starttls smtp -servername mail.example.com -verify_hostname mail.example.com -verify_return_error', $out);
+        $this->assertStringNotContainsString('FAIL', $out);
+
+        foreach ([str_replace('mode: enforce', 'mode: testing', $good), str_replace('604800', '86400', $good), str_replace('200', '404', $good)] as $bad) {
+            $this->assertStringContainsString('FAIL https://mta-sts.bounces.example.com/', $this->runVerifyMtaSts($bad), $bad);
+        }
+        $this->assertStringContainsString('FAIL https://mta-sts.', $this->runVerifyMtaSts("\n000", curlStatus: 60));
+        $this->assertMatchesRegularExpression('/^FAIL port 25 /m', $this->runVerifyMtaSts($good, tlsStatus: 1));
+        $out = $this->runVerifyMtaSts($good, domains: '');
+        $this->assertStringContainsString('WARN', $out);
+        $this->assertStringContainsString('PASS port 25', $out);
+    }
+
+    public function testTheShellScriptsParse(): void
+    {
+        foreach (['deploy/install.sh', 'deploy/verify.sh'] as $f) {
+            $this->assertSame('', $this->bash('bash -n ' . escapeshellarg($this->root . '/' . $f)), $f);
+        }
     }
 
     /** Pulls one column-0 shell function out of the installer. */

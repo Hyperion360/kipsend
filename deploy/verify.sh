@@ -15,6 +15,10 @@ ENV_FILE=/etc/kipsend/env
 APP_DIR=/opt/kipsend
 PHP_VER=8.3
 SEND_FROM=""
+BOUNCE_LIST=/var/lib/kipsend/postfix/kipsend-bounce-domains
+# Prints "mode max_age mx" when the app publishes an MTA-STS policy, and nothing when it does not.
+# shellcheck disable=SC2016 # PHP variables, not shell ones
+MTA_STS_PHP='require "vendor/autoload.php"; $k = (require "config.php")["kipsend"]; if ($k["mta_sts"] && !App\Provider\ProviderConfig::fromConfig($k)->isRelay()) { $m = App\Mail\MtaSts::mode($k["mta_sts_mode"]); echo $m, " ", App\Mail\MtaSts::maxAge($m), " ", $k["helo_name"]; }'
 fails=0
 
 while [[ $# -gt 0 ]]; do
@@ -36,6 +40,35 @@ check() { # description, command...
 listening() { ss -H -ltn "sport = :$1" 2>/dev/null | grep -q "$2"; }
 pc() { postconf -h "$1" 2>/dev/null; }
 as_app() { runuser -u kipsend -- bash -c "set -a; . $ENV_FILE; set +a; cd $APP_DIR && $*"; }
+
+# The policy each sender would fetch for every bounce domain, then the certificate they
+# would be offered on port 25. curl checks the certificate, as senders do.
+check_mta_sts() { # check_mta_sts MODE MAX_AGE MX
+    local mode=$1 age=$2 mx=$3 bd url resp body
+    if [[ -s $BOUNCE_LIST ]]; then
+        while read -r bd; do
+            [[ -n $bd ]] || continue
+            url=https://mta-sts.$bd/.well-known/mta-sts.txt
+            if ! resp=$(curl -s --max-time 10 -w '\n%{http_code}' --resolve "mta-sts.$bd:443:127.0.0.1" "$url" </dev/null); then
+                fail "$url did not answer over verified HTTPS (does the certificate name mta-sts.$bd?)"
+                continue
+            fi
+            body=${resp//$'\r'/}
+            if [[ ${body##*$'\n'} == 200 ]] && grep -qxF "mode: $mode" <<<"$body" && grep -qxF "mx: $mx" <<<"$body" && grep -qxF "max_age: $age" <<<"$body"; then
+                pass "$url serves mode $mode"
+            else
+                fail "$url does not answer 200 with mode $mode, mx $mx, max_age $age (re-run install.sh)"
+            fi
+        done <"$BOUNCE_LIST"
+    else
+        warn "MTA-STS is on but no bounce domains are listed yet, so no policy URL was checked"
+    fi
+    if timeout 15 openssl s_client -connect 127.0.0.1:25 -starttls smtp -servername "$mx" -verify_hostname "$mx" -verify_return_error </dev/null >/dev/null 2>&1; then
+        pass "port 25 STARTTLS presents a valid certificate for $mx"
+    else
+        fail "port 25 STARTTLS does not present a valid certificate for $mx"
+    fi
+}
 
 echo "== Listening ports"
 listening 25 ':25' && pass "port 25 (inbound bounces, unsubscribes and DMARC reports)" || fail "port 25 is not listening"
@@ -129,6 +162,14 @@ code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "
 code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/vendor/autoload.php" || true)
 [[ $code == 404 ]] && pass "vendor folder is refused" || fail "/vendor/autoload.php answered $code, expected 404"
 curl -sk -D- -o /dev/null --resolve "$host:443:127.0.0.1" "https://$host/" | grep -qi '^strict-transport-security' && pass "HSTS header present" || fail "no Strict-Transport-Security header"
+
+if ! sts=$(as_app "php -r $(printf '%q' "$MTA_STS_PHP")"); then
+    fail "could not read the MTA-STS settings from the app (output above)"
+elif [[ -n $sts ]]; then
+    echo "== MTA-STS"
+    read -r sts_mode sts_age sts_mx <<<"$sts"
+    check_mta_sts "$sts_mode" "$sts_age" "$sts_mx"
+fi
 
 echo "== DNS and blocklist lookups"
 dig +short +time=3 +tries=1 @127.0.0.1 example.com A | grep -q . && pass "local resolver answers" || fail "local resolver gave no answer"

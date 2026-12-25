@@ -200,6 +200,67 @@ which turns genuine reports away until it frees up. Treat the figures as hints.
    `--start` refuses to run without a certificate. The test message goes to the local
    mailbox of root and proves signing works. A line starting FAIL tells you what to fix.
 
+## MTA-STS (Optional)
+
+MTA-STS (RFC 8461) tells other mail servers to deliver to your bounce domain only over TLS
+with a certificate that matches your mail name. It covers mail coming in to this server:
+bounces, unsubscribe mail and DMARC reports. It does not change how your own mail goes
+out. It works only when this server receives that mail itself, not with Amazon SES or Azure
+Communication Services. It is off by default. The certificate is free.
+
+Finish the install first, so that the full HTTPS site and the mail server's certificate are
+in place. Then, for each bounce domain:
+
+1. Publish the address of the policy host:
+
+   | Name | Type | Value |
+   | --- | --- | --- |
+   | `mta-sts.bounces.example.com` | A | `203.0.113.10` |
+
+2. In `deploy/env` set `KIPSEND_MTA_STS=on` and `KIPSEND_MTA_STS_MODE=testing`, then run
+   `install.sh`. With no certificate yet, it prints a warning with the command for it.
+3. Get the certificate. One certificate covers every `mta-sts.<bounce domain>` name, so
+   list them all, each with its own `-d`:
+
+   ```
+   certbot certonly --webroot -w /var/www/certbot --cert-name kipsend-mta-sts \
+       -d mta-sts.bounces.example.com --email you@example.net --agree-tos
+   ```
+
+4. Run `install.sh` again. It now enables the policy site. Check it:
+
+   ```
+   curl https://mta-sts.bounces.example.com/.well-known/mta-sts.txt
+   sudo ./deploy/verify.sh
+   ```
+
+5. Last, publish the `_mta-sts.bounces.example.com` TXT record that
+   `kipsend domain:check example.com` (or the domain's page) shows. Senders start looking
+   for the policy once that record exists.
+
+**Adding a sending domain** means reissuing the certificate: publish the new `mta-sts` A
+record, run the command in step 3 again with every name, old and new, then do steps 4 and 5
+for the new domain. `verify.sh` fails for a bounce domain the certificate does not name.
+
+**Start in `testing`.** Senders that find a problem still deliver. Without TLS reporting
+(RFC 8460), which is not set up here, testing mode sends you no reports, so your evidence is
+`verify.sh`: it fetches each policy and checks that port 25 offers a certificate for the
+mail name. Run it over a week. If it stays clean, set `KIPSEND_MTA_STS_MODE=enforce`, run
+`install.sh`, then update each `_mta-sts` record with the new `id` that `domain:check`
+shows. From then on, a broken or expired certificate on port 25 stops mail to the bounce
+domain from senders that honor the policy.
+
+**Withdrawing it** takes three steps, because senders cache the policy for up to `max_age`
+(one week when enforced, one day otherwise). Turning it straight off leaves them holding the
+old one.
+
+1. Set `KIPSEND_MTA_STS_MODE=none`, run `install.sh`, and update the `id` in each
+   `_mta-sts` record.
+2. Wait longer than the old `max_age`: more than a week after `enforce`.
+3. Remove the `_mta-sts` records, set `KIPSEND_MTA_STS=off` and run `install.sh`. It
+   disables the policy site. Then remove the `mta-sts` A records and run
+   `certbot delete --cert-name kipsend-mta-sts`, so renewal does not keep trying.
+
 ## Firewall
 
 Postfix listens on every interface (`inet_interfaces = all`) because port 25 must be public:

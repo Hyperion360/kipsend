@@ -23,6 +23,8 @@ DATA_DIR=/var/lib/kipsend
 ENV_DEST=/etc/kipsend/env
 LIBEXEC=/usr/local/libexec/kipsend
 PHP_VER=8.3
+NGINX_DIR=/etc/nginx
+LE_LIVE=/etc/letsencrypt/live
 START=no
 STAMP=$(date +%Y%m%d%H%M%S)
 TMPSRC=""
@@ -93,23 +95,55 @@ SERVER_IP=$(envval KIPSEND_SERVER_IP)
 SECRET=$(envval KIPSEND_SECRET)
 ALERT_EMAIL=$(envval KIPSEND_ALERT_EMAIL)
 
-# Request limit for /v1 in MB: 8 with attachments on, else 2. Reads the flag as PHP will see
-# it: systemd drops the spaces and quotes around a value, then config.php trims what is left
-# and ignores case.
-api_body_mb() {
+# One setting as PHP will see it: systemd drops the spaces and quotes around a value, then
+# config.php trims what is left.
+env_as_app() { # env_as_app NAME
     local v
-    v=$(grep -E '^[[:space:]]*KIPSEND_ATTACHMENTS=' "$ENV_SRC" | tail -n1 | cut -d= -f2- || true)
+    v=$(grep -E "^[[:space:]]*$1=" "$ENV_SRC" | tail -n1 | cut -d= -f2- || true)
     v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
     case $v in
         \"*\" | \'*\') v=${v:1:${#v}-2} ;;
     esac
     v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
-    case $(printf '%s' "$v" | tr '[:upper:]' '[:lower:]') in
-        1 | true | yes | on) echo 8 ;;
-        *) echo 2 ;;
+    printf '%s' "$v"
+}
+
+# An on/off switch as config.php reads it: case does not matter.
+flag_on() { # flag_on NAME
+    case $(env_as_app "$1" | tr '[:upper:]' '[:lower:]') in
+        1 | true | yes | on) return 0 ;;
+        *) return 1 ;;
     esac
 }
+
+# Request limit for /v1 in MB: 8 with attachments on, else 2.
+api_body_mb() {
+    if flag_on KIPSEND_ATTACHMENTS; then echo 8; else echo 2; fi
+}
 API_BODY_MB=$(api_body_mb)
+
+# MTA-STS. These follow App\Mail\MtaSts: the app hashes the mode, the mail name and max_age
+# into the id of the _mta-sts DNS record, so the served policy has to use the same three.
+# Off with a relay provider, where this server does not receive the bounces.
+mta_sts_on() {
+    case $(env_as_app KIPSEND_PROVIDER | tr '[:upper:]' '[:lower:]') in
+        ses | acs) return 1 ;;
+    esac
+    flag_on KIPSEND_MTA_STS
+}
+mta_sts_mode() {
+    local m
+    m=$(env_as_app KIPSEND_MTA_STS_MODE | tr '[:upper:]' '[:lower:]')
+    case $m in
+        testing | enforce | none) echo "$m" ;;
+        *) echo testing ;;
+    esac
+}
+mta_sts_max_age() { # mta_sts_max_age MODE
+    if [[ $1 == enforce ]]; then echo 604800; else echo 86400; fi
+}
+MTA_STS_MODE=$(mta_sts_mode)
+MTA_STS_MAX_AGE=$(mta_sts_max_age "$MTA_STS_MODE")
 
 host_re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 [[ $HELO_NAME =~ $host_re ]] || die "KIPSEND_HELO_NAME must be a lowercase host name"
@@ -132,13 +166,43 @@ render() { # src dst mode owner:group
     local src=$1 dst=$2 mode=$3 owner=$4 tmp
     tmp=$(mktemp)
     sed -e "s|@HELO_NAME@|$HELO_NAME|g" -e "s|@PUBLIC_HOST@|$PUBLIC_HOST|g" -e "s|@BIND_ADDRESS@|$BIND_ADDRESS|g" \
-        -e "s|@API_BODY_MB@|$API_BODY_MB|g" "$src" >"$tmp"
+        -e "s|@API_BODY_MB@|$API_BODY_MB|g" -e "s|@MTA_STS_MODE@|$MTA_STS_MODE|g" \
+        -e "s|@MTA_STS_MAX_AGE@|$MTA_STS_MAX_AGE|g" "$src" >"$tmp"
     if grep -q '@[A-Z_]*@' "$tmp"; then rm -f "$tmp"; die "unfilled placeholder left in $src"; fi
     mkdir -p "$(dirname "$dst")"
     if [[ -f $dst ]] && ! cmp -s "$tmp" "$dst"; then cp -p "$dst" "$dst.kipsend-bak-$STAMP"; note "backed up $dst"; fi
     install -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$tmp" "$dst"
     rm -f "$tmp"
     note "wrote $dst"
+}
+
+# The MTA-STS policy site is enabled only while the feature is on and its certificate
+# exists: nginx -t fails on a site whose certificate is missing. The installer never runs
+# certbot; it prints the command.
+mta_sts_site() {
+    local link=$NGINX_DIR/sites-enabled/kipsend-mta-sts.conf site=$NGINX_DIR/sites-available/kipsend-mta-sts.conf
+    local list=$DATA_DIR/postfix/kipsend-bounce-domains d names="" args=""
+    if ! mta_sts_on; then
+        rm -f "$link"
+        return 0
+    fi
+    if [[ -f $LE_LIVE/kipsend-mta-sts/fullchain.pem ]]; then
+        render "$DEPLOY/nginx/kipsend-mta-sts.conf" "$site" 0644 root:root
+        ln -sf "$site" "$link"
+        note "MTA-STS policy site enabled"
+        return 0
+    fi
+    rm -f "$link"
+    # The app owns this list: never follow a link, and use only well-formed names.
+    if [[ -f $list && ! -L $list && ! -L $DATA_DIR/postfix ]]; then names=$(cat "$list"); fi
+    [[ -n $names ]] || names=$(printf '%s' "$SEED_BOUNCE_DOMAINS" | tr ' ' '\n')
+    while IFS= read -r d; do
+        if [[ $d =~ $host_re ]]; then args+=" -d mta-sts.$d"; fi
+    done <<<"$names"
+    note "WARNING: MTA-STS is on but it has no certificate, so the policy is not served."
+    note "Point mta-sts.<bounce domain> at this server for every bounce domain, then run:"
+    note "certbot certonly --webroot -w /var/www/certbot --cert-name kipsend-mta-sts${args:- -d mta-sts.BOUNCE_DOMAIN} --email YOU@EXAMPLE.COM --agree-tos"
+    note "and re-run this script."
 }
 
 # --- Units already in service ------------------------------------------------
@@ -336,6 +400,7 @@ else
     note "no certificate yet: port 80 only. After DNS points here, issue one (docs/deploy.md), then re-run this script."
 fi
 ln -sf /etc/nginx/sites-available/kipsend.conf /etc/nginx/sites-enabled/kipsend.conf
+mta_sts_site
 rm -f /etc/nginx/sites-enabled/default
 
 # --- 11. systemd, logs, fail2ban ----------------------------------------------------------------

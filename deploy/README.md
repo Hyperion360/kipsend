@@ -15,7 +15,7 @@ nothing until you pass `--start`.
 | `opendkim/` | Signer config and trusted hosts. The systemd drop-in that runs it as `kipsend` is `systemd/opendkim-kipsend.conf`. |
 | `dovecot/` | Login-only config for port 587, and `kipsend-smtp-user` to manage logins. |
 | `unbound/` | Local resolver, so blocklist lookups and DNSSEC checks work. |
-| `nginx/` | Site files (bootstrap for port 80, full HTTPS) and the PHP snippet. |
+| `nginx/` | Site files (bootstrap for port 80, full HTTPS, the optional MTA-STS policy host) and the PHP snippet. |
 | `php-fpm/` | The PHP pool. |
 | `systemd/` | Cron timers, log reader, webhook sender, and the root helper units. |
 | `bin/` | Small helper programs: release builder (runs on your machine), bounce wrapper, root helper, certbot hook. |
@@ -31,7 +31,7 @@ nothing until you pass `--start`.
 | Signer socket (owner `kipsend`, group `postfix`, mode 0660) | `/run/opendkim/opendkim.sock` |
 | App logs | `/var/log/kipsend` |
 | Helpers | `/usr/local/libexec/kipsend`, `/usr/local/sbin/kipsend-smtp-user` |
-| Certificates | `/etc/letsencrypt/live/kipsend/` |
+| Certificates | `/etc/letsencrypt/live/kipsend/`, plus `kipsend-mta-sts/` when MTA-STS is on |
 
 ## How the App Talks to Postfix and OpenDKIM
 
