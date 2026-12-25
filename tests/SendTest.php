@@ -115,7 +115,7 @@ final class SendTest extends TestCase
         $domainId = (int) $this->db->one('SELECT id FROM domains LIMIT 1')['id'];
         $stamp = gmdate('Y-m-d H:i:s');
         // The ceiling is max(1000, 5 x daily_limit); this key's limit is 5, so 1000. Suppressed rows never touch the daily limit.
-        $this->db->query('BEGIN');
+        $this->db->begin();
         for ($i = 0; $i < 990; $i++) {
             $this->db->query(
                 "INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
