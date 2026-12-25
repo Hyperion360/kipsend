@@ -27,6 +27,16 @@ final class RotateTest extends WebhookTestCase
         $this->assertStringNotContainsString($new, $this->ok($this->admin->get('/webhooks/show/1')));
     }
 
+    public function test_the_new_secret_page_says_what_still_accepts_the_old_one(): void
+    {
+        $this->hook();
+        $body = $this->admin->postWithToken('/webhooks/rotate/1', [])->body;
+        $this->assertStringContainsString('until you do, your app still accepts the old one and rejects new requests.', $body);
+        $this->assertStringContainsString('Failed deliveries are retried for about eight and a half hours.', $body);
+        $this->assertStringContainsString('Reloading makes another new secret.', $body);
+        $this->assertStringNotContainsString('stopped working', $body);
+    }
+
     public function test_rotate_is_closed_to_guests_members_and_missing_tokens(): void
     {
         $this->hook();
