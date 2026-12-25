@@ -120,6 +120,18 @@ final class AttachmentsTest extends TestCase
         }
     }
 
+    /** RFC 2046 does not allow these to be base64 encoded, and a multipart type would also need a boundary. */
+    public function testMessageAndMultipartTypesAreRefused(): void
+    {
+        foreach (['message/rfc822', 'message/partial', 'multipart/mixed', 'multipart/form-data'] as $bad) {
+            $this->assertRefused('invalid_attachment_type', [self::item(type: $bad)]);
+        }
+        // Only the top-level type counts.
+        foreach (['application/vnd.ms-outlook-message', 'text/multipart', 'messages/x'] as $good) {
+            $this->assertSame($good, Attachments::parse([self::item(type: $good)])[0]['content_type']);
+        }
+    }
+
     public function testContentThatIsNotBase64IsRefused(): void
     {
         foreach (['not base64!', 'aGk=aGk=', '====x', "aG\0k="] as $bad) {

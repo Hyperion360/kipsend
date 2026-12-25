@@ -37,6 +37,10 @@ final class Attachments
             if (strlen($type) > self::MAX_TYPE_BYTES || preg_match('#\A[a-z0-9.+-]+/[a-z0-9.+-]+\z#', $type) !== 1) {
                 self::refuse('invalid_attachment_type', "'content_type' must be a lowercase type/subtype such as application/pdf.");
             }
+            // RFC 2046 forbids base64 on these two, and every part here is base64.
+            if (str_starts_with($type, 'message/') || str_starts_with($type, 'multipart/')) {
+                self::refuse('invalid_attachment_type', "'content_type' cannot be a message/* or multipart/* type.");
+            }
             // Refused on length alone, so an oversized string is never decoded. Whitespace is
             // left out of the count because decoding skips it.
             $encoded = strlen($content);
