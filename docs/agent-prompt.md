@@ -43,10 +43,13 @@ A 202 reply means queued, not delivered:
 There is one entry per recipient. status is queued, suppressed (on the do-not-send
 list, so skipped) or failed; reason may be present to say why. Check every entry, not
 only the HTTP status. Do not crash on a status you do not know. Store each id.
-To resend a failed entry, make a new request with a new Idempotency-Key addressed only
-to that recipient, never the whole list: repeating the old key only returns the same
-answer, and a new key with the whole list sends again to everyone already queued. Do
-not resend if reason is recipient_domain_invalid.
+Do not resend a failed entry automatically: when the server sends through a relay
+provider, it may have gone out anyway. Report it. GET on the message cannot prove that
+it did not arrive. Resend only if a duplicate is acceptable or a person has confirmed it
+did not arrive. Then make a new request with a new Idempotency-Key addressed only to that
+recipient, never the whole list: the old key only returns the same answer, and the whole
+list sends again to everyone already queued. Never resend if reason is
+recipient_domain_invalid.
 
 IDEMPOTENCY AND RETRIES
 - Make one Idempotency-Key per logical message (a UUID works; letters, digits and
