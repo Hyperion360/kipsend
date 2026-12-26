@@ -34,6 +34,7 @@ export KIPSEND_SECRET="$(openssl rand -hex 32)"       # lets "unsubscribe": true
 export KIPSEND_SKIP_RECIPIENT_DNS=1                   # DEV ONLY: skip the recipient DNS check so this works offline. Never set on a server.
 
 php bin/kipsend domain:add example.test
+php bin/kipsend dkim:generate example.test           # a domain needs a signing key before it can send
 php bin/kipsend domain:activate example.test
 php bin/kipsend key:create "local test" example.test   # prints the key once
 php bin/kip user:create you@example.test 'a-long-password' --admin

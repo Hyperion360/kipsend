@@ -123,8 +123,9 @@ final class DomainsController
     private function setStatus(string $id, string $status, string $says): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        $found = $status === 'active' ? $this->services->checkRunner()->activate((int) $id) : $this->list->setStatus((int) $id, $status);
-        if (!$found) return $this->page->back('/domains', 'error', 'That domain no longer exists.');
+        $error = $status === 'active' ? $this->services->checkRunner()->activate((int) $id)
+            : ($this->list->setStatus((int) $id, $status) ? null : 'That domain no longer exists.');
+        if ($error !== null) return $this->page->back('/domains', 'error', $error);
         return $this->page->back('/domains', 'ok', "The domain $says.");
     }
 }

@@ -33,7 +33,8 @@ you ask for production access.
 ## Setting Up Amazon SES
 
 Two commands create most of what relay mode needs, in the region you will send from (for
-example `us-east-1`). Activate your domains in Kipsend first. Put AWS credentials in your
+example `us-east-1`). Add your domains in Kipsend, give each a DKIM key and activate them
+first. Put AWS credentials in your
 shell as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (plus `AWS_SESSION_TOKEN` for
 temporary ones), then run this on the server:
 

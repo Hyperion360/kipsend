@@ -22,7 +22,8 @@ final class DomainActivateCliTest extends TestCase
         rmdir($this->dir);
     }
 
-    private function kipsend(string ...$args): void
+    /** @return array{int, string} exit code and everything it printed */
+    private function kipsend(string ...$args): array
     {
         $p = proc_open(
             [PHP_BINARY, dirname(__DIR__, 2) . '/bin/kipsend', ...$args],
@@ -30,7 +31,7 @@ final class DomainActivateCliTest extends TestCase
             ['KIP_DATA_DIR' => $this->dir, 'KIPSEND_DKIM_DIR' => $this->dir . '/dkim', 'PATH' => (string) getenv('PATH')],
         );
         $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
-        $this->assertSame(0, proc_close($p), $out);
+        return [proc_close($p), $out];
     }
 
     public function test_activating_by_hand_switches_the_waiting_dkim_key_on(): void
@@ -38,8 +39,20 @@ final class DomainActivateCliTest extends TestCase
         $this->kipsend('domain:add', 'example.test');
         $this->kipsend('dkim:generate', 'example.test', 'ks202611');
 
-        $this->kipsend('domain:activate', 'example.test');
+        [$code, $out] = $this->kipsend('domain:activate', 'example.test');
 
+        $this->assertSame(0, $code, $out);
         $this->assertSame("*@example.test ks202611._domainkey.example.test\n", file_get_contents($this->dir . '/dkim/SigningTable'));
+    }
+
+    public function test_a_domain_with_no_key_is_refused_and_told_how_to_make_one(): void
+    {
+        $this->kipsend('domain:add', 'example.test');
+
+        [$code, $out] = $this->kipsend('domain:activate', 'example.test');
+
+        $this->assertSame(1, $code, $out);
+        $this->assertStringContainsString('kipsend dkim:generate example.test', $out);
+        $this->assertStringNotContainsString('activated example.test', $out);
     }
 }

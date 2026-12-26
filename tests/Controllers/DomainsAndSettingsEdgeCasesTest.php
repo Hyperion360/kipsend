@@ -111,6 +111,7 @@ final class DomainsAndSettingsEdgeCasesTest extends DashboardTestCase
 
     public function test_deactivating_twice_is_not_an_error_and_a_disabled_domain_can_come_back(): void
     {
+        (new \App\Dns\DkimKeys($this->db, $this->tmp . '/dkim'))->generate(1, 'example.com', 'ks202611');
         $this->admin->postWithToken('/domains/deactivate/1');
         $this->assertSame('disabled', $this->db->one('SELECT status FROM domains WHERE id = 1')['status']);
         $this->admin->postWithToken('/domains/deactivate/1');

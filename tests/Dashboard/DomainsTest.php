@@ -36,8 +36,29 @@ final class DomainsTest extends DashboardTestCase
         $this->assertStringContainsString('ks202611._domainkey.', (string) file_get_contents($this->tmp . '/dkim/SigningTable'));
     }
 
+    public function test_a_domain_with_no_key_to_sign_with_cannot_be_switched_on_by_hand(): void
+    {
+        // A retired key signs nothing, so it does not count.
+        $this->db->query("INSERT INTO dkim_keys (domain_id, selector, private_key_path, public_key, status, created_at) VALUES (2, 'old', '/nowhere', 'p', 'retired', '2026-01-01 00:00:00')");
+
+        $this->admin->postWithToken('/domains/activate/2');
+
+        $this->assertSame('pending', $this->db->one('SELECT status FROM domains WHERE id = 2')['status']);
+        $this->assertStringContainsString('newsletter.test has no DKIM key', $this->ok($this->admin->get('/domains')));
+    }
+
+    public function test_a_relay_signs_with_its_own_keys_so_none_is_needed_to_switch_a_domain_on(): void
+    {
+        $this->useServices(['provider' => 'ses']);
+
+        $this->admin->postWithToken('/domains/activate/2');
+
+        $this->assertSame('active', $this->db->one('SELECT status FROM domains WHERE id = 2')['status']);
+    }
+
     public function test_activate_and_deactivate(): void
     {
+        (new \App\Dns\DkimKeys($this->db, $this->tmp . '/dkim'))->generate(2, 'newsletter.test', 'ks202611');
         $this->admin->postWithToken('/domains/activate/2');
         $this->assertSame('active', $this->db->one('SELECT status FROM domains WHERE id = 2')['status']);
         $this->admin->postWithToken('/domains/deactivate/1');

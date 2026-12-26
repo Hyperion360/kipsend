@@ -36,7 +36,8 @@ switch ($cmd) {
         $name = strtolower($a);
         $d = $db->one('SELECT id FROM domains WHERE name = ?', [$name]);
         if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
-        kipsendRunner($db, $config)->activate((int) $d['id']);
+        $error = kipsendRunner($db, $config)->activate((int) $d['id']);
+        if ($error !== null) { fwrite(STDERR, "$error\nTo make one: kipsend dkim:generate $name\n"); exit(1); }
         echo "activated $name\n";
         break;
     case 'key:create':

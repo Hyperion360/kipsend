@@ -189,9 +189,10 @@ figures as hints.
    ```
 
    `domain:activate` also switches the domain's new key on and hands it to the signer,
-   which reloads by itself. Publish the key's DNS record first: a signature nobody can look
-   up counts as no signature. A domain whose checks all pass turns active without the
-   second command. To rotate a key later, use the domain's page in the dashboard.
+   which reloads by itself. It refuses a domain that has no key, which would send unsigned.
+   Publish the key's DNS record first: a signature nobody can look up counts as no
+   signature. A domain whose checks all pass turns active without the second command. To
+   rotate a key later, use the domain's page in the dashboard.
 7. Publish the bounce domain's MX and SPF records (see the table above). Nothing else is
    needed on the server: the app's hourly job lists every domain's bounce domain, and the
    root helper hands the list to Postfix. To do it right now instead of waiting for the

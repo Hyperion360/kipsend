@@ -34,15 +34,25 @@ final class CheckRunner
     }
 
     /**
-     * Activates a domain by hand, whatever its checks say. Signing goes on before the status
-     * flips: a domain that may send has to sign.
+     * Activates a domain by hand, whatever its checks say, as long as there is a key to sign
+     * with. Signing goes on before the status flips: a domain that may send has to sign.
      *
-     * @return bool false when there is no such domain
+     * @return ?string why it was not activated, or null once it is active
      */
-    public function activate(int $domainId): bool
+    public function activate(int $domainId): ?string
     {
+        $domain = $this->db->one(
+            "SELECT name, EXISTS (SELECT 1 FROM dkim_keys k WHERE k.domain_id = d.id AND k.status != 'retired') AS has_key
+               FROM domains d WHERE d.id = ?",
+            [$domainId]
+        );
+        if ($domain === null) return 'That domain no longer exists.';
+        if (!$domain['has_key'] && $this->domains->signsLocally()) {
+            return "{$domain['name']} has no DKIM key, so its mail would go out unsigned. Generate a key and publish its record first.";
+        }
         $this->startSigning($domainId);
-        return $this->db->query("UPDATE domains SET status = 'active' WHERE id = ?", [$domainId])->rowCount() === 1;
+        $this->db->query("UPDATE domains SET status = 'active' WHERE id = ?", [$domainId]);
+        return null;
     }
 
     /** A relay signs with its own keys, so only a server that delivers its own mail has one to switch on. */
