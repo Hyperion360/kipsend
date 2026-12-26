@@ -118,4 +118,12 @@ final class AcsEventMapperTest extends TestCase
         $e = AcsEventMapper::map($this->report('Delivered', ['deliveryStatusDetails' => ['statusMessage' => str_repeat('r', 600)]]));
         $this->assertSame(500, strlen($e[0]['reply']));
     }
+
+
+    public function testALongStatusMessageIsCutBetweenCharacters(): void
+    {
+        $e = AcsEventMapper::map($this->report('Bounced', ['deliveryStatusDetails' => ['statusMessage' => 'x' . str_repeat('é', 400)]]));
+        $this->assertTrue(mb_check_encoding($e[0]['reply'], 'UTF-8'));
+        $this->assertSame(499, strlen($e[0]['reply']));
+    }
 }

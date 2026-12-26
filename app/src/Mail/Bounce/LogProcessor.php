@@ -42,6 +42,8 @@ final class LogProcessor
             $soft = [];
 
             foreach ($events as $e) {
+                // A remote server chooses these bytes, and they need not be UTF-8.
+                foreach (['reply', 'relay'] as $k) if (isset($e[$k])) $e[$k] = mb_scrub($e[$k], 'UTF-8');
                 switch ($e['type']) {
                     case 'link':
                         $id = $byPid[$e['public_id']] ?? null;

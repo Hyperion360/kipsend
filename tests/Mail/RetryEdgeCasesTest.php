@@ -233,4 +233,20 @@ final class RetryEdgeCasesTest extends OpsTestCase
         $this->assertSame([], glob($this->spool . '/*.eml'));
         $this->assertSame(0, $this->db->transactionDepth(), 'no transaction is left open');
     }
+
+
+    /** @return array<string, array{string}> */
+    public static function awkwardErrors(): array
+    {
+        return ['cut lands inside a character' => ['x' . str_repeat('é', 400)], 'bytes that are not UTF-8' => ["bo\xEEte pleine"]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('awkwardErrors')]
+    public function test_the_reason_for_a_failed_hand_off_is_always_readable_text(string $error): void
+    {
+        $pid = $this->stored();
+        $r = $this->retryer($this->failingSendmail($error))->retry($pid);
+        $this->assertTrue(mb_check_encoding($r['message'], 'UTF-8'));
+        $this->assertTrue(mb_check_encoding($this->db->one('SELECT detail FROM messages WHERE public_id = ?', [$pid])['detail'], 'UTF-8'));
+    }
 }

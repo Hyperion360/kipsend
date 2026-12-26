@@ -12,4 +12,14 @@ final class ProviderStoreTest extends OpsTestCase
         $s->record('last_error', 'topic mismatch');
         $this->assertSame('topic mismatch', $s->all()['last_error']['value']);
     }
+
+
+    public function test_a_long_status_value_is_cut_between_characters(): void
+    {
+        $s = new ProviderStore($this->db);
+        $s->record('last_error', 'x' . str_repeat('é', 300));
+        $value = $s->all()['last_error']['value'];
+        $this->assertTrue(mb_check_encoding($value, 'UTF-8'));
+        $this->assertSame(499, strlen($value));
+    }
 }

@@ -23,7 +23,7 @@ final class Sendmail implements Transport
         fclose($pipes[1]);
         fclose($pipes[2]);
         $code = proc_close($proc);
-        if ($code !== 0) throw new \RuntimeException('sendmail exited ' . $code . ($err !== '' ? ': ' . substr($err, 0, 300) : ''));
+        if ($code !== 0) throw new \RuntimeException('sendmail exited ' . $code . ($err !== '' ? ': ' . mb_strcut(mb_scrub($err, 'UTF-8'), 0, 300, 'UTF-8') : ''));
         return null;
     }
 }

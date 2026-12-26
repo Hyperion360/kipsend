@@ -63,7 +63,7 @@ final class AcsTransport implements Transport
     {
         $decoded = json_decode($body, true);
         $msg = is_array($decoded) && isset($decoded['error']['message']) && is_string($decoded['error']['message']) ? $decoded['error']['message'] : '';
-        return substr($msg, 0, 200);
+        return mb_strcut($msg, 0, 200, 'UTF-8');
     }
 
     private function send(string $method, string $url, array $headers, string $body): array

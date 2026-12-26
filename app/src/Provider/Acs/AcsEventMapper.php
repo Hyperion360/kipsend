@@ -38,7 +38,7 @@ final class AcsEventMapper
         if ($kind === null) return [];
 
         $out = ['type' => 'outcome', 'kind' => $kind, 'qid' => $messageId, 'to' => $recipient,
-            'reply' => $statusMessage === null ? null : substr($statusMessage, 0, 500), 'relay' => 'acs',
+            'reply' => $statusMessage === null ? null : mb_strcut($statusMessage, 0, 500, 'UTF-8'), 'relay' => 'acs',
             // Azure's live payload spells it deliveryAttemptTimestamp; the capital-S form is kept for safety.
             'ts' => self::ts($data['deliveryAttemptTimestamp'] ?? $data['deliveryAttemptTimeStamp'] ?? null)];
         if ($kind === 'sent') {

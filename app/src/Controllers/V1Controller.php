@@ -76,6 +76,6 @@ final class V1Controller
      */
     private static function json(array $data, int $status = 200, array $headers = []): Response
     {
-        return new Response(json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $status, ['Content-Type' => 'application/json'] + $headers);
+        return new Response(json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), $status, ['Content-Type' => 'application/json'] + $headers);
     }
 }

@@ -70,4 +70,15 @@ final class AcsTransportTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->transport(['status' => 202, 'headers' => [], 'body' => ''])->deliver('b', ['a@d.test', 'b@d.test'], 'raw', ['input' => self::INPUT, 'operation_id' => 'x']);
     }
+
+
+    public function testALongProviderErrorIsCutBetweenCharacters(): void
+    {
+        $body = json_encode(['error' => ['message' => 'x' . str_repeat('é', 200)]]);
+        try { $this->transport(['status' => 400, 'headers' => [], 'body' => $body])->deliver('b', ['a@dest.test'], 'raw', ['input' => self::INPUT, 'operation_id' => 'x']); $this->fail('should throw'); }
+        catch (\RuntimeException $e) {
+            $this->assertStringContainsString('é', $e->getMessage());
+            $this->assertTrue(mb_check_encoding($e->getMessage(), 'UTF-8'));
+        }
+    }
 }

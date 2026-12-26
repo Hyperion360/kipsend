@@ -153,7 +153,7 @@ final class Services
         if (!$needed) return $msg . ', postmap not needed';
         $r = ($this->deps['shell'] ?? Shell::run(...))([$bin, 'hash:' . $w['path']]);
         // Keep the flag on failure so the next run tries again.
-        if ($r['code'] !== 0) throw new \RuntimeException('postmap failed: ' . trim(substr($r['out'], 0, 300)));
+        if ($r['code'] !== 0) throw new \RuntimeException('postmap failed: ' . trim(mb_strcut(mb_scrub($r['out'], 'UTF-8'), 0, 300, 'UTF-8')));
         $settings->delete(SuppressMap::DIRTY_KEY);
         return $msg . ', postmap ran';
     }

@@ -99,8 +99,8 @@ final class Retry
         try {
             $this->sendmail->deliver('bounce+' . $m['public_id'] . '@' . $m['bounce_domain'], [$to], (string) $m['raw_message']);
         } catch (\Throwable $e) {
-            $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE id = ?", [substr($e->getMessage(), 0, 300), $stamp, $m['id']]);
-            return self::no('The mail server did not accept the message: ' . substr($e->getMessage(), 0, 200));
+            $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE id = ?", [mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 300, 'UTF-8'), $stamp, $m['id']]);
+            return self::no('The mail server did not accept the message: ' . mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 200, 'UTF-8'));
         }
         return ['ok' => true, 'message' => 'The message was handed back to the mail server. Its timeline updates when delivery is reported.'];
     }

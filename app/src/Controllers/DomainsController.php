@@ -68,7 +68,7 @@ final class DomainsController
         try {
             $out = $this->services->checkRunner()->runDomain($name);
         } catch (\Throwable $e) {
-            return $this->page->back($to, 'error', 'The checks could not finish: ' . substr($e->getMessage(), 0, 200));
+            return $this->page->back($to, 'error', 'The checks could not finish: ' . mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 200, 'UTF-8'));
         }
         $bad = count(array_filter($out['results'] ?? [], fn ($r) => $r->status === 'fail'));
         $text = 'Checked ' . count($out['results'] ?? []) . ' records. ' . ($bad === 0 ? 'None are failing.' : "$bad failing.")

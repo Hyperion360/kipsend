@@ -198,7 +198,7 @@ final class SendService
                 $this->db->query(
                     'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at, raw_message, spam_score, spam_rating, spam_categories)
                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                    [$pid, $domain['id'], $key['id'], $pid . '@' . $domainName, $fromEmail, $to, substr($subject, 0, 255),
+                    [$pid, $domain['id'], $key['id'], $pid . '@' . $domainName, $fromEmail, $to, mb_strcut($subject, 0, 255, 'UTF-8'),
                      $status, $detail, strlen($raw), $stamp, $stamp, $raw !== '' && strlen($raw) <= self::RAW_KEEP_BYTES ? $raw : null,
                      $content?->score, $content?->rating, $content === null ? null : json_encode((object) $content->categories)]
                 );
@@ -254,7 +254,7 @@ final class SendService
                     $this->transport->deliver($envelope, [$to], $raw);
                 }
             } catch (\Throwable $e) {
-                $failed[$pid] = substr($e->getMessage(), 0, 300);
+                $failed[$pid] = mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 300, 'UTF-8');
             }
             // Freed now, not when the next build replaces it, so two are never held at once.
             unset($raw);

@@ -432,4 +432,36 @@ final class SendTest extends TestCase
         $this->assertSame(404, $this->client->get('/v1/messages/' . $pid, [], $this->auth($other))->status);
         $this->assertSame(401, $this->client->get('/v1/messages/' . $pid)->status);
     }
+
+
+    public function test_get_message_returns_a_long_non_ascii_subject_cut_between_characters(): void
+    {
+        $pid = json_decode($this->send(['subject' => str_repeat('é', 200)])->body, true)['messages'][0]['id'];
+        $res = $this->client->get('/v1/messages/' . $pid, [], $this->auth());
+        $this->assertSame(200, $res->status);
+        $this->assertSame(str_repeat('é', 127), json_decode($res->body, true)['subject']);
+    }
+
+    public function test_get_message_stays_readable_when_a_stored_row_holds_broken_text(): void
+    {
+        $pid = json_decode($this->send()->body, true)['messages'][0]['id'];
+        $this->db->query('UPDATE messages SET subject = ?, detail = ? WHERE public_id = ?', ["caf\xC3", "bo\xEEte", $pid]);
+        $res = $this->client->get('/v1/messages/' . $pid, [], $this->auth());
+        $this->assertSame(200, $res->status);
+        $this->assertStringStartsWith('caf', json_decode($res->body, true)['subject']);
+    }
+
+    public function test_a_bounce_reply_that_is_not_utf8_is_stored_as_readable_text(): void
+    {
+        $pid = json_decode($this->send()->body, true)['messages'][0]['id'];
+        (new \App\Mail\Bounce\LogProcessor($this->db, $this->suppress))->process([[
+            'type' => 'outcome', 'qid' => 'q1', 'kind' => 'bounced', 'to' => null, 'orig_to' => null, 'dsn' => '5.1.1',
+            'reply' => "550 5.1.1 bo\xEEte inconnue", 'relay' => "mx.\xE9.test", 'ts' => gmdate('Y-m-d H:i:s'), 'public_id' => $pid, 'late' => true,
+        ]]);
+        $stored = $this->db->one('SELECT e.smtp_reply, e.relay, m.detail FROM message_events e JOIN messages m ON m.id = e.message_id WHERE m.public_id = ?', [$pid]);
+        foreach ($stored as $column => $text) {
+            $this->assertTrue(mb_check_encoding($text, 'UTF-8'), $column);
+        }
+        $this->assertStringStartsWith('550 5.1.1 bo', $stored['smtp_reply']);
+    }
 }
