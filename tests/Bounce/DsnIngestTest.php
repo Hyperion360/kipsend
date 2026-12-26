@@ -136,6 +136,17 @@ final class DsnIngestTest extends BounceTestCase
         $this->assertSame('delivered', $this->statusOf($pid), 'the delivery itself still happened');
     }
 
+    public function test_only_the_start_of_an_oversized_date_is_read(): void
+    {
+        $pid = $this->message(1, 'grumpy@yahoo.test', 'delivered');
+        // Reading a date is slow on a long run of signs: the whole of this one takes many seconds.
+        $date = 'Sat, 7 Nov 2026 09:00:00 +0000' . str_repeat(' ', 300) . str_repeat('+', 250_000);
+        $raw = preg_replace('/^Arrival-Date:.*$/m', 'Arrival-Date: ' . $date, $this->fixture('arf-abuse.eml', $pid, 'grumpy@yahoo.test'), 1, $n);
+        $this->assertSame(1, $n);
+        $this->assertSame('recorded', $this->ingest->handle($raw, 'x@y.test'));
+        $this->assertSame('2026-11-07 09:00:00', $this->db->one('SELECT event_at FROM message_events')['event_at']);
+    }
+
     public function test_arf_replaces_an_earlier_hard_bounce_reason_and_is_idempotent(): void
     {
         $pid = $this->message(1, 'grumpy@yahoo.test');

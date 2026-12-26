@@ -125,7 +125,8 @@ final class DsnIngest
 
     private static function when(?string $header): string
     {
-        $t = $header !== null ? strtotime($header) : false;
+        // Only the start: strtotime takes many seconds on a long run of signs, and anyone can send one.
+        $t = $header !== null ? strtotime(substr($header, 0, 200)) : false;
         return gmdate('Y-m-d H:i:s', $t === false ? time() : $t);
     }
 
