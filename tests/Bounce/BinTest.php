@@ -84,40 +84,51 @@ final class BinTest extends TestCase
 
     public function test_webhooks_exits_cleanly_on_sigint(): void
     {
-        if (!function_exists('pcntl_signal')) $this->markTestSkipped('pcntl not available');
-        $p = proc_open([$this->php, dirname(__DIR__, 2) . '/bin/kipsend-webhooks'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['KIP_DATA_DIR' => $this->dir, 'PATH' => getenv('PATH')]);
-        usleep(1_500_000);
-        proc_terminate($p, SIGINT);
-        $deadline = microtime(true) + 5;
-        do {
-            $status = proc_get_status($p);
-            if (!$status['running']) break;
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-        if ($status['running']) proc_terminate($p, SIGKILL);
-        $this->assertFalse($status['running'], 'daemon did not stop within 5 seconds');
-        $this->assertSame(0, $status['exitcode']);
-        proc_close($p);
+        $this->exec('kipsend-webhooks', ['--once']); // creates the schema
+        // Old enough to be purged, which the daemon does on its first pass.
+        $this->db()->exec("INSERT INTO webhook_events (public_id, event, payload, created_at, fanned_out_at) VALUES ('evt_old','webhook.test','{}','2000-01-01 00:00:00','2000-01-01 00:00:00')");
+        $this->assertStopsCleanly(['kipsend-webhooks'], SIGINT,
+            fn (): bool => (int) $this->db()->query('SELECT COUNT(*) FROM webhook_events')->fetchColumn() === 0);
     }
 
     public function test_logd_exits_cleanly_on_sigterm(): void
     {
-        if (!function_exists('pcntl_signal')) $this->markTestSkipped('pcntl not available');
+        $this->exec('kipsend-webhooks', ['--once']); // creates the schema
         $log = $this->dir . '/idle.log';
-        touch($log);
-        $p = proc_open([$this->php, dirname(__DIR__, 2) . '/bin/kipsend-logd', $log], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['KIP_DATA_DIR' => $this->dir, 'PATH' => getenv('PATH')]);
-        usleep(1_500_000);
-        proc_terminate($p, SIGTERM);
-        $deadline = microtime(true) + 5;
-        do {
-            $status = proc_get_status($p);
-            if (!$status['running']) break;
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-        $this->assertFalse($status['running'], 'daemon did not stop within 5 seconds');
-        $this->assertSame(0, $status['exitcode']);
-        proc_close($p);
-        @unlink($log);
+        file_put_contents($log, "Jan  1 00:00:00 mail postfix/qmgr[1]: nothing to record\n");
+        $this->assertStopsCleanly(['kipsend-logd', $log], SIGTERM,
+            fn (): bool => (int) $this->db()->query('SELECT COUNT(*) FROM log_offsets')->fetchColumn() === 1);
+    }
+
+    /**
+     * Signals a daemon once it has done its first piece of work, and expects a clean exit. Starting takes
+     * as long as the machine is busy, so a fixed wait can signal it before it is ready to be told to stop.
+     */
+    private function assertStopsCleanly(array $args, int $signal, callable $working): void
+    {
+        if (!function_exists('pcntl_signal')) $this->markTestSkipped('pcntl not available');
+        $cmd = array_merge([$this->php, dirname(__DIR__, 2) . '/bin/' . array_shift($args)], $args);
+        $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['KIP_DATA_DIR' => $this->dir, 'PATH' => getenv('PATH')]);
+        try {
+            $deadline = microtime(true) + 60;
+            while (!$working()) {
+                if (!proc_get_status($p)['running']) $this->fail('daemon ended early: ' . stream_get_contents($pipes[2]));
+                if (microtime(true) > $deadline) $this->fail('daemon never started work');
+                usleep(20_000);
+            }
+            proc_terminate($p, $signal);
+            $deadline = microtime(true) + 5;
+            do {
+                $status = proc_get_status($p);
+                if (!$status['running']) break;
+                usleep(100_000);
+            } while (microtime(true) < $deadline);
+            $this->assertFalse($status['running'], 'daemon did not stop within 5 seconds');
+            $this->assertSame(0, $status['exitcode']);
+        } finally {
+            if (proc_get_status($p)['running']) proc_terminate($p, SIGKILL);
+            proc_close($p);
+        }
     }
 
     public function test_ingest_bounce_exits_zero_on_garbage_and_on_a_forged_report(): void
