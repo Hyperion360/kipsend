@@ -60,9 +60,12 @@ final class CheckRunner
                     [$domainId, $r->name, $r->status, $r->message, $r->expected, $now]
                 );
             }
-            // MTA-STS can be switched off, and an upsert alone would leave its last verdict showing for good.
-            if ($domainId !== null && !in_array('mta_sts', array_column($results, 'name'), true)) {
-                $this->db->query('DELETE FROM dns_checks WHERE domain_id = ? AND "check" = ?', [$domainId, 'mta_sts']);
+            // MTA-STS can be switched off and a waiting DKIM key can be switched on. Either way the check stops
+            // being made, and an upsert alone would leave its last verdict showing for good.
+            if ($domainId !== null) {
+                foreach (array_diff(['mta_sts', 'dkim_next'], array_column($results, 'name')) as $gone) {
+                    $this->db->query('DELETE FROM dns_checks WHERE domain_id = ? AND "check" = ?', [$domainId, $gone]);
+                }
             }
         });
     }

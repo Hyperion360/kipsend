@@ -147,6 +147,14 @@ final class MtaStsTest extends DashboardTestCase
         }
     }
 
+    public function test_a_next_key_verdict_goes_once_no_key_is_waiting(): void
+    {
+        // Switched on from the command line, the key is no longer "next" but its old failure was still on file.
+        $this->db->query("INSERT INTO dns_checks (domain_id, \"check\", status, message, checked_at) VALUES (1, 'dkim_next', 'fail', 'x', '2026-11-01 00:00:00')");
+        $this->useServices([])->checkRunner()->runDomain('example.com');
+        $this->assertNull($this->db->one("SELECT 1 AS x FROM dns_checks WHERE domain_id = 1 AND \"check\" = 'dkim_next'"));
+    }
+
     public function test_the_old_row_disappears_once_the_flag_goes_off(): void
     {
         $this->db->query("INSERT INTO dns_checks (domain_id, \"check\", status, message, checked_at) VALUES (2, 'mta_sts', 'pass', 'x', '2026-11-01 00:00:00')");
