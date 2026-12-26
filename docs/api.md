@@ -103,7 +103,7 @@ A successful request returns `202 Accepted`. Accepted means queued, not delivere
 | `messages[].id` | The message id. Use it with `GET /v1/messages/{id}`. |
 | `messages[].to` | The recipient. |
 | `messages[].status` | `queued` (handed to the mail server), `accepted` (Azure mode: Azure took it), `suppressed` (skipped because the address is on the do-not-send list), or `failed` (could not be handed over). |
-| `messages[].reason` | Present when the status is `suppressed` (why the address is listed), or `failed` with `recipient_domain_invalid`. It is not set when the handoff itself fails; look the message up and read `detail`. |
+| `messages[].reason` | Present when the status is `suppressed` (why the address is listed), or `failed` with `recipient_domain_invalid`. It is not set when the handoff itself fails; look the message up and read `detail`. Do not resend a failed message automatically: through a relay provider it may have gone out anyway. |
 | `content` | Only for keys whose content policy is Warn or Block: `score`, `rating`, `categories`, `flagged`. See [content-scoring.md](content-scoring.md). |
 | `warnings` | A list of `{code, message}`. The only code today is `content_poor`, shown when the rating is Poor. |
 

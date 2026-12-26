@@ -76,7 +76,9 @@ and code, never on message. The web server in front of Kipsend can also answer 4
   jitter, with a maximum number of attempts. Exceptions are listed below.
 - 429 with no JSON code: retry with backoff.
 - 429 recipient_rate: too many messages to one address in the last hour. Retry much
-  later, not after a few seconds.
+  later, not after a few seconds. The default is 5 an hour. If this app sends many
+  messages to a single inbox, such as a contact form or admin alerts, tell the user
+  before you build it: only the server's operator can raise the limit.
 - 429 daily_limit or abuse_limit: these clear only after 00:00 UTC. Schedule the retry
   for after that; backoff in seconds is useless.
 - 429 warmup_limit: try again tomorrow.
