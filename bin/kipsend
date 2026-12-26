@@ -36,8 +36,7 @@ switch ($cmd) {
         $name = strtolower($a);
         $d = $db->one('SELECT id FROM domains WHERE name = ?', [$name]);
         if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
-        kipsendRunner($db, $config)->startSigning((int) $d['id']); // a domain that may send has to sign
-        $db->query("UPDATE domains SET status = 'active' WHERE name = ?", [$name]);
+        kipsendRunner($db, $config)->activate((int) $d['id']);
         echo "activated $name\n";
         break;
     case 'key:create':

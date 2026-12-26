@@ -33,6 +33,18 @@ final class CheckRunner
         return ['results' => $results, 'activated' => $activates];
     }
 
+    /**
+     * Activates a domain by hand, whatever its checks say. Signing goes on before the status
+     * flips: a domain that may send has to sign.
+     *
+     * @return bool false when there is no such domain
+     */
+    public function activate(int $domainId): bool
+    {
+        $this->startSigning($domainId);
+        return $this->db->query("UPDATE domains SET status = 'active' WHERE id = ?", [$domainId])->rowCount() === 1;
+    }
+
     /** A relay signs with its own keys, so only a server that delivers its own mail has one to switch on. */
     public function startSigning(int $domainId): void
     {
