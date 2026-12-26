@@ -19,7 +19,7 @@ $this->layout('layout');
         <td>
           <form method="post" action="/webhooks/<?= $h['active'] ? 'disable' : 'enable' ?>/<?= (int) $h['id'] ?>">
             <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-            <button aria-label="Turn <?= $h['active'] ? 'off' : 'on' ?> <?= $this->e($h['url']) ?>"><?= $h['active'] ? 'Turn Off' : 'Turn On' ?></button>
+            <button<?= $h['active'] ? ' class="ks-link-danger"' : '' ?> aria-label="Turn <?= $h['active'] ? 'off' : 'on' ?> <?= $this->e($h['url']) ?>"><?= $h['active'] ? 'Turn Off' : 'Turn On' ?></button>
           </form>
         </td>
         <td class="ks-wrap"><?= $this->e(implode(', ', $h['events'])) ?></td>

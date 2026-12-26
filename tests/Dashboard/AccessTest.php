@@ -115,6 +115,22 @@ final class AccessTest extends DashboardTestCase
         $this->assertStringContainsString('.ks-secret p.muted { color: inherit; }', (string) file_get_contents(dirname(__DIR__, 2) . '/public/style.css'));
     }
 
+    public function test_the_stylesheet_keeps_text_readable_and_rows_lined_up(): void
+    {
+        // Each of these was seen wrong in a browser. Nothing else reads the stylesheet.
+        $css = (string) file_get_contents(dirname(__DIR__, 2) . '/public/style.css');
+        $this->assertMatchesRegularExpression('~\[role=alert\]\s*\{\s*color: var\(--ks-danger\);~', $css, 'error text follows the theme');
+        foreach ([
+            '::placeholder { color: var(--muted); opacity: 1; }',
+            '.ks-panel form.ks-inline + p { margin-top: .75rem; }',
+            '.ks-tablewrap td > form:first-child, .ks-tablewrap td > details:first-child { margin-top: -.625rem; }',
+            '.ks-details .ks-tablewrap tbody th { white-space: nowrap; }',
+            'main.wide input[type=date] { height: 2.75rem; }',
+        ] as $rule) {
+            $this->assertStringContainsString($rule, $css);
+        }
+    }
+
     /** @return array<string, array{string,string}> */
     public static function unknownIds(): array
     {

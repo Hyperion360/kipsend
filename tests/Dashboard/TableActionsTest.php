@@ -16,4 +16,13 @@ final class TableActionsTest extends DashboardTestCase
             $this->assertMatchesRegularExpression('~<tr><th scope="col">[^<]+</th><th scope="col"><span class="ks-sr">Actions?</span></th>~', $head[0], $page);
         }
     }
+
+    public function test_only_the_button_that_turns_a_webhook_off_is_red(): void
+    {
+        $this->db->query("INSERT INTO webhooks (url, secret, events, active, created_at) VALUES ('https://on.example.com/hook', 'x', 'message.delivered', 1, '2026-12-01 00:00:00')");
+        $this->db->query("INSERT INTO webhooks (url, secret, events, active, created_at) VALUES ('https://off.example.com/hook', 'x', 'message.delivered', 0, '2026-12-01 00:00:00')");
+        $body = $this->ok($this->admin->get('/webhooks'));
+        $this->assertStringContainsString('<button class="ks-link-danger" aria-label="Turn off https://on.example.com/hook">', $body);
+        $this->assertStringContainsString('<button aria-label="Turn on https://off.example.com/hook">', $body);
+    }
 }
