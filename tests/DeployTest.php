@@ -1081,6 +1081,29 @@ final class DeployTest extends TestCase
         $this->assertSame(["edited by hand\n", "new\n"], [$kept, $live]);
     }
 
+    /** Copies kept by earlier installers have no .bak, so logrotate reads them and stops on the duplicate. */
+    public function testOldNamedLogrotateCopiesAreRenamedSoLogrotateSkipsThem(): void
+    {
+        $dir = $this->scratch();
+        file_put_contents("$dir/kipsend", "live\n");
+        file_put_contents("$dir/kipsend.kipsend-bak-20260101000000", "old\n");
+        file_put_contents("$dir/kipsend.kipsend-bak-20260202000000.bak", "already fine\n");
+        file_put_contents("$dir/nginx.kipsend-bak-20260101000000", "not ours\n");
+        $run = 'set -euo pipefail; note() { echo "$*"; }' . "\n" . $this->shellFunction('retire_old_backups')
+            . 'retire_old_backups ' . escapeshellarg($dir) . '; retire_old_backups ' . escapeshellarg($dir) . '; echo END';
+        $output = $this->bash($run);
+        $files = array_map('basename', glob("$dir/*"));
+        sort($files);
+        $moved = @file_get_contents("$dir/kipsend.kipsend-bak-20260101000000.bak");
+        $this->remove($dir);
+        $this->assertStringEndsWith("END\n", $output);
+        $this->assertSame(1, substr_count($output, 'kipsend.kipsend-bak-20260101000000'), $output);
+        $this->assertSame(['kipsend', 'kipsend.kipsend-bak-20260101000000.bak',
+            'kipsend.kipsend-bak-20260202000000.bak', 'nginx.kipsend-bak-20260101000000'], $files);
+        $this->assertSame("old\n", $moved);
+        $this->assertStringContainsString("\nretire_old_backups /etc/logrotate.d\n", $this->read('deploy/install.sh'));
+    }
+
     /** Pulls one column-0 shell function out of a deploy script. */
     private function shellFunction(string $name, string $file = 'deploy/install.sh'): string
     {

@@ -184,6 +184,17 @@ render() { # src dst mode owner:group
     note "wrote $dst"
 }
 
+# Installers before this one kept copies without .bak, and logrotate reads those too: the
+# repeated log paths make it stop with an error.
+retire_old_backups() { # retire_old_backups DIR
+    local f
+    for f in "$1"/kipsend.kipsend-bak-*; do
+        [[ -f $f && $f != *.bak ]] || continue
+        mv "$f" "$f.bak"
+        note "added .bak to $f so logrotate skips it"
+    done
+}
+
 # The MTA-STS policy site is enabled only while the feature is on and its certificate
 # exists: nginx -t fails on a site whose certificate is missing. The installer never runs
 # certbot; it prints the command.
@@ -472,6 +483,7 @@ for f in "$DEPLOY"/systemd/kipsend-*; do
     render "$f" "/etc/systemd/system/$(basename "$f")" 0644 root:root
 done
 systemctl daemon-reload
+retire_old_backups /etc/logrotate.d
 render "$DEPLOY/logrotate/kipsend" /etc/logrotate.d/kipsend 0644 root:root
 render "$DEPLOY/fail2ban/kipsend.local" /etc/fail2ban/jail.d/kipsend.local 0644 root:root
 
