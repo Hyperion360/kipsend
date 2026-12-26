@@ -94,6 +94,14 @@ final class SnsVerifierTest extends TestCase
         $this->assertFalse($fetched);
     }
 
+    public function test_every_shape_of_region_name_is_trusted(): void
+    {
+        foreach (['us-east-1', 'ap-southeast-2', 'us-gov-west-1', 'cn-north-1'] as $region) {
+            $suffix = str_starts_with($region, 'cn-') ? '.cn' : '';
+            $this->assertTrue(SnsVerifier::trustedCertUrl("https://sns.$region.amazonaws.com$suffix/x.pem"), $region);
+        }
+    }
+
     public static function hostileCertUrls(): array
     {
         return [
@@ -109,6 +117,8 @@ final class SnsVerifierTest extends TestCase
             'fragment' => ['https://sns.us-east-1.amazonaws.com/x.pem#f'],
             'trailing newline' => ["https://sns.us-east-1.amazonaws.com/x.pem\n"],
             'empty' => [''],
+            'bucket named sns' => ['https://sns.s3.amazonaws.com/x.pem'],
+            'regional bucket host' => ['https://sns.s3-us-west-2.amazonaws.com/x.pem'],
         ];
     }
 

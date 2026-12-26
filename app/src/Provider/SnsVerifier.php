@@ -23,7 +23,8 @@ final class SnsVerifier
         $p = parse_url($url);
         if (!is_array($p) || ($p['scheme'] ?? '') !== 'https') return false;
         if (isset($p['user']) || isset($p['pass']) || isset($p['port'])) return false;
-        return preg_match('/^sns\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$/D', strtolower($p['host'] ?? '')) === 1;
+        // Only a region name may follow 'sns.': 'sns.s3.amazonaws.com' is a storage bucket anyone could own.
+        return preg_match('/^sns\.[a-z]{2}(-[a-z]+)+-[0-9]+\.amazonaws\.com(\.cn)?$/D', strtolower($p['host'] ?? '')) === 1;
     }
 
     public static function trustedCertUrl(string $url): bool
