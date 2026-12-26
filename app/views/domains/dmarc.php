@@ -16,14 +16,14 @@ $d = $domain;
   <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="src-h">
     <table>
       <caption class="ks-sr">Messages per sending address for <?= $this->e($d['name']) ?></caption>
-      <thead><tr><th scope="col">Source address</th><th scope="col">Messages</th><th scope="col">Passed DKIM</th><th scope="col">Passed SPF</th></tr></thead>
+      <thead><tr><th scope="col">Source address</th><th scope="col" class="ks-num">Messages</th><th scope="col" class="ks-num">Passed DKIM</th><th scope="col" class="ks-num">Passed SPF</th></tr></thead>
       <tbody>
         <?php foreach ($sources as $s): ?>
         <tr>
           <th scope="row"><?= $this->e($s['source_ip']) ?></th>
-          <td><?= $this->e(Fmt::num($s['total'])) ?></td>
-          <td><?= $this->e(Fmt::num($s['dkim_pass'])) ?></td>
-          <td><?= $this->e(Fmt::num($s['spf_pass'])) ?></td>
+          <td class="ks-num"><?= $this->e(Fmt::num($s['total'])) ?></td>
+          <td class="ks-num"><?= $this->e(Fmt::num($s['dkim_pass'])) ?></td>
+          <td class="ks-num"><?= $this->e(Fmt::num($s['spf_pass'])) ?></td>
         </tr>
         <?php endforeach; ?>
       </tbody>
