@@ -13,6 +13,7 @@ smtp      inet  n       -       n       -       -       smtpd
 
 # Port 587: the legacy site's door. STARTTLS is required before AUTH, and only
 # authenticated clients may relay. The suppression map is checked first.
+# No spaces inside a value below: Postfix would read what follows as another argument.
 submission inet n       -       n       -       -       smtpd
   -o syslog_name=postfix/submission
   -o smtpd_tls_security_level=encrypt
@@ -22,7 +23,7 @@ submission inet n       -       n       -       -       smtpd
   -o smtpd_client_message_rate_limit=600
   -o smtpd_client_restrictions=permit_sasl_authenticated,reject
   -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
-  -o smtpd_recipient_restrictions=reject_non_fqdn_recipient,check_recipient_access hash:/etc/postfix/kipsend-suppressed,permit_sasl_authenticated,reject
+  -o smtpd_recipient_restrictions=reject_non_fqdn_recipient,check_recipient_access,hash:/etc/postfix/kipsend-suppressed,permit_sasl_authenticated,reject
   -o milter_macro_daemon_name=ORIGINATING
 # Optional (add to the submission lines above, indented): tie each login to the sender
 # addresses it may use. Needs a map you maintain.

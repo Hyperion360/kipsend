@@ -672,6 +672,31 @@ final class DeployTest extends TestCase
         }
     }
 
+    /**
+     * Postfix splits master.cf on white space, so a space inside an override makes a second argument
+     * and smtpd dies on every connection.
+     */
+    public function testEverySmtpdOverrideInMasterCfIsOneArgument(): void
+    {
+        $entries = [];
+        foreach (explode("\n", $this->read('deploy/postfix/master.cf')) as $line) {
+            if ($line === '' || str_starts_with(ltrim($line), '#')) continue;
+            if (ctype_space($line[0])) $entries[array_key_last($entries)] .= " $line";
+            else $entries[] = $line;
+        }
+        $checked = [];
+        foreach ($entries as $entry) {
+            $words = preg_split('/\s+/', trim($entry));
+            if ($words[7] !== 'smtpd') continue;
+            foreach (array_chunk(array_slice($words, 8), 2) as $pair) {
+                $this->assertSame('-o', $pair[0], "$words[0]: stray argument '$pair[0]'");
+                $this->assertMatchesRegularExpression('/^[a-z0-9_]+=/', $pair[1] ?? '', "$words[0]: -o needs name=value");
+            }
+            $checked[] = $words[0];
+        }
+        $this->assertSame(['smtp', 'submission'], $checked);
+    }
+
     /** The app owns the data folder. A link it plants must never steer what root creates or changes. */
     public function testTheInstallerWorksInsideTheDataFolderAsTheAppUser(): void
     {
