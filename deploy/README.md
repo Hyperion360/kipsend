@@ -71,11 +71,10 @@ domain listed, port 587 refuses every sender.
 
 ### Bounce domains are automatic
 
-Each sending domain has a bounce domain. The app's hourly job writes all of them, one per
-line, to `/var/lib/kipsend/postfix/kipsend-bounce-domains` (only well-formed host names).
-The helper checks each line again, rebuilds `/etc/postfix/bounce_domains`, runs `postmap`
-and reloads Postfix. After `kipsend domain:add`, the new bounce domain is accepted within
-the hour, or at once with `systemctl start kipsend-cron@hourly`. Its MX record is still
+Each sending domain has a bounce domain. The app writes all of them, one per line, to
+`/var/lib/kipsend/postfix/kipsend-bounce-domains` (only well-formed host names) whenever a
+domain is added, and again each hour. The helper checks each line again, rebuilds
+`/etc/postfix/bounce_domains`, runs `postmap` and reloads Postfix. Its MX record is still
 yours to publish. `KIPSEND_BOUNCE_DOMAINS` in the env file is an optional first-install seed.
 
 ### Getting the code onto the server

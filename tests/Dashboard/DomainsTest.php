@@ -89,6 +89,17 @@ final class DomainsTest extends DashboardTestCase
         $this->assertSame('', $listed());
     }
 
+    public function test_postfix_hears_at_once_about_a_new_domains_bounce_address(): void
+    {
+        $listed = fn () => (string) @file_get_contents($this->tmp . '/postfix/kipsend-bounce-domains');
+
+        $this->admin->postWithToken('/domains/add', ['name' => 'no spaces.com']);
+        $this->assertSame('', $listed(), 'a refused domain must not rewrite the list');
+
+        $this->admin->postWithToken('/domains/add', ['name' => 'shop.example.org']);
+        $this->assertStringContainsString("bounces.shop.example.org\n", $listed());
+    }
+
     public function test_a_bounce_domain_that_overlaps_another_domain_is_refused(): void
     {
         $count = fn () => (int) $this->db->one('SELECT COUNT(*) AS n FROM domains')['n'];

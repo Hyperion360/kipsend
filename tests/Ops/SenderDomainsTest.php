@@ -99,6 +99,8 @@ final class SenderDomainsTest extends OpsTestCase
 
         // A domain that is on but has no key signing yet, as after moving off a relay.
         $run('domain:add', 'old.example.org');
+        // Adding a domain also lists its bounce address, so reports for it are accepted at once.
+        $this->assertSame("bounces.old.example.org\n", file_get_contents("$data/postfix/kipsend-bounce-domains"));
         $run('dkim:generate', 'old.example.org', 'ks202611');
         (new \PDO("sqlite:$data/data.sqlite"))->exec("UPDATE domains SET status = 'active'");
         $this->assertStringContainsString('0 domains', $run('senders:sync'));

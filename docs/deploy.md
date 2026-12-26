@@ -197,9 +197,8 @@ figures as hints.
    signature. A domain whose checks all pass turns active without the second command. To
    rotate a key later, use the domain's page in the dashboard.
 7. Publish the bounce domain's MX and SPF records (see the table above). Nothing else is
-   needed on the server: the app's hourly job lists every domain's bounce domain, and the
-   root helper hands the list to Postfix. To do it right now instead of waiting for the
-   hour, run `systemctl start kipsend-cron@hourly`, then check with
+   needed on the server: the app lists the bounce domain when you add the domain (and again
+   each hour), and the root helper hands the list to Postfix. Check with
    `postmap -q bounces.example.com /etc/postfix/bounce_domains`.
 8. Turn everything on, then check:
 
@@ -563,8 +562,6 @@ then `systemctl start kipsend-apply`, and read `/etc/postfix/kipsend-senders`.
 
 Say these out loud to yourself before relying on the setup:
 
-- A new bounce domain reaches Postfix within the hour, not instantly (step 7 shows how to
-  speed it up).
 - Running the signer as `kipsend` through a systemd drop-in and the Postfix-to-signer socket
   permissions were written from the packages' documented behavior, not run on a live
   server. `verify.sh` checks the socket owner, its mode and that Postfix can open it.

@@ -28,6 +28,7 @@ switch ($cmd) {
         $name = App\Dashboard\DomainList::normalize($a);
         $error = (new App\Dashboard\DomainList($db))->register($a, $b);
         if ($error !== null) { fwrite(STDERR, $error . "\n"); exit(1); }
+        (new App\Ops\Services($db, $config))->bounceDomainsSync();
         echo "added $name (pending: run domain:activate $name when DNS is ready)\n";
         break;
     case 'domain:activate':

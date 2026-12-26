@@ -105,6 +105,8 @@ final class DomainsController
         $name = strtolower(trim($this->request->postStr('name')));
         $error = $this->list->register($name, $this->request->postStr('bounce_domain'));
         if ($error !== null) return $this->page->back('/domains', 'error', $error);
+        // Postfix refuses bounce reports for an address it has not heard of, so do not leave it to the hourly job.
+        $this->services->bounceDomainsSync();
         return $this->page->back('/domains', 'ok', "$name was added as pending. It sends nothing until you turn it on.");
     }
 
