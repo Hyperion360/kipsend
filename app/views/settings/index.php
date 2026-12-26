@@ -5,7 +5,7 @@ $this->layout('layout');
 $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3 => 'Crawling, one delivery every five minutes'];
 ?>
 <h1>Settings</h1>
-<p class="ks-lede">How healthy sending is right now, in plain words. Everything here is read-only except the two buttons that say so.</p>
+<p class="ks-lede">How healthy sending is right now, in plain words. Everything here is read-only except Resume and Run All Checks.</p>
 
 <section aria-labelledby="q-h" class="ks-panel">
   <h2 id="q-h">Mail Queue and Log</h2>

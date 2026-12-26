@@ -77,4 +77,10 @@ final class UiCopyTest extends DashboardTestCase
         $this->assertStringContainsString('<h1>Overview</h1>', $body);
         $this->assertStringContainsString('<title>Overview</title>', $body);
     }
+
+    public function test_settings_names_the_buttons_that_change_something(): void
+    {
+        $body = $this->ok($this->admin->get('/settings'));
+        $this->assertStringContainsString('Everything here is read-only except Resume and Run All Checks.', $body);
+    }
 }
