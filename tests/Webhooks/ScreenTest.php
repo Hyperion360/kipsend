@@ -79,6 +79,22 @@ final class ScreenTest extends WebhookTestCase
         $this->assertStringContainsString('HTTP 500', $list);
     }
 
+    public function test_a_delivery_state_has_the_same_colour_on_the_list_and_the_detail_page(): void
+    {
+        $this->hook();
+        $this->emitDelivered();
+        $this->answers = [['status' => 200, 'body' => 'ok', 'error' => null]];
+        $this->dispatcher->tick(1_800_000_000);
+        foreach (['delivered' => 'ok', 'failed' => 'warn', 'dead' => 'bad'] as $state => $tone) {
+            $this->db->query('UPDATE webhook_deliveries SET state = ?', [$state]);
+            foreach (['/webhooks', '/webhooks/show/1'] as $path) {
+                $this->assertMatchesRegularExpression('~ks-badge--' . $tone . '">(Delivered|Failed, retr[a-z]+|Dead)</span>~', $this->ok($this->admin->get($path)), "$state on $path");
+            }
+        }
+        $this->db->query("UPDATE webhook_deliveries SET state = 'pending'");
+        $this->assertStringContainsString('ks-badge--warn">Waiting</span>', $this->ok($this->admin->get('/webhooks/show/1')));
+    }
+
     public function test_the_buttons_switch_off_on_test_redeliver_and_delete(): void
     {
         $this->hook();

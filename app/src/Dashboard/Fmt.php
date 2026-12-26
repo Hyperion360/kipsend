@@ -39,6 +39,12 @@ final class Fmt
         };
     }
 
+    /** Badge tone for a webhook delivery: arrived, given up on, or still being tried. */
+    public static function deliveryTone(string $state): string
+    {
+        return match ($state) { 'delivered' => 'ok', 'dead' => 'bad', default => 'warn' };
+    }
+
     /** Badge tone for a content rating; the badge always carries the rating word and the number. */
     public static function ratingTone(?string $rating): string
     {

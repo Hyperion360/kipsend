@@ -3,6 +3,7 @@ namespace App\Ops;
 use App\Dns\{CheckRunner, DkimKeys, DomainChecker, Resolver, ServerChecker};
 use App\Mail\{BounceDomains, MtaSts, Sendmail, SuppressMap, Suppressions};
 use App\Ops\Postmaster\{Fetch, GooglePostmaster, Snds};
+use App\Support\Text;
 use Kip\Database;
 
 /**
@@ -158,7 +159,7 @@ final class Services
         if (!$needed) return $msg . ', postmap not needed';
         $r = ($this->deps['shell'] ?? Shell::run(...))([$bin, 'hash:' . $w['path']]);
         // Keep the flag on failure so the next run tries again.
-        if ($r['code'] !== 0) throw new \RuntimeException('postmap failed: ' . trim(mb_strcut(mb_scrub($r['out'], 'UTF-8'), 0, 300, 'UTF-8')));
+        if ($r['code'] !== 0) throw new \RuntimeException('postmap failed: ' . trim(Text::clip($r['out'], 300)));
         $settings->delete(SuppressMap::DIRTY_KEY);
         return $msg . ', postmap ran';
     }

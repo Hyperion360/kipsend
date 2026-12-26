@@ -3,7 +3,7 @@ namespace App\Controllers;
 use App\Dashboard\{MessageList, Page};
 use App\Mail\Retry;
 use App\Support\Input;
-use Kip\Http\{Request, Response};
+use Kip\Http\Request;
 use Kip\Routing\{Auth, Post};
 
 /** Message list with filters, and one message with its delivery events. Admins only. */
@@ -42,7 +42,7 @@ final class MessagesController
         if ($denied = $this->page->guard()) return $denied;
         $found = $this->messages->find($id);
         if ($found === null) {
-            return new Response($this->page->render('dashboard/missing', 'messages', 'Message Not Found', ['what' => 'message', 'back' => '/messages']), 404);
+            return $this->page->missing('message');
         }
         // In acs mode nothing can be retried through local Postfix, so the screen says so
         // instead of offering a working button.

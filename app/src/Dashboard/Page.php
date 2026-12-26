@@ -29,6 +29,12 @@ final class Page
         ]);
     }
 
+    /** The 404 for an ID that is not there. $what is the singular of the section: domain, message, webhook. */
+    public function missing(string $what): Response
+    {
+        return new Response($this->render('dashboard/missing', $what . 's', ucfirst($what) . ' Not Found', ['what' => $what, 'back' => '/' . $what . 's']), 404);
+    }
+
     /** Shown once on the next page, then gone. Never carried in a URL. */
     private function flash(string $kind, string $text): void
     {

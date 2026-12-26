@@ -115,6 +115,23 @@ final class AccessTest extends DashboardTestCase
         $this->assertStringContainsString('.ks-secret p.muted { color: inherit; }', (string) file_get_contents(dirname(__DIR__, 2) . '/public/style.css'));
     }
 
+    /** @return array<string, array{string,string}> */
+    public static function unknownIds(): array
+    {
+        return ['domain' => ['/domains/show/9999', 'domain'], 'message' => ['/messages/show/none', 'message'], 'webhook' => ['/webhooks/show/9999', 'webhook']];
+    }
+
+    #[DataProvider('unknownIds')]
+    public function test_an_unknown_id_gets_a_404_page_that_names_what_is_missing(string $path, string $what): void
+    {
+        $r = $this->admin->get($path);
+        $this->assertSame(404, $r->status);
+        $this->assertStringContainsString('<title>' . ucfirst($what) . ' Not Found</title>', $r->body);
+        $this->assertStringContainsString("There is no $what with that ID.", $r->body);
+        $this->assertStringContainsString("<a href=\"/{$what}s\" aria-current=\"page\">", $r->body);
+        $this->assertStringContainsString("<a href=\"/{$what}s\">Back to the list</a>", $r->body);
+    }
+
     /** `?q[]=x` hands PHP an array where text is expected; the pages treat it as empty. */
     public function test_a_list_where_text_is_expected_raises_no_warning(): void
     {

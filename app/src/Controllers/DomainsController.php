@@ -3,8 +3,8 @@ namespace App\Controllers;
 use App\Dashboard\{DmarcScreen, DomainDetail, DomainList, Page};
 use App\Dns\Records;
 use App\Ops\Services;
-use App\Support\Input;
-use Kip\Http\{Request, Response};
+use App\Support\{Input, Text};
+use Kip\Http\Request;
 use Kip\Routing\{Auth, Post};
 
 /** Sending domains: list, add (pending), switch on and off by hand, and a detail screen with DNS records, checks and DKIM rotation. Admins only. */
@@ -31,7 +31,7 @@ final class DomainsController
     {
         if ($denied = $this->page->guard()) return $denied;
         $found = $this->detail->find((int) $id);
-        if ($found === null) return $this->missing();
+        if ($found === null) return $this->page->missing('domain');
         $server = $this->services->server();
         return $this->page->render('domains/show', 'domains', $found['domain']['name'], $found + [
             'records' => Records::for($found['domain'], $found['keys'], $server['ip'], $server['helo'], $this->services->provider(), $this->services->mtaStsMode()),
@@ -45,7 +45,7 @@ final class DomainsController
         if ($denied = $this->page->guard()) return $denied;
         $after = substr(Input::str($this->request, 'after'), 0, 64);
         $found = $this->dmarcScreen->show((int) $id, $after);
-        if ($found === null) return $this->missing();
+        if ($found === null) return $this->page->missing('domain');
         $server = $this->services->server();
         $provider = $this->services->provider();
         // The DMARC row and, for a bounce domain elsewhere, the row that lets it take the reports.
@@ -69,7 +69,7 @@ final class DomainsController
         try {
             $out = $this->services->checkRunner()->runDomain($name);
         } catch (\Throwable $e) {
-            return $this->page->back($to, 'error', 'The checks could not finish: ' . mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 200, 'UTF-8'));
+            return $this->page->back($to, 'error', 'The checks could not finish: ' . Text::clip($e->getMessage(), 200));
         }
         $bad = count(array_filter($out['results'] ?? [], fn ($r) => $r->status === 'fail'));
         $text = 'Checked ' . count($out['results'] ?? []) . ' records. ' . ($bad === 0 ? 'None are failing.' : "$bad failing.")
@@ -91,11 +91,6 @@ final class DomainsController
         if ($denied = $this->page->guard()) return $denied;
         $r = $this->services->rotation()->activate((int) $id);
         return $this->page->back('/domains/show/' . (int) $id, $r['ok'] ? 'ok' : 'error', $r['message']);
-    }
-
-    private function missing(): Response
-    {
-        return new Response($this->page->render('dashboard/missing', 'domains', 'Domain Not Found', ['what' => 'domain', 'back' => '/domains']), 404);
     }
 
     private function nameOf(string $id): ?string

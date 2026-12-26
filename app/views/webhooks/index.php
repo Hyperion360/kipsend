@@ -21,7 +21,7 @@ $this->layout('layout');
         <td>
           <?php if ($h['last_state'] === null): ?><span class="muted">Nothing sent yet</span>
           <?php else: ?>
-          <span class="ks-badge ks-badge--<?= $h['last_state'] === 'delivered' ? 'ok' : ($h['last_state'] === 'dead' ? 'bad' : 'warn') ?>"><?= $this->e($h['last_state'] === 'failed' ? 'Failed, retrying' : Fmt::label($h['last_state'])) ?></span>
+          <span class="ks-badge ks-badge--<?= Fmt::deliveryTone($h['last_state']) ?>"><?= $this->e($h['last_state'] === 'failed' ? 'Failed, retrying' : Fmt::label($h['last_state'])) ?></span>
           <?= $h['last_code'] !== null ? 'HTTP ' . (int) $h['last_code'] : '' ?> <small class="muted"><?= $this->e((string) $h['last_at']) ?></small>
           <?php endif; ?>
         </td>

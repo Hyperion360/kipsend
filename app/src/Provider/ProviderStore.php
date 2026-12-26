@@ -1,5 +1,6 @@
 <?php // app/src/Provider/ProviderStore.php
 namespace App\Provider;
+use App\Support\Text;
 use Kip\Database;
 
 /** Small key/value memory for the setup page. Keys are fixed strings chosen by the callers. */
@@ -43,7 +44,7 @@ final class ProviderStore
         $this->db->query(
             'INSERT INTO provider_status (key, value, updated_at) VALUES (?,?,?)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
-            [$key, mb_strcut(mb_scrub($value, 'UTF-8'), 0, 500, 'UTF-8'), gmdate('Y-m-d H:i:s')]
+            [$key, Text::clip($value, 500), gmdate('Y-m-d H:i:s')]
         );
     }
 

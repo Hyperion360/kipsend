@@ -1,5 +1,6 @@
 <?php // app/src/Mail/Sendmail.php
 namespace App\Mail;
+use App\Support\Text;
 
 /**
  * Hands a finished message to the local MTA's sendmail binary. Postfix then
@@ -23,7 +24,7 @@ final class Sendmail implements Transport
         fclose($pipes[1]);
         fclose($pipes[2]);
         $code = proc_close($proc);
-        if ($code !== 0) throw new \RuntimeException('sendmail exited ' . $code . ($err !== '' ? ': ' . mb_strcut(mb_scrub($err, 'UTF-8'), 0, 300, 'UTF-8') : ''));
+        if ($code !== 0) throw new \RuntimeException('sendmail exited ' . $code . ($err !== '' ? ': ' . Text::clip($err, 300) : ''));
         return null;
     }
 }

@@ -561,6 +561,20 @@ final class SendServiceEdgeCasesTest extends TestCase
         return $bin;
     }
 
+    public function test_a_long_handoff_error_is_cut_by_bytes_without_splitting_a_character(): void
+    {
+        $bin = $this->failingSendmail('z' . str_repeat('é', 400));
+        $this->service($bin)->send($this->key(), $this->mail(['to' => ['a@dest.test']]));
+        // Sendmail keeps 300 bytes of what the program said, the stored row 300 of the whole reason.
+        $this->assertSame('sendmail exited 75: z' . str_repeat('é', 139), $this->db->one('SELECT detail FROM messages')['detail']);
+        try {
+            (new Sendmail($bin))->deliver('a@example.com', ['b@dest.test'], "Subject: x\r\n\r\n");
+            $this->fail('expected the hand-off to fail');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('sendmail exited 75: z' . str_repeat('é', 149), $e->getMessage());
+        }
+    }
+
     public function test_a_failed_handoff_marks_every_queued_row_failed_with_the_error_text_and_still_answers(): void
     {
         $out = $this->service($this->failingSendmail())->send($this->key(), $this->mail(['to' => ['a@dest.test', 'b@dest.test']]));

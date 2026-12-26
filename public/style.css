@@ -227,7 +227,6 @@ main.wide input.ks-narrow { width: 6rem; flex: none; }
 .ks-secret p.muted { color: inherit; }
 .ks-keytext { display: block; padding: .75rem; background: var(--ks-panel); font-size: 1.05rem; user-select: all; }
 .ks-panel .ks-keytext { background: var(--ks-wash); }   /* on a panel the panel color would hide the copy box */
-.ks-placeholder { border-style: dashed; }
 
 @media (max-width: 40rem) {
   .ks-panel { padding: 1rem; }
@@ -241,7 +240,6 @@ main.wide input.ks-narrow { width: 6rem; flex: none; }
 .ks-record .ks-facts { margin-bottom: .75rem; }
 .ks-panel .ks-inline { flex-wrap: wrap; margin-top: 1rem; }
 .ks-panel button[disabled] { opacity: .5; cursor: not-allowed; }
-.ks-state { margin: 0 0 1rem; }
 
 /* Skip link: off-screen until a keyboard user tabs to it, then plainly visible. */
 .ks-skip { position: absolute; left: 0.5rem; top: -4rem; padding: 0.5rem 0.75rem; background: Canvas; color: CanvasText; border: 2px solid var(--ks-accent); z-index: 10; }

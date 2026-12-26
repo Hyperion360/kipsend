@@ -2,6 +2,7 @@
 namespace App\Controllers;
 use App\Dashboard\{Page, SendingHealth};
 use App\Ops\Services;
+use App\Support\Text;
 use Kip\Http\Request;
 use Kip\Routing\{Auth, Post};
 
@@ -54,7 +55,7 @@ final class SettingsController
                 $lines[] = str_replace('_', ' ', $name) . ': ' . $job();
             } catch (\Throwable $e) {
                 $failed = true;
-                $lines[] = str_replace('_', ' ', $name) . ' failed: ' . mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 160, 'UTF-8');
+                $lines[] = str_replace('_', ' ', $name) . ' failed: ' . Text::clip($e->getMessage(), 160);
             }
         }
         return $this->page->back('/settings', $failed ? 'error' : 'ok', implode('. ', $lines) . '.');

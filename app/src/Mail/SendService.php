@@ -4,6 +4,7 @@ use App\Mail\Content\{ContentScore, ContentScorer, NullScorer};
 use App\Ops\WarmUp;
 use App\Webhooks\Emitter;
 use Kip\Database;
+use App\Support\Text;
 
 /**
  * The send path: validate, enforce the key's scope and daily limit, skip
@@ -256,7 +257,7 @@ final class SendService
                     $this->transport->deliver($envelope, [$to], $raw);
                 }
             } catch (\Throwable $e) {
-                $failed[$pid] = mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 300, 'UTF-8');
+                $failed[$pid] = Text::clip($e->getMessage(), 300);
             }
             // Freed now, not when the next build replaces it, so two are never held at once.
             unset($raw);

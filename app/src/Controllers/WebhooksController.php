@@ -21,7 +21,7 @@ final class WebhooksController
     {
         if ($denied = $this->page->guard()) return $denied;
         $found = $this->screen->show((int) $id);
-        if ($found === null) return $this->missing();
+        if ($found === null) return $this->page->missing('webhook');
         return $this->page->render('webhooks/show', 'webhooks', 'Webhook Detail', $found);
     }
 
@@ -56,7 +56,7 @@ final class WebhooksController
         // Read first: once the secret changes, nothing that can fail should stand between it and the screen.
         $row = $this->db->one('SELECT w.url, w.events, d.name AS domain FROM webhooks w LEFT JOIN domains d ON d.id = w.domain_id WHERE w.id = ?', [(int) $id]);
         $secret = $row === null ? null : $this->registry->rotate((int) $id);
-        if ($secret === null) return $this->missing();
+        if ($secret === null) return $this->page->missing('webhook');
         $html = $this->page->render('webhooks/created', 'webhooks', 'New Signing Secret', [
             'id' => (int) $id, 'secret' => $secret, 'url' => $row['url'],
             'events' => explode(',', $row['events']), 'domain' => $row['domain'], 'rotated' => true,
@@ -88,7 +88,7 @@ final class WebhooksController
     public function test(string $id = ''): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        if (!$this->registry->sendTest((int) $id)) return $this->missing();
+        if (!$this->registry->sendTest((int) $id)) return $this->page->missing('webhook');
         return $this->page->back('/webhooks/show/' . (int) $id, 'ok', 'A test event is queued. It is sent within a few seconds; reload to see the result.');
     }
 
@@ -97,19 +97,14 @@ final class WebhooksController
     {
         if ($denied = $this->page->guard()) return $denied;
         $hook = $this->registry->redeliver((int) $id);
-        if ($hook === null) return $this->missing();
+        if ($hook === null) return $this->page->missing('webhook');
         return $this->page->back('/webhooks/show/' . $hook, 'ok', 'The event is queued to be sent again. Reload in a few seconds to see the result.');
     }
 
     private function toggle(int $id, bool $on): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        if (!$this->registry->setActive($id, $on)) return $this->missing();
+        if (!$this->registry->setActive($id, $on)) return $this->page->missing('webhook');
         return $this->page->back('/webhooks', 'ok', $on ? 'The webhook is on.' : 'The webhook is off. Events that happen while it is off are not sent to it later.');
-    }
-
-    private function missing(): Response
-    {
-        return new Response($this->page->render('dashboard/missing', 'webhooks', 'Webhook Not Found', ['what' => 'webhook', 'back' => '/webhooks']), 404);
     }
 }

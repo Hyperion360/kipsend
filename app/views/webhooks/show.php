@@ -52,11 +52,10 @@ $h = $hook;
       <thead><tr><th scope="col">Event</th><th scope="col">Result</th><th scope="col">HTTP</th><th scope="col" class="ks-num">Time</th><th scope="col">What the endpoint said</th><th scope="col">Tried (UTC)</th><th scope="col"><span class="ks-sr">Redeliver</span></th></tr></thead>
       <tbody>
         <?php foreach ($deliveries as $d):
-          $tone = match ($d['state']) { 'delivered' => 'ok', 'dead' => 'bad', default => 'warn' };
           $label = match ($d['state']) { 'failed' => 'Failed, retried', 'pending' => 'Waiting', default => Fmt::label($d['state']) }; ?>
         <tr>
           <th scope="row" class="ks-wrap"><code><?= $this->e($d['d_event']) ?></code><br><small class="muted">attempt <?= (int) $d['attempt'] ?></small></th>
-          <td><span class="ks-badge ks-badge--<?= $tone ?>"><?= $this->e($label) ?></span><?php if ($d['state'] === 'pending'): ?><br><small class="muted">due <?= $this->e($d['next_attempt_at']) ?></small><?php endif; ?></td>
+          <td><span class="ks-badge ks-badge--<?= Fmt::deliveryTone($d['state']) ?>"><?= $this->e($label) ?></span><?php if ($d['state'] === 'pending'): ?><br><small class="muted">due <?= $this->e($d['next_attempt_at']) ?></small><?php endif; ?></td>
           <td><?= $d['status_code'] === null ? '<span class="muted">None</span>' : (int) $d['status_code'] ?></td>
           <td class="ks-num"><?= $d['duration_ms'] === null ? '' : Fmt::num($d['duration_ms']) . ' ms' ?></td>
           <td class="ks-wrap"><?= $this->e((string) ($d['error'] ?? '')) ?><?= $d['error'] !== null && $d['response_excerpt'] !== null ? '<br>' : '' ?><?= $d['response_excerpt'] === null ? '' : '<small class="muted">' . $this->e($d['response_excerpt']) . '</small>' ?></td>

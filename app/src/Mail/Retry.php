@@ -2,6 +2,7 @@
 namespace App\Mail;
 use App\Ops\WarmUp;
 use Kip\Database;
+use App\Support\Text;
 
 /**
  * Hands the stored copy of a failed message back to Postfix for the same
@@ -103,11 +104,11 @@ final class Retry
         try {
             $this->sendmail->deliver(MessageId::bounceAddress($m['public_id'], $m['bounce_domain']), [$to], (string) $m['raw_message']);
         } catch (\Throwable $e) {
-            $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE id = ?", [mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 300, 'UTF-8'), $stamp, $m['id']]);
+            $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE id = ?", [Text::clip($e->getMessage(), 300), $stamp, $m['id']]);
             // Give the slot back only for an older message. One created today has just dropped out of
             // the count as 'failed', and the slot stands for the send that did leave earlier.
             if ($m['created_at'] < gmdate('Y-m-d 00:00:00', $now)) WarmUp::countRetry($this->db, $now, -1);
-            return self::no('The mail server did not accept the message: ' . mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 200, 'UTF-8'));
+            return self::no('The mail server did not accept the message: ' . Text::clip($e->getMessage(), 200));
         }
         return ['ok' => true, 'message' => 'The message was handed back to the mail server. Its timeline updates when delivery is reported.'];
     }
