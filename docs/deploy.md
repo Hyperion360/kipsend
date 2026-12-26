@@ -209,8 +209,9 @@ figures as hints.
    sudo ./deploy/verify.sh --send-test hello@example.com
    ```
 
-   `--start` refuses to run without a certificate. The test message goes to the local
-   mailbox of root and proves signing works. A line starting FAIL tells you what to fix.
+   `--start` refuses to run without a certificate. The test message is addressed to root,
+   so it goes to your alert address when one is set. The check reads the mail log to
+   confirm the message was signed. A line starting FAIL tells you what to fix.
 
 ## MTA-STS (Optional)
 

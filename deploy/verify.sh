@@ -4,9 +4,9 @@
 #   sudo ./deploy/verify.sh
 #   sudo ./deploy/verify.sh --send-test sender@yourdomain.com
 #
-# --send-test is the one thing that is not read-only: it hands one message to the local
-# mailbox of root through the app's own sender, then checks it was signed. Run it only
-# after a domain and key are active.
+# --send-test is the one thing that is not read-only: it hands one message for root through
+# the app's own sender, then checks in the mail log that it was signed. Root's mail goes to
+# the alert address when one is set. Run it only after a domain and key are active.
 # A && pass || fail is deliberate below: pass and fail only print.
 # shellcheck disable=SC2015
 set -uo pipefail
@@ -240,6 +240,19 @@ if grep -qx 'nameserver 127.0.0.1' /etc/resolv.conf; then pass "the system resol
 # and every blocklist check would silently read "clear".
 if grep -q '^127\.' <<<"$(dig +short +time=3 +tries=1 @127.0.0.1 2.0.0.127.bl.spamcop.net A)"; then pass "SpamCop test entry resolves (blocklist lookups work)"; else warn "SpamCop test entry did not resolve; blocklist checks may be unreliable"; fi
 
+# Followed through the log: root's mail may be forwarded off the machine, so there may be no local copy.
+check_test_signature() { # check_test_signature STAMP LOG
+    local qid
+    qid=$(grep -F "message-id=<$1@verify.local>" "$2" 2>/dev/null | sed -n '1s/.*: \([0-9A-Za-z]\{6,\}\): message-id=.*/\1/p')
+    if [[ -z $qid ]]; then
+        warn "message not in $2 yet; check: mailq and $2"
+    elif grep -qF "$qid: DKIM-Signature field added" "$2"; then
+        pass "test message was DKIM signed"
+    else
+        fail "test message was not DKIM signed"
+    fi
+}
+
 if [[ -n $SEND_FROM ]]; then
     echo "== Test message (sends one local email)"
     stamp="verify-$(date +%s)"
@@ -251,11 +264,7 @@ if [[ -n $SEND_FROM ]]; then
     '"; then
         pass "app handed the message to Postfix"
         sleep 6
-        if [[ -f /var/mail/root ]] && grep -q "$stamp" /var/mail/root; then
-            if grep -q '^DKIM-Signature:' /var/mail/root; then pass "message arrived and carries a DKIM-Signature"; else fail "message arrived without a DKIM-Signature"; fi
-        else
-            warn "message not in /var/mail/root yet; check: mailq and /var/log/mail.log"
-        fi
+        check_test_signature "$stamp" /var/log/mail.log
     else
         fail "the app could not send the test message (see /var/log/mail.log)"
     fi
