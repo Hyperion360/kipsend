@@ -62,6 +62,16 @@ final class WarmUpTest extends OpsTestCase
         $this->assertSame(10, $w->cap());
     }
 
+    public function test_an_unhealthy_day_at_the_floor_does_not_say_the_cap_was_lowered(): void
+    {
+        $this->day(50, 5);
+        $r = $this->warm()->advance();
+        $this->assertSame('held', $r['action']);
+        $this->assertSame(50, $r['cap']);
+        $this->assertStringContainsString('stays at 50', $r['detail']);
+        $this->assertSame('warn', $this->db->one("SELECT state FROM alerts WHERE \"key\" = 'warmup'")['state']);
+    }
+
     public function test_a_low_use_day_holds_the_cap(): void
     {
         $this->day(39); // under 80 percent of 50

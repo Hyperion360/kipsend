@@ -107,11 +107,15 @@ final class WarmUp
         $complaint = $m['sends'] > 0 ? $m['complaints'] / $m['sends'] : 0.0;
         $used = $m['sends'] / max(1, $cap);
 
-        if ($m['sends'] > 0 && ($bounce >= self::HEALTHY_BOUNCE || $complaint >= self::HEALTHY_COMPLAINT)) {
+        $unhealthy = $m['sends'] > 0 && ($bounce >= self::HEALTHY_BOUNCE || $complaint >= self::HEALTHY_COMPLAINT);
+        if ($unhealthy) {
             // An operator may set a cap outside start..max; neither rule may move it the wrong way.
             $new = min($cap, max($this->start, intdiv($cap, 2)));
-            $action = 'lowered';
-            $detail = sprintf('%s was unhealthy (%d of %d bounced, %d spam reports), so the daily cap goes from %d to %d.', $day, $m['bounces'], $m['sends'], $m['complaints'], $cap, $new);
+            $action = $new < $cap ? 'lowered' : 'held';
+            $seen = sprintf('%s was unhealthy (%d of %d bounced, %d spam reports)', $day, $m['bounces'], $m['sends'], $m['complaints']);
+            $detail = $new < $cap
+                ? "$seen, so the daily cap goes from $cap to $new."
+                : "$seen. The daily cap stays at $cap, which is already at or below the start value of {$this->start}.";
         } elseif ($used >= self::USE_NEEDED) {
             $new = max($cap, min($this->max, $cap * 2));
             $action = $new > $cap ? 'raised' : 'held';
@@ -126,7 +130,8 @@ final class WarmUp
         $this->settings->set('warmup_cap', (string) $new, $now);
         $this->settings->set('warmup_last_day', $day, $now);
         $this->settings->set('warmup_last_action', $detail, $now);
-        $this->alerts?->report('warmup', $action === 'lowered' ? Alerts::WARN : Alerts::OK, 'Daily sending cap was lowered', $detail);
+        $title = $unhealthy && $action === 'held' ? 'Sending had an unhealthy day' : 'Daily sending cap was lowered';
+        $this->alerts?->report('warmup', $unhealthy ? Alerts::WARN : Alerts::OK, $title, $detail);
         return ['action' => $action, 'cap' => $new, 'day' => $day, 'detail' => $detail];
     }
 }
