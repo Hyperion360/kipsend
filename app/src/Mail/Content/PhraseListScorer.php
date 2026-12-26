@@ -56,7 +56,8 @@ final class PhraseListScorer implements ContentScorer
     /** Markup removed so tags and attributes are never matched, entities decoded, whitespace folded. */
     public static function plain(string $html): string
     {
-        $html = preg_replace('~<(script|style)\b[^>]*>.*?</\1\s*>~is', ' ', $html) ?? $html;
+        // An unclosed block runs to the end, as in a browser. Without that branch every opener rescans the whole rest.
+        $html = preg_replace('~<(script|style)\b[^>]*>(?:.*?</\1\s*>|.*\z)~is', ' ', $html) ?? $html;
         $html = preg_replace('~<[^>]*>~', ' ', $html) ?? $html;
         $html = html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         return trim(preg_replace('/\s+/u', ' ', $html) ?? $html);

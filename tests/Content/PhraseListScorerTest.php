@@ -122,6 +122,20 @@ final class PhraseListScorerTest extends TestCase
         $this->assertStringNotContainsString($this->file, $this->warnings[0], 'the warning does not leak the path');
     }
 
+    public function test_an_unclosed_script_or_style_swallows_the_rest_as_a_browser_does(): void
+    {
+        $this->assertSame('hi', PhraseListScorer::plain('<p>hi</p><script>var a = "gold coins";'));
+        $this->assertSame('a b', PhraseListScorer::plain('a<style>p{}</style>b<style>p{color:red}'));
+    }
+
+    public function test_many_unclosed_tags_are_stripped_quickly(): void
+    {
+        $html = str_repeat('<script>', 5_000) . str_repeat('<style>', 5_000);
+        $started = microtime(true);
+        $this->assertSame('', PhraseListScorer::plain($html));
+        $this->assertLessThan(1.0, microtime(true) - $started);
+    }
+
     public function test_the_score_object_rejects_nonsense(): void
     {
         $this->expectException(\InvalidArgumentException::class);
