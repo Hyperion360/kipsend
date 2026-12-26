@@ -13,7 +13,7 @@ $verdict = fn (string $check) => $check === '' ? null : ($checks[$check] ?? $ser
 ?>
 <p class="ks-crumb"><a href="/domains">Domains</a> / <span><?= $this->e($d['name']) ?></span></p>
 <h1><?= $this->e($d['name']) ?></h1>
-<p><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::label($d['status'])) ?></span>
+<p><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::domainState($d['status'])) ?></span>
   <?php if ($d['paused_at']): ?><span class="ks-badge ks-badge--bad">Paused</span> <span class="muted"><?= $this->e($d['paused_reason'] ?? '') ?></span><?php endif; ?></p>
 <p><a class="ks-standalone" href="/domains/dmarc/<?= $id ?>">DMARC reports</a></p>
 

@@ -105,7 +105,7 @@ final class DomainsController
         $name = strtolower(trim($this->request->postStr('name')));
         $error = $this->list->register($name, $this->request->postStr('bounce_domain'));
         if ($error !== null) return $this->page->back('/domains', 'error', $error);
-        return $this->page->back('/domains', 'ok', "$name was added as pending. It sends nothing until you activate it.");
+        return $this->page->back('/domains', 'ok', "$name was added as pending. It sends nothing until you turn it on.");
     }
 
     #[Post]
@@ -117,7 +117,7 @@ final class DomainsController
     #[Post]
     public function deactivate(string $id = ''): mixed
     {
-        return $this->setStatus($id, 'disabled', 'is disabled and sends nothing');
+        return $this->setStatus($id, 'disabled', 'is off and sends nothing');
     }
 
     private function setStatus(string $id, string $status, string $says): mixed

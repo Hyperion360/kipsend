@@ -56,6 +56,13 @@ final class DomainsTest extends DashboardTestCase
         $this->assertSame('active', $this->db->one('SELECT status FROM domains WHERE id = 2')['status']);
     }
 
+    public function test_a_domain_is_turned_on_and_off_in_the_same_words_as_a_webhook(): void
+    {
+        $page = $this->ok($this->admin->get('/domains'));
+        $this->assertStringContainsString('aria-label="Turn off example.com">Turn Off</button>', $page);
+        $this->assertStringContainsString('aria-label="Turn on newsletter.test">Turn On</button>', $page);
+    }
+
     public function test_activate_and_deactivate(): void
     {
         (new \App\Dns\DkimKeys($this->db, $this->tmp . '/dkim'))->generate(2, 'newsletter.test', 'ks202611');
@@ -63,7 +70,9 @@ final class DomainsTest extends DashboardTestCase
         $this->assertSame('active', $this->db->one('SELECT status FROM domains WHERE id = 2')['status']);
         $this->admin->postWithToken('/domains/deactivate/1');
         $this->assertSame('disabled', $this->db->one('SELECT status FROM domains WHERE id = 1')['status']);
-        $this->assertStringContainsString('Disabled', $this->ok($this->admin->get('/domains')));
+        $page = $this->ok($this->admin->get('/domains'));
+        $this->assertStringContainsString('The domain is off and sends nothing.', $page);
+        $this->assertStringContainsString('>Off</span>', $page);
         $this->admin->postWithToken('/domains/activate/99');
         $this->assertStringContainsString('no longer exists', $this->ok($this->admin->get('/domains')));
     }

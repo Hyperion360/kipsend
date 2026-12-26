@@ -31,6 +31,12 @@ final class Fmt
         return self::CHECKS[$s ?? ''] ?? ucfirst(str_replace('_', ' ', $s ?? ''));
     }
 
+    /** A domain's state, in the words its buttons use: a disabled one is "Off". */
+    public static function domainState(string $status): string
+    {
+        return $status === 'disabled' ? 'Off' : self::label($status);
+    }
+
     /** Badge tone for a message status. The tone is a hint; the badge always carries the word too. */
     public static function tone(string $status): string
     {

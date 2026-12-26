@@ -19,10 +19,10 @@ $this->layout('layout');
         <td>
           <form method="post" action="/domains/<?= $d['status'] === 'active' ? 'deactivate' : 'activate' ?>/<?= (int) $d['id'] ?>">
             <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-            <button class="<?= $d['status'] === 'active' ? 'ks-link-danger' : '' ?>" aria-label="<?= $d['status'] === 'active' ? 'Deactivate' : 'Activate' ?> <?= $this->e($d['name']) ?>"><?= $d['status'] === 'active' ? 'Deactivate' : 'Activate' ?></button>
+            <button class="<?= $d['status'] === 'active' ? 'ks-link-danger' : '' ?>" aria-label="<?= $d['status'] === 'active' ? 'Turn off' : 'Turn on' ?> <?= $this->e($d['name']) ?>"><?= $d['status'] === 'active' ? 'Turn Off' : 'Turn On' ?></button>
           </form>
         </td>
-        <td><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::label($d['status'])) ?></span></td>
+        <td><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::domainState($d['status'])) ?></span></td>
         <?php [$dnsWord, $dnsTone] = Fmt::check($d['dns_status']); ?>
         <td><a href="/domains/show/<?= (int) $d['id'] ?>"><span class="ks-badge ks-badge--<?= $dnsTone ?>"><?= $this->e($dnsWord) ?></span><span class="ks-sr"> DNS checks for <?= $this->e($d['name']) ?></span></a></td>
         <td><code><?= $this->e($d['bounce_domain']) ?></code></td>
