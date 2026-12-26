@@ -10,6 +10,8 @@ final class SuppressionList
     public const MAX_IMPORT_BYTES = 2_000_000;
     public const MAX_IMPORT_LINES = 20000;
     private const COLUMNS = ['email', 'reason', 'source', 'dsn', 'detail', 'created_at', 'expires_at'];
+    /** A cell the export prefixes with a quote, and the import takes one quote off again. */
+    private const FORMULA = '[=+\-@\t\r]';
 
     public function __construct(private Database $db, private Suppressions $suppressions) {}
 
@@ -38,7 +40,7 @@ final class SuppressionList
         $stmt = $this->db->query('SELECT ' . implode(', ', self::COLUMNS) . ' FROM suppressions ORDER BY email');
         while (($r = $stmt->fetch(\PDO::FETCH_NUM)) !== false) {
             // A cell starting with = + - @ would run as a formula in a spreadsheet; the quote defuses it.
-            fputcsv($out, array_map(fn ($v) => $v !== null && preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'" . $v : $v, $r), ',', '"', '');
+            fputcsv($out, array_map(fn ($v) => $v !== null && preg_match("/^'*" . self::FORMULA . '/', (string) $v) ? "'" . $v : $v, $r), ',', '"', '');
         }
         fflush($out);
         $size = (int) (fstat($out)['size'] ?? 0);
@@ -63,7 +65,8 @@ final class SuppressionList
         $n = 0;
         foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $i => $line) {
             if (trim($line) === '') continue;
-            $cells = str_getcsv($line, ',', '"', '');
+            // +tag@ and -name@ are real addresses, so the export's quote has to come off.
+            $cells = array_map(fn ($c) => preg_match("/^'+" . self::FORMULA . '/', (string) $c) ? substr((string) $c, 1) : $c, str_getcsv($line, ',', '"', ''));
             if ($n === 0) { // only the first non-empty line may be a header
                 $names = array_map(fn ($c) => strtolower(trim((string) $c)), $cells);
                 if (in_array('email', $names, true)) {

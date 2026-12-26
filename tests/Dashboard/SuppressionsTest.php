@@ -114,6 +114,18 @@ final class SuppressionsTest extends DashboardTestCase
         $this->assertSame(['hard_bounce', '5.1.1', '550 gone', 'import'], array_values($row));
     }
 
+    public function test_an_address_the_export_had_to_quote_imports_as_itself(): void
+    {
+        $s = new Suppressions($this->db);
+        foreach (['+tag@dest.test', '-dash@dest.test', '=eq@dest.test', "'=quoted@dest.test"] as $email) $s->addPermanent($email, 'complaint', 'arf', null, '-550 gone');
+        $before = $this->emails();
+        $csv = $this->admin->get('/suppressions/export')->body;
+        $this->db->query('DELETE FROM suppressions');
+        $this->flashAfter($this->upload($csv));
+        $this->assertSame($before, $this->emails());
+        $this->assertSame(['-550 gone'], array_values(array_unique(array_column($this->db->all('SELECT detail FROM suppressions'), 'detail'))));
+    }
+
     public function test_import_without_a_file_or_with_an_oversized_one_is_refused(): void
     {
         $this->assertStringContainsString('Choose a CSV file', $this->flashAfter($this->admin->postWithToken('/suppressions/import')));
