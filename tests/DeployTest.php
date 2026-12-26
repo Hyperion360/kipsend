@@ -712,6 +712,16 @@ final class DeployTest extends TestCase
             $this->assertStringNotContainsString('POSTMAP', $out);
             $this->assertStringNotContainsString('CURL', $out);
         }
+        // A refused list is reported once. It is not also an empty one.
+        foreach ([["bounces.example.com\n", true], ["/etc/shadow secret\n", false]] as [$refused, $linked]) {
+            foreach ([$this->runVerifyBounceMap($refused, $linked), $this->runVerifyMtaSts($good, domains: $refused, linked: $linked)] as $out) {
+                $this->assertStringContainsString('FAIL', $out);
+                $this->assertStringNotContainsString('no bounce domains', $out);
+            }
+        }
+        foreach ([$this->runVerifyBounceMap(''), $this->runVerifyMtaSts($good, domains: '')] as $out) {
+            $this->assertStringContainsString('no bounce domains', $out);
+        }
     }
 
     public function testVerifyChecksEveryPolicyUrlAndTheMailServerCertificate(): void

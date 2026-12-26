@@ -52,22 +52,24 @@ check_postfix() {
 read_bounce_list() {
     local host_re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' bd bad=0
     BOUNCE_NAMES=()
+    BOUNCE_REFUSED=0
     [[ -e $BOUNCE_LIST || -L $BOUNCE_LIST ]] || return 0
     if [[ ! -f $BOUNCE_LIST || -L $BOUNCE_LIST || -L ${BOUNCE_LIST%/*} ]]; then
         fail "$BOUNCE_LIST is not a plain file in a real folder, so it was not read"
+        BOUNCE_REFUSED=1
         return 0
     fi
     while read -r bd; do
         [[ -n $bd ]] || continue
         if [[ $bd =~ $host_re ]]; then BOUNCE_NAMES+=("$bd"); else bad=$((bad + 1)); fi
     done <"$BOUNCE_LIST"
-    ((bad == 0)) || fail "$bad line(s) in $BOUNCE_LIST are not host names and were skipped"
+    if ((bad)); then fail "$bad line(s) in $BOUNCE_LIST are not host names and were skipped"; BOUNCE_REFUSED=1; fi
 }
 
 check_bounce_map() {
     local bd
     if ((${#BOUNCE_NAMES[@]} == 0)); then
-        warn "no bounce domains listed yet (the app writes the list hourly once a domain exists)"
+        ((BOUNCE_REFUSED)) || warn "no bounce domains listed yet (the app writes the list hourly once a domain exists)"
         return 0
     fi
     for bd in "${BOUNCE_NAMES[@]}"; do
@@ -93,7 +95,7 @@ check_mta_sts() { # check_mta_sts MODE MAX_AGE MX
                 fail "$url does not answer 200 with mode $mode, mx $mx, max_age $age (re-run install.sh)"
             fi
         done
-    else
+    elif ((!BOUNCE_REFUSED)); then
         warn "MTA-STS is on but no bounce domains are listed yet, so no policy URL was checked"
     fi
     if timeout 15 openssl s_client -connect 127.0.0.1:25 -starttls smtp -servername "$mx" -verify_hostname "$mx" -verify_return_error </dev/null >/dev/null 2>&1; then
