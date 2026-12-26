@@ -17,7 +17,7 @@ final class Sendmail implements Transport
         $cmd = [$this->binary, '-i', '-f', $envelopeFrom, '--', ...$recipients];
         $proc = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($proc)) throw new \RuntimeException('could not start sendmail');
-        fwrite($pipes[0], $raw);
+        @fwrite($pipes[0], $raw); // a sendmail that stops reading is reported below, by its exit code
         fclose($pipes[0]);
         $err = trim((string) stream_get_contents($pipes[2]));
         stream_get_contents($pipes[1]);

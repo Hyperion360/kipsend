@@ -13,6 +13,31 @@ final class TransportSeamTest extends TestCase
         $this->assertNull((new \App\Mail\Sendmail('/usr/bin/true'))->deliver('a@b.test', ['c@d.test'], "Subject: x\r\n\r\nbody"));
     }
 
+    /** Postfix's sendmail can refuse before reading the message. Its own error is the report, not the broken pipe. */
+    public function testASendmailThatRefusesWithoutReadingReportsItsOwnErrorAndNothingElse(): void
+    {
+        $bin = tempnam(sys_get_temp_dir(), 'ks-sendmail-');
+        file_put_contents($bin, "#!/bin/sh\nexec 0<&-\necho 'not allowed' >&2\nexit 77\n");
+        chmod($bin, 0700);
+        $notices = [];
+        $was = error_reporting(E_ALL); // so that only a notice the code itself silences goes unrecorded
+        set_error_handler(function (int $level, string $message) use (&$notices): bool {
+            if (error_reporting() & $level) $notices[] = $message;
+            return true;
+        });
+        try {
+            (new \App\Mail\Sendmail($bin))->deliver('a@b.test', ['c@d.test'], str_repeat('x', 200000));
+            $this->fail('no exception');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('sendmail exited 77: not allowed', $e->getMessage());
+        } finally {
+            restore_error_handler();
+            error_reporting($was);
+            unlink($bin);
+        }
+        $this->assertSame([], $notices);
+    }
+
     /** The factory picks the transport from the provider: acs gets AcsTransport plus the link processor, everyone else keeps sendmail with none. */
     public function testFactoryWiringFollowsTheProvider(): void
     {
