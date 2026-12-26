@@ -21,9 +21,17 @@ BOUNCE_LIST=/var/lib/kipsend/postfix/kipsend-bounce-domains
 MTA_STS_PHP='require "vendor/autoload.php"; $k = (require "config.php")["kipsend"]; if ($k["mta_sts"] && !App\Provider\ProviderConfig::fromConfig($k)->isRelay()) { $m = App\Mail\MtaSts::mode($k["mta_sts_mode"]); echo $m, " ", App\Mail\MtaSts::maxAge($m), " ", $k["helo_name"]; }'
 fails=0
 
-# One setting from the env file, unquoted. A later line wins, as it does for systemd.
+# One setting from the env file, read the way install.sh's env_as_app reads it: the app takes an
+# indented line and drops one pair of outer quotes. A later line wins, as it does for systemd.
 envval() {
-    grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d "'\""
+    local v
+    v=$(grep -E "^[[:space:]]*$1=" "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2-)
+    v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+    case $v in
+        \"*\" | \'*\') v=${v:1:${#v}-2} ;;
+    esac
+    v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+    printf '%s\n' "$v"
 }
 
 while [[ $# -gt 0 ]]; do
