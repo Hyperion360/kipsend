@@ -57,7 +57,7 @@ Addresses must be plain `name@domain` forms. Quoted local parts and bracketed IP
 
 `text` and `html` together can be at most 2 MB (2,097,152 bytes), with attachments on or off. With attachments on, more is refused with `body_too_large`; with them off, a request that large is already over the body limit below and gets a `413`.
 
-The whole request body can be at most 2 MB, or 8 MB on a server with attachments turned on. A larger one is refused with `413` before it reaches Kipsend. One client address can hold at most 10 connections to `/v1` open at once; more get a `429`.
+The whole request body can be at most 2 MB, or 8 MB on a server with attachments turned on. A larger one is refused with `413` `request_too_large` before it reaches Kipsend. One client address can hold at most 10 connections to `/v1` open at once; more get a `429`.
 
 ### Attachments
 
@@ -179,6 +179,7 @@ Branch on `code`. The `message` is for people and may change. The code `content_
 | 403 | `domain_not_allowed` | Your key is tied to a different sending domain. |
 | 404 | `not_found` | No message with that id for this key. |
 | 409 | `idempotency_in_progress` | A request with the same `Idempotency-Key` is still running. The response carries `Retry-After: 2`. If the 409 does not clear, the first attempt may have sent before it failed, so check the Messages page in the dashboard before you try a new key. |
+| 413 | `request_too_large` | The request body is over 2 MB, or 8 MB with attachments on. The web server answers this before the key is checked. |
 | 422 | `idempotency_key_reused` | That `Idempotency-Key` was already used with a different body. |
 | 422 | `invalid_idempotency_key` | The key is not 1 to 128 characters from `A-Z a-z 0-9 . _ : -`. |
 | 422 | `invalid_from` | `from` is not a valid address, or its name is longer than 200 bytes. |

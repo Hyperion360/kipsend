@@ -135,6 +135,21 @@ final class DeployTest extends TestCase
     }
 
     /** `expires` rather than add_header: a location with its own add_header loses the server's security headers. */
+    /** Every /v1 error is JSON with a code, including the one nginx answers itself. */
+    public function testNginxAnswersAnOversizedApiRequestInTheApisOwnErrorShape(): void
+    {
+        $conf = $this->read('deploy/nginx/kipsend.conf');
+        $this->assertMatchesRegularExpression('#location \^~ /v1/ \{[^}]*\berror_page 413 = @api_too_large;#', $conf);
+        $this->assertSame(1, preg_match('~location @api_too_large \{(.*?)\n    \}~s', $conf, $m), 'no location for the refusal');
+        $this->assertStringContainsString('default_type application/json;', $m[1]);
+        $this->assertSame(1, preg_match("~return 413 '(.+)\\\\n';~", $m[1], $r), 'no body');
+        $error = json_decode(str_replace('@API_BODY_MB@', '8', $r[1]), true)['error'] ?? [];
+        $this->assertSame('request_too_large', $error['code'] ?? null);
+        $this->assertStringContainsString('8 MB', $error['message']);
+        $this->assertStringNotContainsString('add_header', $m[1]);
+        $this->assertStringContainsString('`request_too_large`', $this->read('docs/api.md'));
+    }
+
     /** nginx refuses an oversized import before PHP can, so it gives the app's own reason. */
     public function testNginxSaysTheLimitWhenAnImportIsTooBigForIt(): void
     {
