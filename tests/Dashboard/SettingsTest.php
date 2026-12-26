@@ -7,7 +7,7 @@ final class SettingsTest extends DashboardTestCase
     {
         $body = $this->ok($this->admin->get('/settings'));
         foreach (['Messages waiting in the queue', 'Log reader last ran', 'Never', 'Daily cap while the server warms up', 'Used today',
-            'Google: ', 'Microsoft: ', 'Yahoo: ', 'Full speed', 'Paused Senders', 'Nothing needs attention.', 'Blocklists', 'Reputation Signals',
+            'Google: ', 'Microsoft: ', 'Yahoo: ', 'Full speed', 'Sender Status', 'Nothing needs attention.', 'Blocklists', 'Reputation Signals',
             'Server DNS and Port 25', 'Run All Checks', 'Delivery history kept for', '30 days'] as $s) {
             $this->assertStringContainsString($s, $body, $s);
         }
@@ -124,7 +124,7 @@ final class SettingsTest extends DashboardTestCase
         $this->assertGreaterThan(0, (int) $this->db->one('SELECT COUNT(*) n FROM dns_checks WHERE domain_id IS NOT NULL')['n'], 'domain checks stored');
         $body = $this->ok($this->admin->get('/settings'));
         $this->assertStringContainsString('server checks:', $body);
-        $this->assertStringContainsString('Forward dns', $body, 'a stored server verdict is listed');
+        $this->assertStringContainsString('Forward DNS', $body, 'a stored server verdict is listed');
     }
 
     public function test_run_all_checks_stops_starting_domain_checks_before_the_web_request_would_time_out(): void

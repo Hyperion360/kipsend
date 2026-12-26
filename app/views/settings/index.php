@@ -39,7 +39,7 @@ $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3
 </section>
 
 <section aria-labelledby="b-h" class="ks-panel">
-  <h2 id="b-h">Paused Senders</h2>
+  <h2 id="b-h">Sender Status</h2>
   <p class="muted">Sending stops on its own when bounces or complaints get too high. It stays stopped until you resume it here.</p>
   <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="b-c">
     <table>

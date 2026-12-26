@@ -6,7 +6,7 @@ final class Fmt
 {
     /** DNS checks whose name is an abbreviation, which label() would otherwise spell like a word. */
     private const CHECKS = ['ptr' => 'PTR', 'dkim' => 'DKIM', 'spf' => 'SPF', 'dmarc' => 'DMARC', 'bounce_mx' => 'Bounce MX',
-        'spf_bounce' => 'Bounce SPF', 'port25' => 'Port 25', 'mta_sts' => 'MTA-STS'];
+        'spf_bounce' => 'Bounce SPF', 'port25' => 'Port 25', 'mta_sts' => 'MTA-STS', 'forward_dns' => 'Forward DNS'];
 
     public static function num(int|float|string|null $n): string
     {
