@@ -16,6 +16,18 @@ final class MimeEdgeCasesTest extends TestCase
         return $raw;
     }
 
+    /** The pipe script has 256 MB for everything, so the worst message has to parse in half of that. */
+    public function test_millions_of_empty_lines_in_nested_parts_parse_in_bounded_memory(): void
+    {
+        $code = 'require $argv[1]; $raw = "Content-Type: text/plain\n\n" . str_repeat("\n", 5_000_000); '
+            . 'for ($i = 6; $i > 0; $i--) $raw = "Content-Type: multipart/mixed; boundary=b$i\n\n--b$i\n$raw\n--b$i--\n"; '
+            . 'App\Mail\Bounce\Mime::leaves(App\Mail\Bounce\Mime::parse($raw)); echo "parsed";';
+        $cmd = [PHP_BINARY, '-d', 'memory_limit=128M', '-r', $code, '--', dirname(__DIR__, 2) . '/vendor/autoload.php'];
+        $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        $this->assertSame([0, 'parsed'], [proc_close($p), $out]);
+    }
+
     // ---- parse ----
 
     public function test_line_endings_of_every_kind_are_treated_alike(): void

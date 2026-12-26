@@ -12,6 +12,8 @@ final class Mime
     private const MAX_DEPTH = 6;
     /** Parts read per message, all levels together; a real report has a handful. Stops boundary-line bombs. */
     private const MAX_PARTS = 100;
+    /** Header block bytes read. Past this, millions of made-up names or parameters exhaust the pipe script's memory. */
+    private const MAX_HEADER_BYTES = 262_144;
 
     /** @return array{headers: array<string,list<string>>, body: string} header names lowercased */
     public static function parse(string $raw): array
@@ -28,6 +30,7 @@ final class Mime
     public static function headers(string $block): array
     {
         $out = [];
+        if (strlen($block) > self::MAX_HEADER_BYTES) $block = substr($block, 0, self::MAX_HEADER_BYTES);
         $block = preg_replace("/\n[ \t]+/", ' ', str_replace("\r", '', $block)) ?? '';
         foreach (explode("\n", $block) as $line) {
             if (preg_match('/^([A-Za-z0-9!#$%&\'*+.^_`|~-]+):[ \t]*(.*)$/', $line, $m) === 1) $out[strtolower($m[1])][] = trim($m[2]);
@@ -89,7 +92,11 @@ final class Mime
     {
         $parts = [];
         $current = null;
-        foreach (explode("\n", $body) as $line) {
+        // Walked in place: explode() costs 16 bytes a line, and a message can be millions of empty lines.
+        for ($at = 0, $end = strlen($body); $at <= $end; $at = $next + 1) {
+            $next = strpos($body, "\n", $at);
+            if ($next === false) $next = $end;
+            $line = substr($body, $at, $next - $at);
             $l = rtrim($line);
             if ($l === '--' . $boundary) {
                 if ($current !== null) $parts[] = $current;

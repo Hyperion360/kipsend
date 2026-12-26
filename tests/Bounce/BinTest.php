@@ -144,6 +144,17 @@ final class BinTest extends TestCase
         $this->assertStringNotContainsString('memory', $out);
     }
 
+    /** Anyone can mail these addresses, and a script that dies is retried for days while the bounce goes unrecorded. */
+    public function test_a_header_block_of_made_up_names_is_survived_inside_the_memory_limit(): void
+    {
+        $mail = '';
+        for ($i = 0; strlen($mail) < 4_900_000; $i++) $mail .= base_convert((string) $i, 10, 36) . ":\n";
+        foreach (['bounce+msg_000000000000000000000001@bounces.example.com', 'dmarc@bounces.example.com'] as $to) {
+            [$code, $out] = $this->exec('ingest-bounce', [$to], $mail);
+            $this->assertSame(0, $code, "$to: $out");
+        }
+    }
+
     /** Postfix logs a pipe script's stderr, so it must never carry exception text (paths, SQL, addresses). */
     public function test_the_ingest_scripts_log_only_the_exception_class_when_the_database_is_unusable(): void
     {
