@@ -421,7 +421,7 @@ final class SendService
         if (is_array($from)) {
             $email = $from['email'] ?? null;
             $name = $from['name'] ?? null;
-        } elseif (is_string($from) && strlen($from) <= self::MAX_FROM_BYTES && preg_match('/^\s*(.*?)\s*<([^<>]+)>\s*$/', $from, $m) === 1) {
+        } elseif (is_string($from) && strlen($from) <= self::MAX_FROM_BYTES && preg_match('/^\s*+(.*?)\s*<([^<>]+)>\s*$/', $from, $m) === 1) {
             $email = $m[2];
             $name = trim($m[1], " \"") ?: null;
         } else {

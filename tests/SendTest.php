@@ -397,6 +397,15 @@ final class SendTest extends TestCase
         $this->assertSame(202, $this->send(['from' => ['email' => 'hi@example.com', 'name' => $longest]])->status);
     }
 
+    public function test_a_from_string_of_spaces_is_refused_quickly(): void
+    {
+        $from = str_repeat(' ', 998) . '<>';
+        $start = microtime(true);
+        for ($i = 0; $i < 20; $i++) $this->assertSame(422, $this->send(['from' => $from])->status);
+        // Backtracking over the leading spaces took over 1.5 s for these; without it, a few milliseconds.
+        $this->assertLessThan(0.75, microtime(true) - $start);
+    }
+
     public function test_get_message_returns_status_events_with_reply_and_dsn_and_the_content_score(): void
     {
         $pid = json_decode($this->send()->body, true)['messages'][0]['id'];
