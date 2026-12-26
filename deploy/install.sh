@@ -544,9 +544,6 @@ fi
 # --- 14. Start -----------------------------------------------------------------------------------------
 step "Starting services"
 [[ -f /etc/letsencrypt/live/kipsend/fullchain.pem ]] || die "no certificate at /etc/letsencrypt/live/kipsend/. Postfix and nginx need it. Issue it first (docs/deploy.md)."
-if [[ -f /etc/nginx/sites-available/kipsend.conf ]] && ! grep -q 'listen 443' /etc/nginx/sites-available/kipsend.conf; then
-    render "$DEPLOY/nginx/kipsend.conf" /etc/nginx/sites-available/kipsend.conf 0644 root:root
-fi
 nginx -t
 
 systemctl enable --now unbound
