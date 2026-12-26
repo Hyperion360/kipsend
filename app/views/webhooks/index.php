@@ -11,11 +11,17 @@ $this->layout('layout');
 <div class="ks-tablewrap" tabindex="0" role="region" aria-label="Webhooks">
   <table>
     <caption class="ks-sr">Webhooks. Newest first.</caption>
-    <thead><tr><th scope="col">URL</th><th scope="col">Events</th><th scope="col">Domain</th><th scope="col">Last delivery</th><th scope="col">State</th><th scope="col"><span class="ks-sr">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">URL</th><th scope="col"><span class="ks-sr">Actions</span></th><th scope="col">Events</th><th scope="col">Domain</th><th scope="col">Last delivery</th><th scope="col">State</th></tr></thead>
     <tbody>
       <?php foreach ($hooks as $h): ?>
       <tr<?= $h['active'] ? '' : ' class="ks-dim"' ?>>
         <th scope="row" class="ks-wrap"><a href="/webhooks/show/<?= (int) $h['id'] ?>"><?= $this->e($h['url']) ?></a></th>
+        <td>
+          <form method="post" action="/webhooks/<?= $h['active'] ? 'disable' : 'enable' ?>/<?= (int) $h['id'] ?>">
+            <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+            <button aria-label="Turn <?= $h['active'] ? 'off' : 'on' ?> <?= $this->e($h['url']) ?>"><?= $h['active'] ? 'Turn Off' : 'Turn On' ?></button>
+          </form>
+        </td>
         <td class="ks-wrap"><?= $this->e(implode(', ', $h['events'])) ?></td>
         <td><?= $h['domain'] === null ? '<span class="muted">Any domain</span>' : $this->e($h['domain']) ?></td>
         <td>
@@ -26,12 +32,6 @@ $this->layout('layout');
           <?php endif; ?>
         </td>
         <td><span class="ks-badge ks-badge--<?= $h['active'] ? 'ok' : 'mute' ?>"><?= $h['active'] ? 'On' : 'Off' ?></span></td>
-        <td>
-          <form method="post" action="/webhooks/<?= $h['active'] ? 'disable' : 'enable' ?>/<?= (int) $h['id'] ?>">
-            <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-            <button aria-label="Turn <?= $h['active'] ? 'off' : 'on' ?> <?= $this->e($h['url']) ?>"><?= $h['active'] ? 'Turn Off' : 'Turn On' ?></button>
-          </form>
-        </td>
       </tr>
       <?php endforeach; ?>
     </tbody>

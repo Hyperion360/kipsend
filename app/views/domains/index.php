@@ -11,23 +11,23 @@ $this->layout('layout');
 <div class="ks-tablewrap" tabindex="0" role="region" aria-label="Domains">
   <table>
     <caption class="ks-sr">Sending domains</caption>
-    <thead><tr><th scope="col">Domain</th><th scope="col">Status</th><th scope="col">DNS</th><th scope="col">Bounce domain</th><th scope="col" class="ks-num">Sent, 30 days</th><th scope="col">Added (UTC)</th><th scope="col"><span class="ks-sr">Action</span></th></tr></thead>
+    <thead><tr><th scope="col">Domain</th><th scope="col"><span class="ks-sr">Action</span></th><th scope="col">Status</th><th scope="col">DNS</th><th scope="col">Bounce domain</th><th scope="col" class="ks-num">Sent, 30 days</th><th scope="col">Added (UTC)</th></tr></thead>
     <tbody>
       <?php foreach ($domains as $d): ?>
       <tr>
         <th scope="row" class="ks-wrap"><a href="/domains/show/<?= (int) $d['id'] ?>"><?= $this->e($d['name']) ?></a></th>
-        <td><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::label($d['status'])) ?></span></td>
-        <?php [$dnsWord, $dnsTone] = Fmt::check($d['dns_status']); ?>
-        <td><a href="/domains/show/<?= (int) $d['id'] ?>"><span class="ks-badge ks-badge--<?= $dnsTone ?>"><?= $this->e($dnsWord) ?></span><span class="ks-sr"> DNS checks for <?= $this->e($d['name']) ?></span></a></td>
-        <td><code><?= $this->e($d['bounce_domain']) ?></code></td>
-        <td class="ks-num"><?= Fmt::num($d['sent30']) ?></td>
-        <td><?= $this->e($d['created_at']) ?></td>
         <td>
           <form method="post" action="/domains/<?= $d['status'] === 'active' ? 'deactivate' : 'activate' ?>/<?= (int) $d['id'] ?>">
             <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
             <button class="<?= $d['status'] === 'active' ? 'ks-link-danger' : '' ?>" aria-label="<?= $d['status'] === 'active' ? 'Deactivate' : 'Activate' ?> <?= $this->e($d['name']) ?>"><?= $d['status'] === 'active' ? 'Deactivate' : 'Activate' ?></button>
           </form>
         </td>
+        <td><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::label($d['status'])) ?></span></td>
+        <?php [$dnsWord, $dnsTone] = Fmt::check($d['dns_status']); ?>
+        <td><a href="/domains/show/<?= (int) $d['id'] ?>"><span class="ks-badge ks-badge--<?= $dnsTone ?>"><?= $this->e($dnsWord) ?></span><span class="ks-sr"> DNS checks for <?= $this->e($d['name']) ?></span></a></td>
+        <td><code><?= $this->e($d['bounce_domain']) ?></code></td>
+        <td class="ks-num"><?= Fmt::num($d['sent30']) ?></td>
+        <td><?= $this->e($d['created_at']) ?></td>
       </tr>
       <?php endforeach; ?>
     </tbody>

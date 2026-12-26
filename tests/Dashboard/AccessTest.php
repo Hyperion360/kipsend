@@ -129,7 +129,7 @@ final class AccessTest extends DashboardTestCase
         $this->assertStringContainsString('<title>' . ucfirst($what) . ' Not Found</title>', $r->body);
         $this->assertStringContainsString("There is no $what with that ID.", $r->body);
         $this->assertStringContainsString("<a href=\"/{$what}s\" aria-current=\"page\">", $r->body);
-        $this->assertStringContainsString("<a href=\"/{$what}s\">Back to the list</a>", $r->body);
+        $this->assertStringContainsString("<a class=\"ks-standalone\" href=\"/{$what}s\">Back to the list</a>", $r->body);
     }
 
     /** `?q[]=x` hands PHP an array where text is expected; the pages treat it as empty. */

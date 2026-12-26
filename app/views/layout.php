@@ -15,11 +15,14 @@
   <header>
     <nav aria-label="Main">
       <a href="/" class="ks-brand">Kipsend</a>
-      <?php if ($isAdmin ?? false): ?>
-      <?php foreach (['dashboard' => 'Overview', 'messages' => 'Messages', 'suppressions' => 'Suppressions', 'keys' => 'API Keys', 'domains' => 'Domains', 'webhooks' => 'Webhooks', 'provider' => 'Provider', 'settings' => 'Settings'] as $slug => $label): ?>
-      <a href="/<?= $slug ?>"<?= ($current ?? '') === $slug ? ' aria-current="page"' : '' ?>><?= $label ?></a>
-      <?php endforeach; ?>
-      <a href="/admin">Admin</a>
+      <?php if ($isAdmin ?? false):
+          $links = '';
+          foreach (['dashboard' => 'Overview', 'messages' => 'Messages', 'suppressions' => 'Suppressions', 'keys' => 'API Keys', 'domains' => 'Domains', 'webhooks' => 'Webhooks', 'provider' => 'Provider', 'settings' => 'Settings', 'admin' => 'Admin'] as $slug => $label) {
+              $links .= '<a href="/' . $slug . '"' . (($current ?? '') === $slug ? ' aria-current="page"' : '') . '>' . $label . '</a>';
+          }
+          // Twice: a row on wide screens, behind "Menu" on a phone. The style sheet shows one. ?>
+      <div class="ks-links"><?= $links ?></div>
+      <details class="ks-menu"><summary>Menu</summary><div><?= $links ?></div></details>
       <?php endif; ?>
       <?php if (($loggedIn ?? false) && isset($csrf)): ?>
       <form method="post" action="/auth/logout">

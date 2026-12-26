@@ -3,7 +3,7 @@
 <h1>Kipsend</h1>
 <p>This server sends transactional email for your apps.</p>
 <?php if ($isAdmin): ?>
-<p><a href="/dashboard">Go to the overview</a></p>
+<p><a class="ks-standalone" href="/dashboard">Go to the overview</a></p>
 <?php elseif ($loggedIn): ?>
 <p>Your account cannot open the dashboard. Ask an administrator for access.</p>
 <?php else: ?>

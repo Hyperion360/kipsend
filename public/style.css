@@ -110,6 +110,8 @@ small, .muted {
 }
 
 header nav { flex-wrap: wrap; align-items: center; max-width: 70rem; margin-inline: auto; }
+/* Links that stand on their own are as tall as a fingertip. Links inside a sentence stay as text. */
+header nav a, .ks-crumb a, .ks-standalone { display: inline-flex; align-items: center; min-height: 2.75rem; }
 header nav a[aria-current="page"] { color: var(--ks-accent); box-shadow: 0 2px 0 var(--ks-accent); }
 header nav .ks-brand { font-family: var(--ks-serif); font-weight: 400; font-size: 1.4rem; line-height: 1.2; margin-right: .5rem; }
 header nav form { margin-left: auto; }
@@ -199,6 +201,8 @@ main.wide .ks-panel p, main.wide > .ks-details p { max-width: 42rem; }
 .ks-tablewrap th, .ks-tablewrap td { padding: .75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
 .ks-tablewrap thead th { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--ks-wash); white-space: nowrap; }
 .ks-tablewrap tbody th { font-weight: 600; }
+.ks-tablewrap tbody th > a { display: block; padding: .6rem 0; margin: -.6rem 0; }
+.ks-tablewrap td > a { display: inline-block; padding: .65rem 0; margin: -.65rem 0; }
 .ks-tablewrap tbody tr:last-child > * { border-bottom: 0; }
 .ks-tablewrap .ks-num { text-align: right; font-variant-numeric: tabular-nums; }
 .ks-wrap { overflow-wrap: anywhere; min-width: 10rem; }
@@ -225,7 +229,7 @@ button:hover { filter: brightness(1.1); }
 button:active { filter: brightness(.88); }
 /* Row actions are quiet outlines so one table does not hold dozens of primary buttons;
    the main.wide prefix outranks the solid main.wide button rule above. */
-main.wide .ks-tablewrap button { background: transparent; color: var(--ks-accent); min-height: 2.75rem; padding: .25rem .75rem; }
+main.wide .ks-tablewrap button { background: transparent; color: var(--ks-accent); min-height: 2.75rem; padding: .25rem .75rem; white-space: nowrap; }
 main.wide button.ks-link-danger { border-color: var(--ks-danger); color: var(--ks-danger); background: transparent; }
 .ks-actions { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }
 .ks-inline { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
@@ -247,9 +251,19 @@ main.wide input.ks-narrow { width: 6rem; flex: none; }
 .ks-keytext { display: block; padding: .75rem; background: var(--ks-panel); font-size: 1.05rem; user-select: all; }
 .ks-panel .ks-keytext { background: var(--ks-wash); }   /* on a panel the panel color would hide the copy box */
 
+/* The links sit in the header row; on a phone they fold behind "Menu", which drops them below the header. */
+.ks-links { display: contents; }
+.ks-menu { display: none; }
 @media (max-width: 40rem) {
   .ks-panel { padding: 1rem; }
+  header { position: relative; }
   header nav { gap: .5rem 1rem; }
+  .ks-links { display: none; }
+  .ks-menu { display: block; }
+  .ks-menu summary { min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--border); font-weight: 600; cursor: pointer; }
+  .ks-menu > div { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; padding: .5rem 1rem; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .ks-menu a { display: flex; align-items: center; min-height: 2.75rem; }
+  header nav .ks-menu a[aria-current="page"] { box-shadow: none; text-decoration: underline; text-underline-offset: .3em; }
 }
 @media (prefers-reduced-motion: no-preference) {
   main.wide button { transition: filter .15s; }

@@ -23,7 +23,7 @@ $this->layout('layout');
   <label>Until date <input type="date" name="until" value="<?= $this->e($f['until']) ?>"></label>
   <div class="ks-actions">
     <button>Apply Filters</button>
-    <?php if ($filtered): ?><a href="/messages">Clear Filters</a><?php endif; ?>
+    <?php if ($filtered): ?><a class="ks-standalone" href="/messages">Clear Filters</a><?php endif; ?>
   </div>
 </form>
 

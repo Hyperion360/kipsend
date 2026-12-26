@@ -11,4 +11,4 @@
   <div><dt>Daily limit</dt><dd><?= number_format($limit) ?> messages</dd></div>
   <div><dt>Content policy</dt><dd><?= $this->e(App\Dashboard\Fmt::label($policy)) ?><?= $policy === 'block' ? ', minimum score ' . (int) $minScore : '' ?></dd></div>
 </dl>
-<p><a href="/keys">I have saved it, back to API keys</a></p>
+<p><a class="ks-standalone" href="/keys">I have saved it, back to API keys</a></p>

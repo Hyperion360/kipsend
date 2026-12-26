@@ -4,7 +4,7 @@
 <?php if ($providers): ?>
 <nav aria-label="Sign in with a provider">
   <?php foreach ($providers as $name): ?>
-  <a href="/oauth/start/<?= $this->e($name) ?>">Sign in with <?= $this->e(ucfirst($name)) ?></a>
+  <a class="ks-standalone" href="/oauth/start/<?= $this->e($name) ?>">Sign in with <?= $this->e(ucfirst($name)) ?></a>
   <?php endforeach ?>
 </nav>
 <?php endif ?>
@@ -14,4 +14,4 @@
   <label>Password <input type="password" name="password" required autocomplete="current-password"<?= isset($error) ? ' aria-describedby="form-error"' : '' ?>></label>
   <button>Log in</button>
 </form>
-<p><a href="/auth/forgot">Forgot your password?</a></p>
+<p><a class="ks-standalone" href="/auth/forgot">Forgot your password?</a></p>

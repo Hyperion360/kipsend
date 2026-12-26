@@ -9,8 +9,8 @@ $this->layout('layout');
   <label>Address starts with <input type="search" name="q" value="<?= $this->e($q) ?>" autocomplete="off" placeholder="ann@"></label>
   <div class="ks-actions">
     <button>Search</button>
-    <?php if ($q !== ''): ?><a href="/suppressions">Clear Search</a><?php endif; ?>
-    <a href="/suppressions/export" download>Download CSV</a>
+    <?php if ($q !== ''): ?><a class="ks-standalone" href="/suppressions">Clear Search</a><?php endif; ?>
+    <a class="ks-standalone" href="/suppressions/export" download>Download CSV</a>
   </div>
 </form>
 

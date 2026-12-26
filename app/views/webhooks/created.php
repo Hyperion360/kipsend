@@ -11,4 +11,4 @@
   <div><dt>Events</dt><dd><?= $this->e(implode(', ', $events)) ?></dd></div>
   <div><dt>Domain</dt><dd><?= $domain === null ? 'Any domain' : $this->e($domain) ?></dd></div>
 </dl>
-<p><a href="/webhooks/show/<?= (int) $id ?>">I have saved it, open this webhook to send a test event</a></p>
+<p><a class="ks-standalone" href="/webhooks/show/<?= (int) $id ?>">I have saved it, open this webhook to send a test event</a></p>
