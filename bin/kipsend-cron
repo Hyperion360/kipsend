@@ -8,10 +8,7 @@ require __DIR__ . '/../vendor/autoload.php';
 $task = $argv[1] ?? '';
 if (in_array($task, ['', '-h', '--help'], true)) { echo "usage: kipsend-cron hourly|sixhourly|daily\n"; exit($task === '' ? 2 : 0); }
 
-$config = require __DIR__ . '/../config.php';
-$app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
-$db = $app->container->make(Kip\Database::class);
-(new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+[$config, $db] = require __DIR__ . '/bootstrap.php';
 
 $services = new App\Ops\Services($db, $config);
 $cron = new App\Ops\Cron($services->tasks(), $services->alerts(), function (string $line): void { echo $line, "\n"; });

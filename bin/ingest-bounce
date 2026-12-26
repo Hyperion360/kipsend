@@ -19,10 +19,7 @@ $raw = (string) stream_get_contents(STDIN, App\Mail\Bounce\DsnIngest::MAX_BYTES 
 while (!feof(STDIN) && fread(STDIN, 65536) !== false) {}
 
 try {
-    $config = require __DIR__ . '/../config.php';
-    $app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
-    $db = $app->container->make(Kip\Database::class);
-    (new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+    [$config, $db] = require __DIR__ . '/bootstrap.php';
     $suppressions = new App\Mail\Suppressions($db);
     if (preg_match('/^<?(unsubscribe|unsub)\+/i', $recipient) === 1) {
         $tokens = new App\Mail\UnsubscribeTokens($config['kipsend']['secret'] ?? null, $config['base_url']);

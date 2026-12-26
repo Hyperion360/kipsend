@@ -60,6 +60,46 @@ final class BinTest extends TestCase
         $this->assertSame(2, $code);
     }
 
+    public function test_cron_opens_and_migrates_the_database_only_when_given_a_task(): void
+    {
+        [$code, $out] = $this->exec('kipsend-cron', []);
+        $this->assertSame([2, "usage: kipsend-cron hourly|sixhourly|daily\n"], [$code, $out]);
+        $this->assertFileDoesNotExist($this->dir . '/data.sqlite');
+
+        [$code, $out] = $this->exec('kipsend-cron', ['nonsense']);
+        $this->assertSame([2, "unknown task 'nonsense' (use: hourly, sixhourly, daily)\n"], [$code, $out]);
+        $this->assertGreaterThan(0, (int) $this->db()->query('SELECT COUNT(*) FROM _migrations')->fetchColumn());
+    }
+
+    public function test_webhooks_once_sends_what_is_due_and_exits_zero(): void
+    {
+        [$code, $out] = $this->exec('kipsend-webhooks', ['--bogus']);
+        $this->assertSame(2, $code, $out);
+        $this->assertFileDoesNotExist($this->dir . '/data.sqlite');
+
+        [$code, $out] = $this->exec('kipsend-webhooks', ['--once']);
+        $this->assertSame([0, ''], [$code, $out]);
+        $this->assertSame(0, (int) $this->db()->query('SELECT COUNT(*) FROM webhook_deliveries')->fetchColumn());
+    }
+
+    public function test_webhooks_exits_cleanly_on_sigint(): void
+    {
+        if (!function_exists('pcntl_signal')) $this->markTestSkipped('pcntl not available');
+        $p = proc_open([$this->php, dirname(__DIR__, 2) . '/bin/kipsend-webhooks'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['KIP_DATA_DIR' => $this->dir, 'PATH' => getenv('PATH')]);
+        usleep(1_500_000);
+        proc_terminate($p, SIGINT);
+        $deadline = microtime(true) + 5;
+        do {
+            $status = proc_get_status($p);
+            if (!$status['running']) break;
+            usleep(100_000);
+        } while (microtime(true) < $deadline);
+        if ($status['running']) proc_terminate($p, SIGKILL);
+        $this->assertFalse($status['running'], 'daemon did not stop within 5 seconds');
+        $this->assertSame(0, $status['exitcode']);
+        proc_close($p);
+    }
+
     public function test_logd_exits_cleanly_on_sigterm(): void
     {
         if (!function_exists('pcntl_signal')) $this->markTestSkipped('pcntl not available');

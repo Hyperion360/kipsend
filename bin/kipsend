@@ -18,10 +18,7 @@
 declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
-$config = require __DIR__ . '/../config.php';
-$app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
-$db = $app->container->make(Kip\Database::class);
-(new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+[$config, $db] = require __DIR__ . '/bootstrap.php';
 
 [, $cmd, $a, $b, $c] = $argv + [null, null, null, null, null];
 switch ($cmd) {

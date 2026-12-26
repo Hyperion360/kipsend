@@ -19,10 +19,7 @@ foreach (array_slice($argv, 1) as $arg) {
 }
 $path ??= getenv('KIPSEND_MAILLOG') ?: '/var/log/mail.log';
 
-$config = require __DIR__ . '/../config.php';
-$app = new Kip\App($config + ['views' => $config['app_dir'] . '/views']);
-$db = $app->container->make(Kip\Database::class);
-(new Kip\Migrations\Migrator($db, $config['app_dir'] . '/migrations'))->migrate();
+[$config, $db] = require __DIR__ . '/bootstrap.php';
 
 $suppressions = new App\Mail\Suppressions($db);
 $tailer = new App\Mail\Bounce\LogTailer(
@@ -33,13 +30,9 @@ $tailer = new App\Mail\Bounce\LogTailer(
     (int) ($config['kipsend']['log_batch_pause_ms'] ?? App\Mail\Bounce\LogTailer::DEFAULT_BATCH_PAUSE_MS)
 );
 
-// A signal only sets a flag. The loop checks it between batches, so a batch is
-// never cut in half and no transaction is open while we wait.
+// The loop checks the flag between batches, so no transaction is open while we wait.
 $stop = false;
-if (function_exists('pcntl_async_signals')) {
-    pcntl_async_signals(true);
-    foreach ([SIGTERM, SIGINT] as $sig) pcntl_signal($sig, function () use (&$stop): void { $stop = true; });
-}
+kipsendStopOnSignal($stop);
 
 $nextPurge = 0;
 $tailer->run(
