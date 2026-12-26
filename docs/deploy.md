@@ -211,7 +211,8 @@ figures as hints.
 
    `--start` refuses to run without a certificate. The test message is addressed to root,
    so it goes to your alert address when one is set. The check reads the mail log to
-   confirm the message was signed. A line starting FAIL tells you what to fix.
+   confirm the message was signed. With SES or ACS the provider does the signing, so an
+   unsigned message is only a warning there. A line starting FAIL tells you what to fix.
 
 ## MTA-STS (Optional)
 

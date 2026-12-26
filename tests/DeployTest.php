@@ -1281,21 +1281,32 @@ final class DeployTest extends TestCase
         $this->assertStringStartsWith('FAIL', $this->checkTestSignature($taken . $other));
         $this->assertStringStartsWith('WARN', $this->checkTestSignature($other));
         $this->assertStringStartsWith('WARN', $this->checkTestSignature(null));
-        $this->assertStringContainsString('check_test_signature "$stamp" /var/log/mail.log', $this->read('deploy/verify.sh'));
+    }
+
+    public function testVerifySendTestDoesNotFailAnUnsignedMessageBehindARelay(): void
+    {
+        $taken = "2026-01-01T00:00:00+00:00 mail postfix/cleanup[7]: 4jxTSK73jKz20Kf: message-id=<verify-1@verify.local>\n";
+        $signed = "2026-01-01T00:00:00+00:00 mail opendkim[9]: 4jxTSK73jKz20Kf: DKIM-Signature field added (s=ks1, d=a.com)\n";
+
+        foreach (['ses', 'acs'] as $relay) {
+            $this->assertStringStartsWith('WARN', $this->checkTestSignature($taken, $relay), $relay);
+            $this->assertStringStartsWith('PASS', $this->checkTestSignature($taken . $signed, $relay), $relay);
+        }
+        $this->assertStringStartsWith('FAIL', $this->checkTestSignature($taken, 'postfix'));
+        $this->assertStringContainsString('check_test_signature "$stamp" /var/log/mail.log "$provider"', $this->read('deploy/verify.sh'));
     }
 
     /** @return string what check_test_signature printed for this mail log, or for no log at all */
-    private function checkTestSignature(?string $log): string
+    private function checkTestSignature(?string $log, string $provider = ''): string
     {
         $dir = $this->scratch();
         if ($log !== null) file_put_contents("$dir/mail.log", $log);
         $out = $this->bash('set -uo pipefail; pass() { echo "PASS $*"; }; warn() { echo "WARN $*"; }; fail() { echo "FAIL $*"; }' . "\n"
-            . $this->shellFunction('check_test_signature', 'deploy/verify.sh') . 'check_test_signature verify-1 ' . escapeshellarg("$dir/mail.log"));
+            . $this->shellFunction('check_test_signature', 'deploy/verify.sh') . 'check_test_signature verify-1 ' . escapeshellarg("$dir/mail.log") . ' ' . escapeshellarg($provider));
         $this->remove($dir);
         return $out;
     }
 
-    /** Pulls one column-0 shell function out of a deploy script. */
     /**
      * Runs verify.sh's own EHLO against a listener that behaves like Postfix and notes a client
      * that talks before it was answered.
@@ -1345,6 +1356,7 @@ final class DeployTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\bnc -/', $verify);
     }
 
+    /** Pulls one column-0 shell function out of a deploy script. */
     private function shellFunction(string $name, string $file = 'deploy/install.sh'): string
     {
         $this->assertSame(1, preg_match('/^' . $name . '\(\) \{.*?^\}/ms', $this->read($file), $m), "$name() not found");

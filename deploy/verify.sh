@@ -241,13 +241,15 @@ if grep -qx 'nameserver 127.0.0.1' /etc/resolv.conf; then pass "the system resol
 if grep -q '^127\.' <<<"$(dig +short +time=3 +tries=1 @127.0.0.1 2.0.0.127.bl.spamcop.net A)"; then pass "SpamCop test entry resolves (blocklist lookups work)"; else warn "SpamCop test entry did not resolve; blocklist checks may be unreliable"; fi
 
 # Followed through the log: root's mail may be forwarded off the machine, so there may be no local copy.
-check_test_signature() { # check_test_signature STAMP LOG
+check_test_signature() { # check_test_signature STAMP LOG PROVIDER
     local qid
     qid=$(grep -F "message-id=<$1@verify.local>" "$2" 2>/dev/null | sed -n '1s/.*: \([0-9A-Za-z]\{6,\}\): message-id=.*/\1/p')
     if [[ -z $qid ]]; then
         warn "message not in $2 yet; check: mailq and $2"
     elif grep -qF "$qid: DKIM-Signature field added" "$2"; then
         pass "test message was DKIM signed"
+    elif [[ ${3:-} == ses || ${3:-} == acs ]]; then
+        warn "test message was not signed here: $3 signs with its own keys, so check a message you receive"
     else
         fail "test message was not DKIM signed"
     fi
@@ -264,7 +266,8 @@ if [[ -n $SEND_FROM ]]; then
     '"; then
         pass "app handed the message to Postfix"
         sleep 6
-        check_test_signature "$stamp" /var/log/mail.log
+        provider=$(grep -E '^KIPSEND_PROVIDER=' "$ENV_FILE" | cut -d= -f2- | tr -d "'\"" | tr '[:upper:]' '[:lower:]')
+        check_test_signature "$stamp" /var/log/mail.log "$provider"
     else
         fail "the app could not send the test message (see /var/log/mail.log)"
     fi
