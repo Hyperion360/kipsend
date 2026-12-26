@@ -24,6 +24,9 @@ $verdict = fn (string $check) => $check === '' ? null : ($checks[$check] ?? $ser
 <section aria-labelledby="rec-h" class="ks-panel">
   <h2 id="rec-h">DNS Records to Publish</h2>
   <p class="muted">Add each record at your DNS host. Select a value to copy it.</p>
+  <?php if (!in_array('dkim', array_column($records, 'check'), true)): // a relay signs with its own key and has its own row ?>
+  <p>This domain has no DKIM key yet. <a href="#dk-h">Generate a key</a> first, and its record will be listed here.</p>
+  <?php endif; ?>
   <?php foreach ($records as $r): $v = $verdict($r['check']); [$word, $tone] = Fmt::check($v['status'] ?? null); ?>
   <?= $this->render('domains/_record', ['r' => $r, 'badge' => $r['check'] !== '' ? [$word, $tone] : null, 'pieces' => $r['chunks']]) ?>
   <?php endforeach; ?>

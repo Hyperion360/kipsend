@@ -21,4 +21,14 @@ final class UiCopyTest extends DashboardTestCase
             $this->assertStringContainsString('<a href="/" class="ks-brand">Kipsend</a>', $this->ok($r));
         }
     }
+
+    public function test_a_domain_without_a_key_says_where_its_dkim_record_will_come_from(): void
+    {
+        $body = $this->ok($this->admin->get('/domains/show/1'));
+        $this->assertStringContainsString('This domain has no DKIM key yet.', $body);
+        $this->assertStringContainsString('<a href="#dk-h">Generate a key</a>', $body);
+
+        $this->admin->postWithToken('/domains/generatekey/1');
+        $this->assertStringNotContainsString('This domain has no DKIM key yet.', $this->ok($this->admin->get('/domains/show/1')));
+    }
 }
