@@ -170,7 +170,7 @@ final class SendService
             // Same for the per-address hourly cap: the early check is only a cheap refusal.
             $this->enforceRecipientCap($sendable);
             foreach ($recipients as $to) {
-                $pid = 'msg_' . bin2hex(random_bytes(12));
+                $pid = MessageId::fromBytes(random_bytes(12));
                 $status = isset($suppressed[$to]) ? 'suppressed' : (isset($invalid[$to]) ? 'failed' : 'queued');
                 $detail = $status === 'suppressed' ? $suppressed[$to] : ($status === 'failed' ? 'recipient_domain_invalid' : null);
                 $raw = '';

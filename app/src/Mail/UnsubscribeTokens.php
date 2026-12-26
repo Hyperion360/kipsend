@@ -43,7 +43,7 @@ final class UnsubscribeTokens
         if (self::b32($bytes) !== $token) return null;
         $raw = substr($bytes, 0, 12);
         // hash_equals keeps the comparison constant time.
-        return hash_equals($this->mac($raw), substr($bytes, 12)) ? 'msg_' . bin2hex($raw) : null;
+        return hash_equals($this->mac($raw), substr($bytes, 12)) ? MessageId::fromBytes($raw) : null;
     }
 
     /**
@@ -68,7 +68,7 @@ final class UnsubscribeTokens
 
     private static function idBytes(string $publicId): ?string
     {
-        return preg_match('/^msg_([0-9a-f]{24})$/D', $publicId, $m) === 1 ? hex2bin($m[1]) : null;
+        return preg_match('/^' . MessageId::PATTERN . '$/D', $publicId) === 1 ? hex2bin(substr($publicId, 4)) : null;
     }
 
     private static function b32(string $bytes): string

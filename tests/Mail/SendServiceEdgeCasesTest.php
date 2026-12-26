@@ -192,6 +192,14 @@ final class SendServiceEdgeCasesTest extends TestCase
         $this->assertSame(2, $this->rows());
     }
 
+    public function test_every_message_gets_its_own_msg_id_of_24_hex_characters(): void
+    {
+        $out = $this->service()->send($this->key(), $this->mail(['to' => ['a@dest.test', 'b@dest.test']]));
+        $ids = array_column($out['messages'], 'id');
+        foreach ($ids as $id) $this->assertMatchesRegularExpression('/^msg_[0-9a-f]{24}$/D', $id);
+        $this->assertCount(2, array_unique($ids));
+    }
+
     public function test_fifty_recipients_is_the_limit_and_fifty_one_is_refused(): void
     {
         $list = fn(int $n) => array_map(fn($i) => "u$i@dest.test", range(1, $n));

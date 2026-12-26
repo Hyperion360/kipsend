@@ -1,5 +1,6 @@
 <?php // app/src/Mail/Bounce/DsnIngest.php
 namespace App\Mail\Bounce;
+use App\Mail\MessageId;
 use Kip\Database;
 
 /**
@@ -15,7 +16,6 @@ use Kip\Database;
  */
 final class DsnIngest
 {
-    private const TOKEN = 'msg_[0-9a-f]{24}';
     /** The largest inbound message the pipe works with; DMARC reports share it. */
     public const MAX_BYTES = 5_000_000;
 
@@ -41,7 +41,7 @@ final class DsnIngest
     /** @param list<array{type:string,params:array<string,string>,headers:array<string,list<string>>,body:string}> $leaves */
     private function bounce(array $msg, array $leaves, string $envelopeRecipient): string
     {
-        if (preg_match('/bounce\+(' . self::TOKEN . ')@/i', $envelopeRecipient, $t) !== 1) return 'ignored: no bounce token';
+        if (preg_match('/bounce\+(' . MessageId::PATTERN . ')@/i', $envelopeRecipient, $t) !== 1) return 'ignored: no bounce token';
         $row = $this->db->one('SELECT id, public_id, to_email FROM messages WHERE public_id = ?', [strtolower($t[1])]);
         if ($row === null) return 'ignored: unknown message';
 
@@ -88,8 +88,8 @@ final class DsnIngest
 
         // Our own Message-ID first, then the VERP token wherever it shows up.
         $pid = null;
-        if (preg_match('/^message-id:\s*<(' . self::TOKEN . ')@/im', $returned, $m) === 1
-            || preg_match('/bounce\+(' . self::TOKEN . ')@/i', $returned . ' ' . $envelopeRecipient, $m) === 1) {
+        if (preg_match('/^message-id:\s*<(' . MessageId::PATTERN . ')@/im', $returned, $m) === 1
+            || preg_match('/bounce\+(' . MessageId::PATTERN . ')@/i', $returned . ' ' . $envelopeRecipient, $m) === 1) {
             $pid = strtolower($m[1]);
         }
         if ($pid === null) return 'ignored: cannot match a message';

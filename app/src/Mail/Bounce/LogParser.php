@@ -1,5 +1,6 @@
 <?php // app/src/Mail/Bounce/LogParser.php
 namespace App\Mail\Bounce;
+use App\Mail\MessageId;
 
 /**
  * Turns one Postfix mail.log line into zero or more events. Pure: no database,
@@ -15,7 +16,6 @@ namespace App\Mail\Bounce;
 final class LogParser
 {
     private const PREFIX = '/^(?<ts>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+\S+\s+postfix[\w.-]*\/(?<proc>[\w-]+)(?:\[\d+\])?:\s+(?<qid>[0-9A-Za-z]{5,30}):\s+(?<msg>.+)$/';
-    private const TOKEN = 'msg_[0-9a-f]{24}';
     private const REPLY_MAX = 512;
 
     private \DateTimeZone $tz;
@@ -36,7 +36,7 @@ final class LogParser
 
         if (str_starts_with($msg, 'from=<')) return $this->fromLine($qid, $msg, $m['ts']);
         if (str_starts_with($msg, 'message-id=<')) {
-            if (preg_match('/^message-id=<(' . self::TOKEN . ')@/i', $msg, $t) !== 1) return [];
+            if (preg_match('/^message-id=<(' . MessageId::PATTERN . ')@/i', $msg, $t) !== 1) return [];
             $ts = $this->timestamp($m['ts']);
             return $ts === null ? [] : [['type' => 'link', 'qid' => $qid, 'public_id' => strtolower($t[1]), 'ts' => $ts, 'via' => 'message-id']];
         }
@@ -52,7 +52,7 @@ final class LogParser
     private function fromLine(string $qid, string $msg, string $rawTs): array
     {
         if (preg_match('/^from=<(?<from>[^>]*)>,\s+(?:size=\d+,\s+nrcpt=\d+|status=(?<status>expired))/', $msg, $m) !== 1) return [];
-        if (preg_match('/^bounce\+(' . self::TOKEN . ')@/i', $m['from'], $t) !== 1) return [];
+        if (preg_match('/^bounce\+(' . MessageId::PATTERN . ')@/i', $m['from'], $t) !== 1) return [];
         $ts = $this->timestamp($rawTs);
         if ($ts === null) return [];
         $id = strtolower($t[1]);
