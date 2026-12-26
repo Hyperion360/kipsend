@@ -1104,6 +1104,51 @@ final class DeployTest extends TestCase
         $this->assertStringContainsString("\nretire_old_backups /etc/logrotate.d\n", $this->read('deploy/install.sh'));
     }
 
+    /** The key table belongs to the app and verify.sh runs as root, so nothing about it is done as root. */
+    public function testVerifyChecksDkimKeysAsTheAppAndOnlyFromWellFormedLines(): void
+    {
+        $dir = $this->scratch();
+        file_put_contents("$dir/KeyTable", implode("\n", [
+            "ks1._domainkey.a.com a.com:ks1:$dir/a.com.ks1.private",
+            "ks1._domainkey.b.com b.com:ks1:/etc/shadow",
+            "ks1._domainkey.c.com c.com:ks1:$dir/../c.private",
+            "\x1b[2Jsecret-from-elsewhere",
+        ]) . "\n");
+        [$out, $asApp] = $this->checkDkimKeys($dir);
+        unlink("$dir/KeyTable");
+        [$none] = $this->checkDkimKeys($dir);
+        mkdir("$dir/KeyTable");
+        [$unreadable] = $this->checkDkimKeys($dir);
+        rmdir("$dir/KeyTable");
+        $this->remove($dir);
+
+        $this->assertStringContainsString("PASS DKIM key for a.com (ks1) matches DNS", $out);
+        $this->assertStringContainsString("PASS $dir/a.com.ks1.private is kipsend 0600", $out);
+        $this->assertStringContainsString('FAIL 3 line(s)', $out);
+        foreach (['b.com', 'c.com', 'shadow', 'secret', "\x1b"] as $unseen) {
+            $this->assertStringNotContainsString($unseen, $out);
+        }
+        $this->assertMatchesRegularExpression('/^timeout 10 cat /m', $asApp);
+        $this->assertSame(1, preg_match_all('/^opendkim-testkey -d a\.com -s ks1 -k /m', $asApp), $asApp);
+        $this->assertSame(1, preg_match_all('/^opendkim-testkey /m', $asApp), $asApp);
+        $this->assertSame(1, preg_match_all('/^stat /m', $asApp), $asApp);
+        $this->assertStringStartsWith('WARN no DKIM keys yet', $none);
+        $this->assertStringStartsWith('FAIL could not read', $unreadable);
+        $this->assertStringContainsString("\ncheck_dkim_keys /var/lib/kipsend/dkim\n", $this->read('deploy/verify.sh'));
+    }
+
+    /** @return array{string, string} what check_dkim_keys printed, and each command it ran as kipsend */
+    private function checkDkimKeys(string $dir): array
+    {
+        $log = "$dir/as-app.log";
+        @unlink($log);
+        $out = $this->bash('set -uo pipefail; fails=0; pass() { echo "PASS $*"; }; warn() { echo "WARN $*"; }; fail() { echo "FAIL $*"; }' . "\n"
+            . 'runuser() { shift 3; echo "$*" >>' . escapeshellarg($log) . '; "$@"; }' . "\n"
+            . 'timeout() { shift; "$@"; }; opendkim-testkey() { return 0; }; stat() { echo kipsend:600; }' . "\n"
+            . $this->shellFunction('check_dkim_keys', 'deploy/verify.sh') . 'check_dkim_keys ' . escapeshellarg($dir));
+        return [$out, (string) @file_get_contents($log)];
+    }
+
     /** Pulls one column-0 shell function out of a deploy script. */
     private function shellFunction(string $name, string $file = 'deploy/install.sh'): string
     {

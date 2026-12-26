@@ -103,6 +103,36 @@ check_mta_sts() { # check_mta_sts MODE MAX_AGE MX
     fi
 }
 
+# The app owns the key table and this script runs as root, so everything that touches it runs
+# as kipsend: a link planted there reaches nothing the app could not read already. Only lines
+# in the shape the app writes, with the key inside the key folder, are used or printed.
+check_dkim_keys() { # check_dkim_keys DIR
+    local dir=$1 table name rest domain selector key bad=0 LC_ALL=C
+    local line_re='^[a-z0-9._-]+ [a-z0-9.-]+:[a-z0-9-]+:/[[:graph:]]+$'
+    if [[ ! -e $dir/KeyTable && ! -L $dir/KeyTable ]]; then
+        warn "no DKIM keys yet (create the first with kipsend dkim:generate)"
+        return 0
+    fi
+    # timeout: a FIFO at that path would otherwise hold the script.
+    if ! table=$(runuser -u kipsend -- timeout 10 cat -- "$dir/KeyTable" 2>/dev/null </dev/null); then
+        fail "could not read $dir/KeyTable as kipsend"
+        return 0
+    fi
+    [[ -n $table ]] || { warn "no DKIM keys yet (create the first with kipsend dkim:generate)"; return 0; }
+    while read -r name rest; do
+        [[ -n $name && $name != \#* ]] || continue
+        IFS=: read -r domain selector key <<<"$rest"
+        if [[ ! "$name $rest" =~ $line_re || $key != "$dir"/* || $key == *..* ]]; then bad=$((bad + 1)); continue; fi
+        if runuser -u kipsend -- opendkim-testkey -d "$domain" -s "$selector" -k "$key" -x /etc/opendkim.conf >/dev/null 2>&1 </dev/null; then
+            pass "DKIM key for $domain ($selector) matches DNS"
+        else
+            fail "DKIM key for $domain ($selector) does not match DNS yet (DNS can take time)"
+        fi
+        [[ $(runuser -u kipsend -- stat -c '%U:%a' "$key" 2>/dev/null </dev/null) == "kipsend:600" ]] && pass "$key is kipsend 0600" || fail "$key is not kipsend 0600 (the signer refuses unsafe keys)"
+    done <<<"$table"
+    ((bad == 0)) || fail "$bad line(s) in $dir/KeyTable are not as the app writes them and were skipped"
+}
+
 echo "== Listening ports"
 listening 25 ':25' && pass "port 25 (inbound bounces, unsubscribes and DMARC reports)" || fail "port 25 is not listening"
 listening 587 ':587' && pass "port 587 (submission)" || fail "port 587 is not listening"
@@ -157,22 +187,7 @@ check "signer config parses" opendkim -n
 [[ $(systemctl show -p User --value opendkim 2>/dev/null) == kipsend ]] && pass "signer runs as kipsend" || fail "opendkim service does not run as kipsend (drop-in missing?)"
 [[ $(stat -c '%U:%a' /var/lib/kipsend/dkim 2>/dev/null) == "kipsend:700" ]] && pass "key folder is private (kipsend 0700)" || fail "/var/lib/kipsend/dkim is not kipsend 0700"
 if grep -Eqi '^RequireSafeKeys[[:space:]]+(false|no|0)' /etc/opendkim.conf; then fail "RequireSafeKeys is off"; else pass "RequireSafeKeys is on"; fi
-kt=/var/lib/kipsend/dkim/KeyTable
-if [[ -s $kt ]]; then
-    while read -r name rest; do
-        [[ -n $name ]] || continue
-        domain=${rest%%:*}; selector=$(cut -d: -f2 <<<"$rest")
-        if opendkim-testkey -d "$domain" -s "$selector" -k "$(cut -d: -f3 <<<"$rest")" -x /etc/opendkim.conf >/dev/null 2>&1; then
-            pass "DKIM key for $domain ($selector) matches DNS"
-        else
-            fail "DKIM key for $domain ($selector) does not match DNS yet (DNS can take time)"
-        fi
-        key=$(cut -d: -f3 <<<"$rest")
-        [[ $(stat -c '%U:%a' "$key" 2>/dev/null) == "kipsend:600" ]] && pass "$key is kipsend 0600" || fail "$key is not kipsend 0600 (the signer refuses unsafe keys)"
-    done <"$kt"
-else
-    warn "no DKIM keys yet (create the first with kipsend dkim:generate)"
-fi
+check_dkim_keys /var/lib/kipsend/dkim
 
 echo "== The app"
 if as_app "php bin/kipsend server:check"; then pass "server:check passed"; else fail "server:check reported a problem (output above)"; fi
