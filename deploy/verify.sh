@@ -110,7 +110,7 @@ listening 80 ':80' && pass "port 80" || fail "port 80 is not listening"
 listening 443 ':443' && pass "port 443" || fail "port 443 is not listening"
 SOCK=/run/opendkim/opendkim.sock
 [[ -S $SOCK ]] && pass "signer socket exists ($SOCK)" || fail "no signer socket at $SOCK"
-[[ $(stat -c '%U:%G %a' "$SOCK" 2>/dev/null) == "kipsend:postfix 660" ]] && pass "socket is kipsend:postfix 0660" || fail "socket owner/mode is '$(stat -c '%U:%G %a' "$SOCK" 2>/dev/null)', expected kipsend:postfix 660"
+[[ $(stat -c '%U:%G %a' "$SOCK" 2>/dev/null) =~ ^kipsend:postfix\ (660|770)$ ]] && pass "socket is kipsend:postfix, closed to others" || fail "socket owner/mode is '$(stat -c '%U:%G %a' "$SOCK" 2>/dev/null)', expected kipsend:postfix 660 or 770"
 runuser -u postfix -- test -w "$SOCK" 2>/dev/null && pass "the postfix user can open the socket" || fail "the postfix user cannot open $SOCK"
 listening 53 '127.0.0.1:53' && pass "resolver on 127.0.0.1:53" || fail "Unbound is not listening on 127.0.0.1:53"
 [[ -S /var/spool/postfix/private/auth ]] && pass "Dovecot login socket exists" || fail "no /var/spool/postfix/private/auth"

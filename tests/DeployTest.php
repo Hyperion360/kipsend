@@ -697,6 +697,17 @@ final class DeployTest extends TestCase
         $this->assertSame(['smtp', 'submission'], $checked);
     }
 
+    /** A Unix socket made under umask 007 is 0770. Either mode lets the owner and group connect and nobody else. */
+    public function testVerifyAcceptsTheSignerSocketAsOpenDkimMakesIt(): void
+    {
+        preg_match('/^.*socket is kipsend:postfix.*$/m', $this->read('deploy/verify.sh'), $line);
+        $run = fn (string $stat): string => $this->bash('pass() { echo PASS; }; fail() { echo FAIL; }; SOCK=/x; stat() { echo ' . escapeshellarg($stat) . "; }\n" . $line[0]);
+        foreach (['kipsend:postfix 660', 'kipsend:postfix 770'] as $good) $this->assertSame("PASS\n", $run($good), $good);
+        foreach (['kipsend:postfix 666', 'kipsend:postfix 777', 'kipsend:postfix 640', 'kipsend:kipsend 660', ''] as $bad) {
+            $this->assertSame("FAIL\n", $run($bad), $bad);
+        }
+    }
+
     /** The app owns the data folder. A link it plants must never steer what root creates or changes. */
     public function testTheInstallerWorksInsideTheDataFolderAsTheAppUser(): void
     {

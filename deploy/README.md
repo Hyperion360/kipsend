@@ -28,7 +28,7 @@ nothing until you pass `--start`.
 | Application code (read-only to the app) | `/opt/kipsend` |
 | Settings file | `/etc/kipsend/env` |
 | Databases, DKIM keys (folder 0700, keys 0600, owner `kipsend`), generated Postfix files | `/var/lib/kipsend` |
-| Signer socket (owner `kipsend`, group `postfix`, mode 0660) | `/run/opendkim/opendkim.sock` |
+| Signer socket (owner `kipsend`, group `postfix`, closed to others) | `/run/opendkim/opendkim.sock` |
 | App logs | `/var/log/kipsend` |
 | Helpers | `/usr/local/libexec/kipsend`, `/usr/local/sbin/kipsend`, `/usr/local/sbin/kipsend-smtp-user` |
 | Certificates | `/etc/letsencrypt/live/kipsend/`, plus `kipsend-mta-sts/` when MTA-STS is on |
@@ -54,7 +54,7 @@ OpenDKIM's own key safety check (`RequireSafeKeys`) stays on.
 
 Postfix reaches the signer over a unix socket, `/run/opendkim/opendkim.sock`. systemd
 creates `/run/opendkim` at each start as `kipsend:postfix`, mode 0750, and the signer's
-`UMask 007` makes the socket 0660. Because the group is `postfix`, Postfix (which runs as
+`UMask 007` closes the socket to others (mode 0770). Because the group is `postfix`, Postfix (which runs as
 the `postfix` user) can open it and nobody else can. The other common way is to add the
 `postfix` user to the signer's group. Setting the signer's group to `postfix` does the same
 job without changing any user's groups.
