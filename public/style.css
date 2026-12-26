@@ -201,6 +201,7 @@ main.wide .ks-panel p, main.wide > .ks-details p { max-width: 42rem; }
 
 .ks-filters, .ks-form { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); align-items: end; }
 .ks-form { grid-template-columns: 1fr; align-items: stretch; }
+main.wide .ks-form > button { justify-self: start; }
 .ks-filters { background: var(--ks-panel); border: 1px solid var(--border); padding: 1rem 1.25rem; }
 main.wide label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 600; }
 main.wide label small { font-weight: 400; color: var(--muted); }
