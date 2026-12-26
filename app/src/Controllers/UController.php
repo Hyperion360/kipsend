@@ -2,7 +2,7 @@
 namespace App\Controllers;
 use App\Mail\{Suppressions, UnsubscribeLinks, UnsubscribeTokens};
 use App\Webhooks\Emitter;
-use Kip\{Database, Http\Request, Http\Response, View};
+use Kip\{Http\Request, Http\Response, View};
 use Kip\Routing\{Get, Post};
 
 /**
@@ -16,7 +16,6 @@ final class UController
     public function __construct(
         private Request $request,
         private View $view,
-        private Database $db,
         private UnsubscribeTokens $tokens,
         private UnsubscribeLinks $links,
         private Suppressions $suppressions,
@@ -34,28 +33,12 @@ final class UController
         if ($this->request->method !== 'POST') {
             return $this->view->render('u/confirm', ['title' => 'Confirm Unsubscribe', 'email' => $email]);
         }
-        $this->unsubscribe($email, (int) $msg['domain_id']);
+        $this->suppressions->unsubscribe($email, (int) $msg['domain_id'], 'one_click', $this->events);
         // A browser form posts text/html; a provider posts the one-click body and wants plain text.
         if (str_contains((string) $this->request->header('accept'), 'text/html')) {
             return $this->view->render('u/done', ['title' => 'You Are Unsubscribed', 'email' => $email]);
         }
         return new Response("Unsubscribed.\n", 200, ['Content-Type' => 'text/plain; charset=utf-8']);
-    }
-
-    /**
-     * Permanent, and never downgrades a stronger row such as a complaint. The
-     * event is written in the same transaction as the suppression and only when
-     * the list really changed, so a double POST (a retried one-click call) emits once.
-     */
-    private function unsubscribe(string $email, int $domainId): void
-    {
-        \App\Support\Tx::run($this->db, function () use ($email, $domainId) {
-            $before = $this->suppressions->among([$email])[$email] ?? null;
-            $this->suppressions->addPermanent($email, 'unsubscribe', 'one_click');
-            if ($before === null || $before === 'soft_bounce') {
-                $this->events->emit('suppression.added', $domainId, null, ['email' => $email, 'reason' => 'unsubscribe', 'source' => 'one_click', 'detail' => null]);
-            }
-        });
     }
 
     /** @return array{to_email:string,domain_id:int}|null */

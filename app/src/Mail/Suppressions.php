@@ -66,6 +66,29 @@ final class Suppressions
     }
 
     /**
+     * An unsubscribe, from the one-click link or the mailto address: permanent, and announced
+     * in the same transaction as the suppression.
+     */
+    public function unsubscribe(string $email, int $domainId, string $source, Emitter $events): void
+    {
+        \App\Support\Tx::run($this->db, fn () => $this->addPermanentAndAnnounce($events, $email, 'unsubscribe', $source, $domainId));
+    }
+
+    /**
+     * addPermanent() that also emits suppression.added, only when the list really changed: a new
+     * address, or a soft bounce made permanent. A repeat (a retried one-click call) emits nothing.
+     * Call it inside a transaction, so the event commits together with the row.
+     */
+    public function addPermanentAndAnnounce(Emitter $events, string $email, string $reason, string $source, int $domainId, ?string $dsn = null, ?string $detail = null): void
+    {
+        $before = $this->among([$email])[$email] ?? null;
+        $this->addPermanent($email, $reason, $source, $dsn, $detail);
+        if ($before === null || $before === 'soft_bounce') {
+            $events->emit('suppression.added', $domainId, null, ['email' => $email, 'reason' => $reason, 'source' => $source, 'detail' => $detail]);
+        }
+    }
+
+    /**
      * A temporary suppression (soft bounce streak) that lapses after $days, or at $expiresAt (UTC).
      * It never replaces a live suppression, only fills a gap or an expired row.
      * A bulk caller passes $markDirty = false, as for addPermanent().

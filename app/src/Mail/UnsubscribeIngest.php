@@ -31,17 +31,7 @@ final class UnsubscribeIngest
         if ($pid === null) return 'ignored: bad token';
         $msg = (new UnsubscribeLinks($this->db))->find($pid);
         if ($msg === null) return 'ignored: unknown message';
-        $email = strtolower($msg['to_email']);
-
-        \App\Support\Tx::run($this->db, function () use ($email, $msg) {
-            $before = $this->suppressions->among([$email])[$email] ?? null;
-            // Permanent, and never downgrades a stronger row such as a complaint. Repeats are harmless.
-            $this->suppressions->addPermanent($email, 'unsubscribe', 'mailto');
-            // Tell receivers only when the list really changed.
-            if ($before === null || $before === 'soft_bounce') {
-                $this->events->emit('suppression.added', (int) $msg['domain_id'], null, ['email' => $email, 'reason' => 'unsubscribe', 'source' => 'mailto', 'detail' => null]);
-            }
-        });
+        $this->suppressions->unsubscribe(strtolower($msg['to_email']), (int) $msg['domain_id'], 'mailto', $this->events);
         return 'recorded';
     }
 }

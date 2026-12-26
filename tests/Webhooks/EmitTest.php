@@ -105,6 +105,16 @@ final class EmitTest extends WebhookTestCase
         $this->assertStringContainsString('User unknown', $d['smtp_reply']);
         $s = $this->payloads()[1]['data'];
         $this->assertSame(['ghost@dest.test', 'hard_bounce', 'bounce', 'example.com'], [$s['email'], $s['reason'], $s['source'], $s['domain']]);
+        $this->assertSame($reply, $s['detail']);
+    }
+
+    public function test_a_second_hard_bounce_for_the_same_address_announces_no_second_suppression(): void
+    {
+        foreach ([1, 2] as $i) {
+            $pid = $this->seedPid($i, 'ghost@dest.test');
+            $this->feed([self::qmgr("Q0000000$i", $pid), self::smtp("Q0000000$i", 'ghost@dest.test', '5.1.1', 'bounced', 'User unknown')]);
+        }
+        $this->assertSame(['message.bounced', 'suppression.added', 'message.bounced'], $this->names());
     }
 
     public function test_a_soft_failure_is_deferred_and_a_repeat_of_the_same_line_emits_nothing_new(): void

@@ -164,9 +164,7 @@ final class LogProcessor
         $col = match ($kind) { 'sent' => 'delivered', 'deferred' => 'deferred', 'accepted' => null, default => 'bounced' };
         if ($col !== null) self::bump($stats, $e['ts'], (int) $msg['domain_id'], $col);
         if ($v->suppressNow) {
-            $before = $this->suppressions->among([$email])[$email] ?? null;
-            $this->suppressions->addPermanent($email, 'hard_bounce', 'bounce', $e['dsn'] ?? null, $e['reply'] ?? null);
-            if ($before === null || $before === 'soft_bounce') $this->suppressionAdded($email, 'hard_bounce', 'bounce', (int) $msg['domain_id'], $e['reply'] ?? null);
+            $this->suppressions->addPermanentAndAnnounce($this->events, $email, 'hard_bounce', 'bounce', (int) $msg['domain_id'], $e['dsn'] ?? null, $e['reply'] ?? null);
             $r['suppressed']++;
         }
         // A delivery proves a soft suppression wrong; tell receivers only when a row really went away.
