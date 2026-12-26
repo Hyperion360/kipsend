@@ -14,7 +14,9 @@ $this->layout('layout');
   </div>
 </form>
 
-<?php if ($rows === []): ?>
+<?php if ($rows === [] && $newer): ?>
+<p class="ks-empty">No more suppressions. <a href="<?= $this->e('/suppressions' . ($q === '' ? '' : '?' . http_build_query(['q' => $q]))) ?>">Back to the first page</a></p>
+<?php elseif ($rows === []): ?>
 <p class="ks-empty"><?= $q !== '' ? 'No suppressed address starts with that. Try fewer letters.' : 'No suppressions yet. Hard bounces and complaints will be added here, or add one below.' ?></p>
 <?php else: ?>
 <div class="ks-tablewrap" tabindex="0" role="region" aria-label="Suppressions">

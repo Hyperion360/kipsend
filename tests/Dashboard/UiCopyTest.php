@@ -31,4 +31,24 @@ final class UiCopyTest extends DashboardTestCase
         $this->admin->postWithToken('/domains/generatekey/1');
         $this->assertStringNotContainsString('This domain has no DKIM key yet.', $this->ok($this->admin->get('/domains/show/1')));
     }
+
+    public function test_a_page_past_the_last_suppression_does_not_say_the_list_is_empty(): void
+    {
+        $this->db->query("INSERT INTO suppressions (email, reason, source, created_at) VALUES ('s@x.test','manual','t','2026-01-01 00:00:00')");
+        $body = $this->ok($this->admin->get('/suppressions', ['page' => '9']));
+        $this->assertStringContainsString('No more suppressions. <a href="/suppressions">Back to the first page</a>', $body);
+        $this->assertStringNotContainsString('No suppressions yet', $body);
+
+        $body = $this->ok($this->admin->get('/suppressions', ['q' => 's', 'page' => '9']));
+        $this->assertStringContainsString('No more suppressions. <a href="/suppressions?q=s">Back to the first page</a>', $body);
+        $this->assertStringNotContainsString('No suppressed address starts with that', $body);
+    }
+
+    public function test_a_suppressed_message_does_not_promise_delivery_events(): void
+    {
+        $this->seedMessage('pub-supp', 'ann@dest.test', 'suppressed');
+        $body = $this->ok($this->admin->get('/messages/show/pub-supp'));
+        $this->assertStringContainsString('This message was not sent, because the address is on the suppression list.', $body);
+        $this->assertStringNotContainsString('No delivery events yet', $body);
+    }
 }

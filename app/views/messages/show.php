@@ -39,7 +39,9 @@ $m = $message;
 
 <section aria-labelledby="ev-h" class="ks-panel">
   <h2 id="ev-h">Delivery Timeline</h2>
-  <?php if ($events === []): ?>
+  <?php if ($events === [] && $m['status'] === 'suppressed'): ?>
+  <p class="ks-empty">This message was not sent, because the address is on the suppression list.</p>
+  <?php elseif ($events === []): ?>
   <p class="ks-empty">No delivery events yet. They appear once the mail server reports what happened.</p>
   <?php else: ?>
   <ol class="ks-timeline">
