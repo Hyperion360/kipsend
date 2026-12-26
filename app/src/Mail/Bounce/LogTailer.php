@@ -1,5 +1,6 @@
 <?php // app/src/Mail/Bounce/LogTailer.php
 namespace App\Mail\Bounce;
+use App\Ops\Settings;
 use Kip\Database;
 
 /**
@@ -15,8 +16,13 @@ final class LogTailer
     public const BATCH_LINES = 500;
     /** Rest between full batches while catching up, so a backlog does not hog the write lock. */
     public const DEFAULT_BATCH_PAUSE_MS = 50;
+    /** Setting: when the reader last reached the end of the log. The Reconciler judges nothing newer. */
+    public const CAUGHT_UP_KEY = 'log_reader_caught_up_at';
+    private const NOTE_EVERY_SECONDS = 60;
 
     private \Closure $pause;
+    private \Closure $clock;
+    private int $notedAt = 0;
 
     public function __construct(
         private string $path,
@@ -26,7 +32,9 @@ final class LogTailer
         private int $batchLines = self::BATCH_LINES,
         private int $batchPauseMs = self::DEFAULT_BATCH_PAUSE_MS,
         ?callable $pause = null,
+        ?callable $clock = null,
     ) {
+        $this->clock = $clock !== null ? \Closure::fromCallable($clock) : time(...);
         $this->pause = $pause !== null ? \Closure::fromCallable($pause) : static function (int $ms): void { usleep($ms * 1000); };
     }
 
@@ -36,12 +44,29 @@ final class LogTailer
      */
     public function step(): int
     {
+        $began = ($this->clock)();
         clearstatcache(true, $this->path);
         $stat = @stat($this->path);
         if ($stat === false) return 0;
         $inode = (int) $stat['ino'];
         $size = (int) $stat['size'];
+        $lines = $this->consume($inode, $size);
+        $this->noteCaughtUp($began, $inode, $size);
+        return $lines;
+    }
 
+    /** Records that everything the log held when this step began has been applied. */
+    private function noteCaughtUp(int $at, int $inode, int $size): void
+    {
+        if ($at - $this->notedAt < self::NOTE_EVERY_SECONDS) return;
+        $saved = $this->db->one('SELECT inode, offset FROM log_offsets WHERE path = ?', [$this->path]);
+        if ($saved === null || (int) $saved['inode'] !== $inode || (int) $saved['offset'] < $size) return;
+        (new Settings($this->db))->set(self::CAUGHT_UP_KEY, (string) $at);
+        $this->notedAt = $at;
+    }
+
+    private function consume(int $inode, int $size): int
+    {
         $saved = $this->db->one('SELECT inode, offset FROM log_offsets WHERE path = ?', [$this->path]);
         if ($saved === null) return $this->readFrom($this->path, $inode, 0);
         $savedInode = (int) $saved['inode'];

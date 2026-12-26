@@ -196,4 +196,39 @@ final class LogTailerTest extends BounceTestCase
         $this->assertSame(100, $this->tailer()->step());
         $this->assertSame(2, $commits);
     }
+
+    private function caughtUpAt(): ?string { return (new \App\Ops\Settings($this->db))->get(LogTailer::CAUGHT_UP_KEY); }
+
+    public function test_reaching_the_end_of_the_log_is_noted_at_most_once_a_minute(): void
+    {
+        $now = 1_800_000_000;
+        $t = new LogTailer($this->log, $this->db, $this->processor, $this->parser, clock: function () use (&$now) { return $now; });
+        file_put_contents($this->log, $this->delivery('Q00000001', $this->message(1, 'a@dest.test')));
+
+        $t->step();
+        $this->assertSame('1800000000', $this->caughtUpAt());
+        $now += 59;
+        $t->step();
+        $this->assertSame('1800000000', $this->caughtUpAt());
+        $now += 1;
+        $t->step();
+        $this->assertSame('1800000060', $this->caughtUpAt());
+    }
+
+    public function test_a_reader_with_lines_still_to_read_has_not_caught_up(): void
+    {
+        file_put_contents($this->log, $this->delivery('Q00000001', $this->message(1, 'a@dest.test')));
+        $t = $this->tailer(1);
+
+        $t->step();
+        $this->assertNull($this->caughtUpAt());
+        $t->step();
+        $this->assertNotNull($this->caughtUpAt());
+    }
+
+    public function test_a_log_that_is_not_there_is_not_caught_up_with(): void
+    {
+        $this->tailer()->step();
+        $this->assertNull($this->caughtUpAt());
+    }
 }

@@ -535,11 +535,11 @@ Then send a message to `bounce+msg_000000000000000000000000@bounces.example.com`
 in `/var/log/mail.log`.
 
 **Messages show "failed: never_handed_off" but the mail arrived.** Kipsend marks a message
-failed if it is still queued 14 hours after it was accepted and no delivery event has come
-in. If the log tailer was down that long, mail Postfix delivered can look unsent. Check
-`/var/log/mail.log` for the recipient before pressing Retry, because Retry sends the message
-again. Once the tailer is running, the real delivery event moves the row out of `failed` on
-its own.
+failed if it is still queued 14 hours after it was accepted and the log tailer, having read
+that far, found no delivery event. While the tailer is down, messages stay `queued`. If the
+delivery lines never reached `/var/log/mail.log`, or were rotated away before being read,
+mail Postfix delivered can still look unsent. Check the logs for the recipient before
+pressing Retry, because Retry sends the message again.
 
 **Login on port 587 fails.** `doveadm auth test NAME` checks the password file. The Dovecot
 socket at `/var/spool/postfix/private/auth` must exist.

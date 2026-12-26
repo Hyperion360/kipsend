@@ -74,4 +74,16 @@ final class ReconcilerTest extends OpsTestCase
         $plan = implode("\n", array_column($this->db->all('EXPLAIN QUERY PLAN ' . Reconciler::SQL, [$this->stamp(), $this->stamp(-14 * 3600), $this->stamp(-14 * 3600)]), 'detail'));
         $this->assertStringContainsString('idx_messages_status_created', $plan);
     }
+
+    public function test_silence_is_judged_only_up_to_where_the_log_reader_has_got(): void
+    {
+        // The reader last reached the end of the log 5 hours ago and has been down since.
+        (new \App\Ops\Settings($this->db))->set(\App\Mail\Bounce\LogTailer::CAUGHT_UP_KEY, (string) ($this->now - 5 * 3600));
+        $unread = $this->msg($this->stamp(-15 * 3600), 'queued');
+        $old = $this->msg($this->stamp(-20 * 3600), 'queued');
+
+        $this->assertSame(1, $this->reconciler()->run());
+        $this->assertSame('queued', $this->statusOf($unread));
+        $this->assertSame('failed', $this->statusOf($old));
+    }
 }
