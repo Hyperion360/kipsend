@@ -341,6 +341,45 @@ final class DeployTest extends TestCase
         rmdir($dir . '/sub'); rmdir($dir);
     }
 
+    public function testARefusedReadSaysWhyAndAFileReplacedMidReadIsOpenedAgain(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $src = $this->read('deploy/bin/kipsend-apply');
+        preg_match('/^file_id\(\).*$/m', $src, $f);
+        preg_match('/^safe_cat\(\).*?^}/ms', $src, $s);
+        $dir = sys_get_temp_dir() . '/ks-apply-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        file_put_contents($dir . '/list', "old\n");
+        file_put_contents($dir . '/next', "new\n");
+        symlink($dir . '/list', $dir . '/link');
+        // Every caller redirects safe_cat into a copy: return what was said apart from what was copied.
+        $run = function (string $fileId, string $path) use ($dir, $s): array {
+            $script = 'log() { echo "L:$*"; }; ' . $fileId . "\n" . $s[0] . "\n"
+                . 'safe_cat ' . escapeshellarg($path) . ' >' . escapeshellarg($dir . '/copy') . '; echo "rc=$?"';
+            $said = (string) shell_exec('bash -c ' . escapeshellarg($script) . ' 2>&1');
+            return [$said, (string) file_get_contents($dir . '/copy')];
+        };
+
+        [$said, $copy] = $run($f[0], $dir . '/link');
+        $this->assertStringContainsString('symbolic link', $said);
+        $this->assertSame('', $copy);
+
+        // The app renames a new list over the old one between the open and the check.
+        $next = escapeshellarg($dir . '/next');
+        $replaced = str_replace('file_id()', 'real_id()', $f[0]) . "\n"
+            . 'file_id() { if [[ $1 != -L && -f ' . $next . ' ]]; then mv ' . $next . ' ' . escapeshellarg($dir . '/list') . '; fi; real_id "$@"; }';
+        $this->assertSame(["rc=0\n", "new\n"], $run($replaced, $dir . '/list'));
+
+        // One that never matches is given up on: nothing read, and no endless retry.
+        [$said, $copy] = $run('file_id() { if [[ $1 == -L ]]; then echo 1; else echo 2; fi; }', $dir . '/list');
+        $this->assertStringContainsString('changed while opening', $said);
+        $this->assertStringContainsString('rc=1', $said);
+        $this->assertSame('', $copy);
+
+        foreach (['link', 'list', 'next', 'copy'] as $n) @unlink($dir . '/' . $n);
+        rmdir($dir);
+    }
+
     public function testTheApplyServiceCannotBeLockedOutByTheAppUserTouchingWatchedFiles(): void
     {
         $unit = $this->read('deploy/systemd/kipsend-apply.service');
