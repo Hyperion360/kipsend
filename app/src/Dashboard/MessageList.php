@@ -34,9 +34,10 @@ final class MessageList
         if (($f['domain'] ?? '') !== '') { $where[] = 'domain_id = (SELECT id FROM domains WHERE name = ?)'; $p[] = strtolower($f['domain']); }
         if (($f['from'] ?? '') !== '') { $where[] = 'created_at >= ?'; $p[] = $f['from'] . ' 00:00:00'; }
         if (($f['until'] ?? '') !== '') { $where[] = 'created_at < ?'; $p[] = gmdate('Y-m-d', strtotime($f['until'] . ' UTC') + 86400) . ' 00:00:00'; }
+        // The page's ids are picked first, on an index alone, so sorting never reads stored messages.
         $sql = "SELECT 'm' AS k, m.id AS id, m.public_id AS a, m.to_email AS b, m.subject AS c, m.status AS d, d.name AS e, m.created_at AS f, m.detail AS g, m.spam_score AS h, m.spam_rating AS i
-                  FROM (SELECT * FROM messages" . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
-                . ' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?) m JOIN domains d ON d.id = m.domain_id
+                  FROM (SELECT * FROM messages WHERE id IN (SELECT id FROM messages" . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+                . ' ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?)) m JOIN domains d ON d.id = m.domain_id
                 UNION ALL
                 SELECT \'d\', id, name, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM domains';
         // One extra row tells us whether an older page exists, so no COUNT(*) is needed.

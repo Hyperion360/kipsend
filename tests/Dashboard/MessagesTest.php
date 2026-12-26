@@ -98,4 +98,16 @@ final class MessagesTest extends DashboardTestCase
         $this->assertStringContainsString('No delivery events yet', $this->ok($this->admin->get('/messages/show/pub-bob-1')));
         $this->assertSame(404, $this->admin->get('/messages/show/nope')->status);
     }
+
+    /** The matches are sorted on the index alone, so only the rows of the page itself are read. */
+    public function test_a_prefix_search_reads_only_the_rows_it_shows(): void
+    {
+        $seen = [];
+        $this->db->onQuery(function (string $sql) use (&$seen): void { $seen[] = $sql; });
+        (new \App\Dashboard\MessageList($this->db))->page(['recipient' => 'ann*'], 1);
+
+        $plan = implode("\n", array_column($this->db->all('EXPLAIN QUERY PLAN ' . $seen[0]), 'detail'));
+        $this->assertStringContainsString('USING COVERING INDEX idx_messages_to', $plan);
+        $this->assertStringNotContainsString('SCAN messages', $plan);
+    }
 }
