@@ -368,7 +368,7 @@ final class DeployTest extends TestCase
         }
     }
 
-    /** A send holds one built message per recipient, so the pool gets more than the stock 128 MB. */
+    /** The suppression export holds the whole CSV in memory (103 MB at 600,000 addresses), so the pool gets more than the stock 128 MB. */
     public function testThePoolMemoryLimitIs256M(): void
     {
         $this->assertStringContainsString('php_admin_value[memory_limit] = 256M', $this->read('deploy/php-fpm/kipsend.conf'));

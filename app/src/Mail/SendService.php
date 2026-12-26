@@ -18,7 +18,7 @@ final class SendService
     private const MAX_RECIPIENTS = 50;
     private const MIN_ROW_CEILING = 1000;
     private const ROW_CEILING_FACTOR = 5;
-    /** Bytes of text and html together. Every recipient's copy is built and held before the first handoff. */
+    /** Bytes of text and html together. Each recipient's copy is built twice: for its size, then at handoff. */
     private const MAX_BODY_BYTES = 2 * 1024 * 1024;
     /** Bytes of a sender name. Every copy carries it, and at this length the From line stays under 998 bytes. */
     private const MAX_NAME_BYTES = 200;
