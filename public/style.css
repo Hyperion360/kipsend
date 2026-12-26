@@ -178,7 +178,9 @@ main.wide code { font-family: var(--ks-mono); font-size: .9em; overflow-wrap: an
 .ks-details--danger summary { color: var(--ks-danger); }
 .ks-tablewrap .ks-details p { width: 14rem; margin: 0 0 .5rem; }
 
-.ks-tablewrap { background: var(--ks-panel); border: 1px solid var(--border); overflow-x: auto; }
+/* position: relative keeps the hidden .ks-sr labels inside this scroll box. Without it they
+   are placed against the page and make a phone screen scroll sideways into blank space. */
+.ks-tablewrap { position: relative; background: var(--ks-panel); border: 1px solid var(--border); overflow-x: auto; }
 .ks-tablewrap table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 .ks-tablewrap th, .ks-tablewrap td { padding: .75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
 .ks-tablewrap thead th { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--ks-wash); white-space: nowrap; }
