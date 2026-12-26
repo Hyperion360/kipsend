@@ -65,7 +65,7 @@ $complaintHigh = $month['delivered'] > 0 && $month['complaints'] * 1000 > $month
     <li><span class="ks-badge ks-badge--bad">Paused</span> <strong><?= $this->e($name) ?></strong> is paused and sends nothing until you resume it. <a href="/settings">Open settings</a></li>
     <?php endforeach; ?>
     <?php foreach ($nearLimit as $k): ?>
-    <li><span class="ks-badge ks-badge--warn"><?= $k['used'] >= $k['limit'] ? 'At limit' : 'Near limit' ?></span> <strong><?= $this->e($k['name']) ?></strong> has used <?= Fmt::num($k['used']) ?> of <?= Fmt::num($k['limit']) ?> messages today. <a href="/keys">Open API keys</a></li>
+    <li><span class="ks-badge ks-badge--warn"><?= Fmt::limitLabel($k['used'], $k['limit']) ?></span> <strong><?= $this->e($k['name']) ?></strong> has used <?= Fmt::num($k['used']) ?> of <?= Fmt::num($k['limit']) ?> messages today. <a href="/keys">Open API keys</a></li>
     <?php endforeach; ?>
   </ul>
   <?php endif; ?>

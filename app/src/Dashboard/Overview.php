@@ -7,7 +7,7 @@ final class Overview
 {
     public const DAYS = 30;
     /** A key at or past this share of its daily limit is listed under "needs attention". */
-    private const NEAR_LIMIT = 0.8;
+    public const NEAR_LIMIT = 0.8;
 
     public function __construct(private Database $db) {}
 

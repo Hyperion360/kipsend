@@ -15,6 +15,12 @@ final class Fmt
         return $whole <= 0 ? 'n/a' : rtrim(rtrim(number_format($part * 100 / $whole, 2), '0'), '.') . '%';
     }
 
+    /** The badge on a key that is close to its daily limit, or has used all of it. */
+    public static function limitLabel(int $used, int $limit): string
+    {
+        return $used >= $limit ? 'At limit' : 'Near limit';
+    }
+
     /** "hard_bounce" becomes "Hard bounce". */
     public static function label(?string $s): string
     {

@@ -61,6 +61,17 @@ final class KeysTest extends DashboardTestCase
         $this->assertStringNotContainsString('Near limit', $this->ok($this->admin->get('/keys')));
     }
 
+    public function test_a_key_that_used_its_whole_limit_says_so_on_both_screens(): void
+    {
+        $this->key('Busy', null, 5);
+        for ($i = 0; $i < 4; $i++) $this->seedMessage("u$i", "u$i@dest.test", 'queued', gmdate('Y-m-d H:i:s'), 1, 1);
+        $this->assertStringContainsString('<span class="ks-badge ks-badge--warn">Near limit</span>', $this->ok($this->admin->get('/keys')));
+        $this->assertStringContainsString('<span class="ks-badge ks-badge--warn">Near limit</span>', $this->ok($this->admin->get('/dashboard')));
+        $this->seedMessage('u4', 'u4@dest.test', 'queued', gmdate('Y-m-d H:i:s'), 1, 1);
+        $this->assertStringContainsString('<span class="ks-badge ks-badge--warn">At limit</span>', $this->ok($this->admin->get('/keys')));
+        $this->assertStringContainsString('<span class="ks-badge ks-badge--warn">At limit</span>', $this->ok($this->admin->get('/dashboard')));
+    }
+
     public function test_a_second_live_key_with_the_same_name_is_refused_with_a_clear_message(): void
     {
         $this->admin->postWithToken('/keys/create', ['name' => 'Website', 'daily_limit' => '50']);

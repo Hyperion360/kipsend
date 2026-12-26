@@ -1,5 +1,5 @@
 <?php
-use App\Dashboard\Fmt;
+use App\Dashboard\{Fmt, Overview};
 $this->layout('layout');
 ?>
 <h1>API Keys</h1>
@@ -15,12 +15,12 @@ $this->layout('layout');
     <tbody>
       <?php foreach ($keys as $k):
         $revoked = $k['revoked_at'] !== null;
-        $near = !$revoked && $k['lim'] > 0 && $k['used'] >= $k['lim'] * 0.8; ?>
+        $near = !$revoked && $k['lim'] > 0 && $k['used'] >= $k['lim'] * Overview::NEAR_LIMIT; ?>
       <tr<?= $revoked ? ' class="ks-dim"' : '' ?>>
         <th scope="row" class="ks-wrap"><?= $this->e($k['n']) ?></th>
         <td><code><?= $this->e($k['prefix']) ?></code></td>
         <td><?= $k['domain'] === null ? '<span class="muted">Any domain</span>' : $this->e($k['domain']) ?></td>
-        <td class="ks-num"><?= Fmt::num($k['used']) ?><?php if ($near): ?> <span class="ks-badge ks-badge--warn"><?= $k['used'] >= $k['lim'] ? 'At limit' : 'Near limit' ?></span><?php endif; ?></td>
+        <td class="ks-num"><?= Fmt::num($k['used']) ?><?php if ($near): ?> <span class="ks-badge ks-badge--warn"><?= Fmt::limitLabel($k['used'], $k['lim']) ?></span><?php endif; ?></td>
         <td>
           <?php if ($revoked): ?><?= Fmt::num($k['lim']) ?>
           <?php else: ?>
