@@ -65,6 +65,26 @@ final class DeployTest extends TestCase
         $this->assertMatchesRegularExpression('/^#KIPSEND_UNSUBSCRIBE_DAYS=/m', $example);
     }
 
+    /** One reader for the whole installer: what it checks and renders is what the app will see. */
+    public function testTheInstallerReadsAQuotedOrIndentedSettingAsTheAppDoes(): void
+    {
+        $install = $this->read('deploy/install.sh');
+        $this->assertSame(1, preg_match('/^HELO_NAME=\$\((\w+) KIPSEND_HELO_NAME\)$/m', $install, $m), 'HELO_NAME is not read from the settings file');
+        $env = tempnam(sys_get_temp_dir(), 'ks-env');
+        $host = 'mail.example.com';
+        try {
+            foreach (["\"$host\"", "'$host'", "  $host \r"] as $value) {
+                foreach (["KIPSEND_HELO_NAME=$value\n", "KIPSEND_HELO_NAME=old.example.com\n  KIPSEND_HELO_NAME=$value\n"] as $text) {
+                    file_put_contents($env, $text);
+                    $script = 'set -euo pipefail; ENV_SRC=' . escapeshellarg($env) . "\n" . $this->shellFunction($m[1]) . $m[1] . ' KIPSEND_HELO_NAME';
+                    $this->assertSame($host, $this->bash($script), json_encode($text));
+                }
+            }
+        } finally {
+            unlink($env);
+        }
+    }
+
     private function read(string $rel): string { return (string) file_get_contents($this->root . '/' . $rel); }
 
     public function testOnlyUbuntu2404IsTargeted(): void

@@ -87,23 +87,8 @@ env_source() {
 ENV_SRC=$(env_source)
 [[ -f $ENV_SRC ]] || die "$ENV_SRC not found. Copy deploy/env.example to deploy/env and fill it in."
 
-# Read one value without running the file as code.
-envval() {
-    local v
-    v=$(grep -E "^$1=" "$ENV_SRC" | tail -n1 | cut -d= -f2- || true)
-    v=${v#\'}; v=${v%\'}
-    printf '%s' "$v"
-}
-HELO_NAME=$(envval KIPSEND_HELO_NAME)
-PUBLIC_HOST=$(envval KIPSEND_PUBLIC_HOST)
-SEED_BOUNCE_DOMAINS=$(envval KIPSEND_BOUNCE_DOMAINS)
-BIND_ADDRESS=$(envval KIPSEND_BIND_ADDRESS)
-SERVER_IP=$(envval KIPSEND_SERVER_IP)
-SECRET=$(envval KIPSEND_SECRET)
-ALERT_EMAIL=$(envval KIPSEND_ALERT_EMAIL)
-
-# One setting as PHP will see it: systemd drops the spaces and quotes around a value, then
-# config.php trims what is left.
+# One setting as PHP will see it, read without running the file as code: systemd drops the
+# spaces and quotes around a value, then config.php trims what is left.
 env_as_app() { # env_as_app NAME
     local v
     v=$(grep -E "^[[:space:]]*$1=" "$ENV_SRC" | tail -n1 | cut -d= -f2- || true)
@@ -114,6 +99,14 @@ env_as_app() { # env_as_app NAME
     v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
     printf '%s' "$v"
 }
+
+HELO_NAME=$(env_as_app KIPSEND_HELO_NAME)
+PUBLIC_HOST=$(env_as_app KIPSEND_PUBLIC_HOST)
+SEED_BOUNCE_DOMAINS=$(env_as_app KIPSEND_BOUNCE_DOMAINS)
+BIND_ADDRESS=$(env_as_app KIPSEND_BIND_ADDRESS)
+SERVER_IP=$(env_as_app KIPSEND_SERVER_IP)
+SECRET=$(env_as_app KIPSEND_SECRET)
+ALERT_EMAIL=$(env_as_app KIPSEND_ALERT_EMAIL)
 
 # An on/off switch as config.php reads it: case does not matter.
 flag_on() { # flag_on NAME
@@ -159,13 +152,13 @@ host_re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 [[ -z $BIND_ADDRESS || $BIND_ADDRESS =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "KIPSEND_BIND_ADDRESS must be empty or an IPv4 address"
 [[ $SECRET =~ ^[0-9a-f]{64}$ ]] || die "KIPSEND_SECRET must be 64 hex characters (openssl rand -hex 32)"
 for d in $SEED_BOUNCE_DOMAINS; do [[ $d =~ $host_re ]] || die "bad bounce domain: $d"; done
-[[ $(envval KIP_DATA_DIR) == "$DATA_DIR" ]] || die "KIP_DATA_DIR must be $DATA_DIR (the unit files assume it)"
-[[ $(envval KIPSEND_DKIM_DIR) == "$DATA_DIR/dkim" ]] || die "KIPSEND_DKIM_DIR must be $DATA_DIR/dkim"
-[[ $(envval KIPSEND_POSTFIX_DIR) == "$DATA_DIR/postfix" ]] || die "KIPSEND_POSTFIX_DIR must be $DATA_DIR/postfix"
+[[ $(env_as_app KIP_DATA_DIR) == "$DATA_DIR" ]] || die "KIP_DATA_DIR must be $DATA_DIR (the unit files assume it)"
+[[ $(env_as_app KIPSEND_DKIM_DIR) == "$DATA_DIR/dkim" ]] || die "KIPSEND_DKIM_DIR must be $DATA_DIR/dkim"
+[[ $(env_as_app KIPSEND_POSTFIX_DIR) == "$DATA_DIR/postfix" ]] || die "KIPSEND_POSTFIX_DIR must be $DATA_DIR/postfix"
 grep -Eq '^(KIP_TRUSTED_PROXY|KIPSEND_WEBHOOKS_ALLOW_HTTP)=.+' "$ENV_SRC" && die "KIP_TRUSTED_PROXY and KIPSEND_WEBHOOKS_ALLOW_HTTP are on/off by presence; remove those lines unless you mean them"
 # Dev-only switch: it makes the app accept recipient domains that cannot receive mail.
 grep -Eq '^KIPSEND_SKIP_RECIPIENT_DNS=.+' "$ENV_SRC" && die "KIPSEND_SKIP_RECIPIENT_DNS is for a laptop with no DNS, never a server; remove that line"
-[[ $(envval KIP_BASE_URL) == https://* ]] || die "KIP_BASE_URL must start with https://"
+[[ $(env_as_app KIP_BASE_URL) == https://* ]] || die "KIP_BASE_URL must start with https://"
 note "mail name $HELO_NAME, panel $PUBLIC_HOST, send API body limit $API_BODY_MB MB"
 
 # Copies a template to its place with placeholders filled in. Keeps a backup of a changed file,
