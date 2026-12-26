@@ -48,12 +48,12 @@ abstract class DashboardTestCase extends TestCase
     }
 
     /** Registers the ops services with a fake DNS zone, no real shell and temp directories. Pass server_ip '' to test the unconfigured notice. */
-    protected function useServices(array $kipsend = []): Services
+    protected function useServices(array $kipsend = [], array $deps = []): Services
     {
         $this->zone = new FakeZone();
         $cfg = ['kipsend' => $kipsend + ['server_ip' => '192.0.2.10', 'helo_name' => 'mail.sender.test', 'dkim_dir' => $this->tmp . '/dkim',
             'postfix_dir' => $this->tmp . '/postfix', 'postmap_bin' => '', 'sendmail' => dirname(__DIR__, 2) . '/bin/fake-sendmail', 'postqueue_bin' => 'postqueue-fake', 'breaker' => [], 'warmup_start' => 50]];
-        $svc = new Services($this->db, $cfg, [
+        $svc = new Services($this->db, $cfg, $deps + [
             'resolver' => $this->zone->resolver(), 'probe' => fn() => true,
             'shell' => function (array $argv): array { $this->shellCalls[] = $argv; return ['code' => 0, 'out' => '{"queue_id":"A"}' . "\n" . '{"queue_id":"B"}' . "\n"]; },
         ]);

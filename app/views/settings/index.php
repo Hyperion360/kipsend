@@ -140,5 +140,5 @@ $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3
     <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
     <button>Run All Checks</button>
   </form>
-  <p class="muted">Runs the server checks, the DNS checks for every domain and the blocklist check now. It can take a few seconds.</p>
+  <p class="muted">Runs the server checks, the blocklist check and the DNS checks for your domains now. It can take up to a minute. Domains there is no time for are checked on the next scheduled run.</p>
 </section>

@@ -118,4 +118,30 @@ final class SettingsTest extends DashboardTestCase
         $this->assertStringContainsString('server checks:', $body);
         $this->assertStringContainsString('Forward dns', $body, 'a stored server verdict is listed');
     }
+
+    public function test_run_all_checks_stops_starting_domain_checks_before_the_web_request_would_time_out(): void
+    {
+        foreach (['a.slow.test', 'b.slow.test', 'c.slow.test'] as $name) {
+            $this->db->query("INSERT INTO domains (name, bounce_domain, status, created_at) VALUES (?, ?, 'pending', '2026-01-01 00:00:00')", [$name, "b.$name"]);
+        }
+        // Each lookup under these names takes 30 seconds on the fake clock, like a dead name server.
+        $now = 1_800_000_000;
+        $inner = (new \App\Tests\Dns\FakeZone())->resolver();
+        $slow = new \App\Dns\Resolver(function (string $name, string $type) use (&$now, $inner): array {
+            if (str_ends_with($name, '.slow.test')) $now += 30;
+            return $inner->query($name, $type);
+        });
+        $this->useServices([], ['resolver' => $slow, 'clock' => function () use (&$now) { return $now; }]);
+        $checked = fn (): array => array_column($this->db->all('SELECT DISTINCT d.name FROM dns_checks c JOIN domains d ON d.id = c.domain_id ORDER BY d.name'), 'name');
+
+        $this->admin->postWithToken('/settings/checks');
+        $body = $this->ok($this->admin->get('/settings'));
+        $this->assertStringContainsString('3 of 5 domains checked', $body);
+        $this->assertStringContainsString('blocklist check:', $body);
+        $this->assertSame(['a.slow.test', 'example.com', 'newsletter.test'], $checked());
+
+        // The next press starts with the domains that have waited longest, so none is skipped for ever.
+        $this->admin->postWithToken('/settings/checks');
+        $this->assertSame(['a.slow.test', 'b.slow.test', 'example.com', 'newsletter.test'], $checked());
+    }
 }

@@ -31,6 +31,9 @@ final class Services
     }
 
     private function once(string $name, callable $make): object { return $this->made[$name] ??= $make(); }
+
+    /** The time on this clock, this many seconds from now. */
+    public function deadline(int $seconds): int { return ($this->clock())() + $seconds; }
     private function clock(): \Closure { return isset($this->deps['clock']) ? \Closure::fromCallable($this->deps['clock']) : time(...); }
     private function resolver(): Resolver { return $this->deps['resolver'] ?? new Resolver(); }
 
@@ -188,7 +191,7 @@ final class Services
                 'purge_idempotency' => fn() => (new \App\Mail\Idempotency($this->db, $this->clock()))->purgeExpired() . ' removed',
             ],
             'sixhourly' => [
-                'domain_checks' => fn() => $this->domainChecks(),
+                'domain_checks' => fn(?int $until = null) => $this->domainChecks($until),
                 'server_checks' => fn() => $this->serverChecks(),
             ],
             'daily' => [
@@ -269,12 +272,16 @@ final class Services
         return 'sent';
     }
 
-    private function domainChecks(): string
+    /** @param ?int $until no domain check starts after this time on the clock; cron passes none */
+    private function domainChecks(?int $until = null): string
     {
         if (!$this->dnsConfigured()) return 'skipped, server_ip or helo_name not set';
         $errors = [];
         $n = 0;
-        foreach ($this->db->all('SELECT name, status FROM domains ORDER BY id') as $d) {
+        // Longest unchecked first (never checked sorts before any time), so a cut-short run does not leave the same ones behind.
+        $domains = $this->db->all('SELECT name, status FROM domains ORDER BY (SELECT MAX(checked_at) FROM dns_checks WHERE domain_id = domains.id), id');
+        foreach ($domains as $d) {
+            if ($until !== null && ($this->clock())() >= $until) break;
             try {
                 $out = $this->checkRunner()->runDomain($d['name']);
                 $n++;
@@ -285,7 +292,8 @@ final class Services
             }
         }
         if ($errors !== []) throw new \RuntimeException(implode('; ', $errors));
-        return "$n domains checked";
+        $left = count($domains) - $n;
+        return $left === 0 ? "$n domains checked" : "$n of " . count($domains) . ' domains checked, the rest on the next scheduled run';
     }
 
     /** @param list<\App\Dns\CheckResult> $results */
