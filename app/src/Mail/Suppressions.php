@@ -66,10 +66,11 @@ final class Suppressions
     }
 
     /**
-     * A temporary suppression (soft bounce streak) that lapses after $days.
+     * A temporary suppression (soft bounce streak) that lapses after $days, or at $expiresAt (UTC).
      * It never replaces a live suppression, only fills a gap or an expired row.
+     * A bulk caller passes $markDirty = false, as for addPermanent().
      */
-    public function addTemporary(string $email, string $reason, string $source, ?string $dsn = null, ?string $detail = null, int $days = 30): void
+    public function addTemporary(string $email, string $reason, string $source, ?string $dsn = null, ?string $detail = null, int $days = 30, ?string $expiresAt = null, bool $markDirty = true): void
     {
         $now = gmdate('Y-m-d H:i:s');
         $this->db->query(
@@ -77,9 +78,9 @@ final class Suppressions
              ON CONFLICT(email) DO UPDATE SET reason = excluded.reason, source = excluded.source, dsn = excluded.dsn,
              detail = excluded.detail, created_at = excluded.created_at, expires_at = excluded.expires_at
              WHERE suppressions.expires_at IS NOT NULL AND suppressions.expires_at <= excluded.created_at',
-            [strtolower($email), $reason, $source, $dsn, $detail, $now, gmdate('Y-m-d H:i:s', time() + $days * 86400)]
+            [strtolower($email), $reason, $source, $dsn, $detail, $now, $expiresAt ?? gmdate('Y-m-d H:i:s', time() + $days * 86400)]
         );
-        $this->markDirty();
+        if ($markDirty) $this->markDirty();
     }
 
     /**

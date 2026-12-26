@@ -79,6 +79,7 @@ final class SuppressionsController
         $text = (string) file_get_contents((string) $file['tmp_name'], false, null, 0, SuppressionList::MAX_IMPORT_BYTES);
         $r = $this->list->import($text);
         $msg = "Imported {$r['accepted']} " . ($r['accepted'] === 1 ? 'address' : 'addresses') . ". Rejected {$r['rejected']}.";
+        if ($r['lapsed'] > 0) $msg .= " Left out {$r['lapsed']} that had already lapsed.";
         if ($r['errors'] !== []) $msg .= ' ' . implode('; ', $r['errors']) . ($r['rejected'] > count($r['errors']) ? '; and more.' : '.');
         return $this->page->back('/suppressions', $r['rejected'] > 0 ? 'error' : 'ok', $msg);
     }

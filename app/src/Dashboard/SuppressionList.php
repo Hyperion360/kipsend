@@ -53,8 +53,9 @@ final class SuppressionList
     /**
      * Validates every line, then writes the good ones in a single transaction.
      * A header row (with an "email" column) maps columns by name; without one, column 1 is the email.
+     * An expires_at column keeps a temporary block temporary, and a lapsed one is left out.
      *
-     * @return array{accepted:int, rejected:int, errors:list<string>}
+     * @return array{accepted:int, rejected:int, lapsed:int, errors:list<string>}
      */
     public function import(string $text): array
     {
@@ -62,7 +63,9 @@ final class SuppressionList
         $good = [];
         $errors = [];
         $rejected = 0;
+        $lapsed = 0;
         $n = 0;
+        $now = gmdate('Y-m-d H:i:s');
         if (str_starts_with($text, "\xEF\xBB\xBF")) $text = substr($text, 3); // spreadsheets save "CSV UTF-8" with it
         foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $i => $line) {
             if (trim($line) === '') continue;
@@ -86,13 +89,24 @@ final class SuppressionList
             if (preg_match('/^[a-z_]{1,32}$/', $reason) !== 1) {
                 $rejected++; $errors[] = 'Line ' . ($i + 1) . ': reason must be lowercase letters and underscores'; continue;
             }
-            $good[] = [$email, $reason, trim((string) ($cells[$map['dsn'] ?? 99] ?? '')) ?: null, trim((string) ($cells[$map['detail'] ?? 99] ?? '')) ?: null];
+            $expires = trim((string) ($cells[$map['expires_at'] ?? 99] ?? ''));
+            if ($expires !== '') {
+                $at = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $expires, new \DateTimeZone('UTC'));
+                if ($at === false || $at->format('Y-m-d H:i:s') !== $expires) {
+                    $rejected++; $errors[] = 'Line ' . ($i + 1) . ': expires_at must be YYYY-MM-DD HH:MM:SS'; continue;
+                }
+                if ($expires <= $now) { $lapsed++; continue; }
+            }
+            $good[] = [$email, $reason, trim((string) ($cells[$map['dsn'] ?? 99] ?? '')) ?: null, trim((string) ($cells[$map['detail'] ?? 99] ?? '')) ?: null, $expires ?: null];
         }
         // One transaction: per-row commits would pay one disk sync per address.
         \App\Support\Tx::run($this->db, function () use ($good) {
-            foreach ($good as [$email, $reason, $dsn, $detail]) $this->suppressions->addPermanent($email, $reason, 'import', $dsn, $detail, false);
+            foreach ($good as [$email, $reason, $dsn, $detail, $expires]) {
+                if ($expires === null) $this->suppressions->addPermanent($email, $reason, 'import', $dsn, $detail, false);
+                else $this->suppressions->addTemporary($email, $reason, 'import', $dsn, $detail, expiresAt: $expires, markDirty: false);
+            }
             if ($good) $this->suppressions->markDirty();
         });
-        return ['accepted' => count($good), 'rejected' => $rejected, 'errors' => array_slice($errors, 0, 10)];
+        return ['accepted' => count($good), 'rejected' => $rejected, 'lapsed' => $lapsed, 'errors' => array_slice($errors, 0, 10)];
     }
 }

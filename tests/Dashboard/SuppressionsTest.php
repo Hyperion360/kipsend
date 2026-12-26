@@ -135,6 +135,31 @@ final class SuppressionsTest extends DashboardTestCase
         $this->assertSame(['ann@dest.test', 'bob@dest.test'], $this->emails());
     }
 
+    public function test_reimporting_the_export_keeps_temporary_blocks_temporary(): void
+    {
+        $s = new Suppressions($this->db);
+        $s->addTemporary('soft@dest.test', 'soft_bounce', 'log');
+        $s->add('old@dest.test', 'soft_bounce', 'log', null, null, '2000-01-01 00:00:00');
+        $s->addPermanent('hard@dest.test', 'hard_bounce', 'log');
+        $until = $this->db->one("SELECT expires_at FROM suppressions WHERE email = 'soft@dest.test'")['expires_at'];
+        $csv = $this->admin->get('/suppressions/export')->body;
+        $this->db->query('DELETE FROM suppressions');
+        $body = $this->flashAfter($this->upload($csv));
+        $this->assertStringContainsString('Imported 2 addresses. Rejected 0. Left out 1 that had already lapsed.', $body);
+        $this->assertSame(['hard@dest.test', 'soft@dest.test'], $this->emails());
+        $this->assertSame($until, $this->db->one("SELECT expires_at FROM suppressions WHERE email = 'soft@dest.test'")['expires_at']);
+        $this->assertNull($this->db->one("SELECT expires_at FROM suppressions WHERE email = 'hard@dest.test'")['expires_at']);
+    }
+
+    public function test_an_unreadable_expiry_is_rejected_and_a_temporary_row_never_replaces_a_permanent_one(): void
+    {
+        (new Suppressions($this->db))->addPermanent('c@dest.test', 'complaint', 'arf');
+        $body = $this->flashAfter($this->upload("email,reason,expires_at\nc@dest.test,soft_bounce,2999-01-01 00:00:00\nd@dest.test,soft_bounce,1/2/2999\n"));
+        $this->assertStringContainsString('Line 3: expires_at must be', $body);
+        $this->assertSame(['c@dest.test'], $this->emails());
+        $this->assertSame(['complaint', null], array_values($this->db->one("SELECT reason, expires_at FROM suppressions WHERE email = 'c@dest.test'")));
+    }
+
     public function test_import_without_a_file_or_with_an_oversized_one_is_refused(): void
     {
         $this->assertStringContainsString('Choose a CSV file', $this->flashAfter($this->admin->postWithToken('/suppressions/import')));
