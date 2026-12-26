@@ -2,11 +2,17 @@
 namespace App\Mail;
 use Kip\Database;
 
-/** Who an unsubscribe link belongs to, kept for DAYS so the link outlives the message row. */
+/** Who an unsubscribe link belongs to, remembered so the link can outlive the message row. */
 final class UnsubscribeLinks
 {
-    /** How long a link keeps working after the send. */
-    public const DAYS = 365;
+    /** Days a link keeps working after the send when the operator sets nothing (KIPSEND_UNSUBSCRIBE_DAYS). */
+    public const DAYS = 30;
+
+    /** The lifetime that applies: the delivery history answers for a link too, so it cannot be shorter than that. */
+    public static function days(int $configured, int $historyDays): int
+    {
+        return max($configured, $historyDays);
+    }
 
     public function __construct(private Database $db) {}
 

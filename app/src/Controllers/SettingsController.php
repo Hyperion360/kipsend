@@ -1,6 +1,7 @@
 <?php // app/src/Controllers/SettingsController.php
 namespace App\Controllers;
 use App\Dashboard\{Page, SendingHealth};
+use App\Mail\UnsubscribeLinks;
 use App\Ops\Services;
 use App\Support\Text;
 use Kip\Http\Request;
@@ -21,7 +22,8 @@ final class SettingsController
             // Asked of the mail server, not the database; null means it could not be read.
             // The last reading rides in the page's one query; a stale one costs one postqueue call and one write, at most once a minute.
             'queue' => $this->services->queueSize()->count($h['queue_cache'], true),
-            'retentionDays' => (int) $this->services->setting('retention_days', 30),
+            'retentionDays' => $history = (int) $this->services->setting('retention_days', 30),
+            'linkDays' => UnsubscribeLinks::days((int) $this->services->setting('unsubscribe_days', UnsubscribeLinks::DAYS), $history),
             'postmap' => (string) $this->services->setting('postmap_bin', '') !== '',
         ]);
     }

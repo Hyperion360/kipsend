@@ -224,8 +224,8 @@ one-to-one account mail. The header is `List-Unsubscribe`, and it works together
   for you. When this server delivers the mail itself (not through SES or Azure), it adds a
   `mailto:` address too. When someone uses either one, the address goes on the do-not-send
   list and is skipped from then on. The server needs `KIPSEND_SECRET` set.
-  The link keeps working for a year after the send, even once the message has left the
-  history, because Kipsend keeps the recipient's address and your domain for 365 days.
+  The link keeps working for 30 days after the send. To keep it working longer, the
+  operator sets `KIPSEND_UNSUBSCRIBE_DAYS` (see [deploy.md](deploy.md#how-long-unsubscribe-links-work)).
 - **With SMTP:** Kipsend does not build the link for you. Your app must add the headers
   itself, pointing at an unsubscribe page it owns, and must keep its own list:
 

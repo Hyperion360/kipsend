@@ -24,7 +24,7 @@ final class Retention
     public function __construct(private Database $db, private int $chunk = self::CHUNK) {}
 
     /** @return array{messages:int,events:int,webhook_deliveries:int,webhook_events:int} rows deleted */
-    public function run(int $days, int $now): array
+    public function run(int $days, int $now, int $linkDays = UnsubscribeLinks::DAYS): array
     {
         $cutoff = gmdate('Y-m-d H:i:s', $now - $days * 86400);
         $events = 0;
@@ -46,7 +46,7 @@ final class Retention
         $dmarcCutoff = gmdate('Y-m-d H:i:s', $now - self::DMARC_DAYS * 86400);
         $this->sweep('dmarc_rows', 'report_pk IN (SELECT id FROM dmarc_reports WHERE received_at < ?)', [$dmarcCutoff]);
         $this->sweep('dmarc_reports', 'received_at < ?', [$dmarcCutoff]);
-        $this->forgetUnsubscribeLinks(gmdate('Y-m-d H:i:s', $now - UnsubscribeLinks::DAYS * 86400));
+        $this->forgetUnsubscribeLinks(gmdate('Y-m-d H:i:s', $now - UnsubscribeLinks::days($linkDays, $days) * 86400));
         return ['messages' => $messages, 'events' => $events, 'webhook_deliveries' => $deliveries, 'webhook_events' => $hooks];
     }
 
@@ -71,7 +71,7 @@ final class Retention
         return $total;
     }
 
-    /** Unsubscribe links have their own, longer life; the same chunked walk down the created_at index. */
+    /** Unsubscribe links have their own lifetime; the same chunked walk down the created_at index. */
     private function forgetUnsubscribeLinks(string $cutoff): void
     {
         $doomed = 'SELECT rowid FROM unsubscribe_links WHERE created_at < ? ORDER BY created_at LIMIT ' . $this->chunk;

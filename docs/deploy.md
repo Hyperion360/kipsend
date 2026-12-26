@@ -413,13 +413,19 @@ sudo sysctl --system
 
 Check with `free -h`. Skip this on 2 GB unless you see memory kills in `dmesg`.
 
-## Unsubscribe Addresses Are Kept for a Year
+## How Long Unsubscribe Links Work
 
-A reader can click an unsubscribe link months after the message arrived. So each message
-sent with `unsubscribe: true` leaves one small record, the recipient's address and your
-domain, for 365 days, even though the message itself is deleted after `retention_days`.
-At 20,000 such messages a day, the default warm-up ceiling, those records grow to about
-1.3 GB, so plan disk for them.
+Each message sent with `unsubscribe: true` leaves one small record, the recipient's address
+and your domain, so that its unsubscribe link can be answered. The daily task removes the
+record after 30 days. To keep links working longer, add `KIPSEND_UNSUBSCRIBE_DAYS` to your
+env file (365 keeps them a year) and run `install.sh` again. A value under `retention_days`
+(30) changes nothing, because a link also works while its message is in the history.
+
+The days are counted from the send call. A message the mail queue retries for days reaches
+the reader later than that, so raise the number if you want 30 full days from delivery.
+
+At 20,000 such messages a day, the default warm-up ceiling, the records take about 110 MB
+at 30 days and about 1.3 GB at 365, so plan disk for them.
 
 ## The Database File Does Not Shrink
 

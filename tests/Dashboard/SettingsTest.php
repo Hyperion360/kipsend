@@ -14,6 +14,14 @@ final class SettingsTest extends DashboardTestCase
         $this->assertStringContainsString('<dd>2</dd>', $body, 'queue depth from the injected reader');
     }
 
+    public function test_the_page_says_how_long_unsubscribe_links_really_work(): void
+    {
+        foreach ([[[], 30], [['unsubscribe_days' => 90], 90], [['unsubscribe_days' => 7], 30]] as [$config, $days]) {
+            $this->useServices($config);
+            $this->assertStringContainsString("<dt>Unsubscribe links work for</dt><dd>$days days</dd>", $this->ok($this->admin->get('/settings')));
+        }
+    }
+
     public function test_an_unreadable_queue_shows_unknown_instead_of_failing(): void
     {
         $this->app->container->instance(\App\Ops\Services::class, new \App\Ops\Services($this->db, ['kipsend' => ['server_ip' => '', 'helo_name' => '', 'dkim_dir' => $this->tmp, 'postfix_dir' => $this->tmp, 'warmup_start' => 50]],

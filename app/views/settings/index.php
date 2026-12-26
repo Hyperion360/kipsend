@@ -17,6 +17,7 @@ $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3
     <div><dt>Newest delivery event</dt>
       <dd><?= $tailer['last_event_at'] ? $this->e(Fmt::label($tailer['last_event_kind'])) . ' for ' . $this->e($tailer['last_event_to']) . ' at ' . $this->e($tailer['last_event_at']) . ' UTC' : '<span class="muted">None yet.</span>' ?></dd></div>
     <div><dt>Delivery history kept for</dt><dd><?= (int) $retentionDays ?> days</dd></div>
+    <div><dt>Unsubscribe links work for</dt><dd><?= (int) $linkDays ?> days</dd></div>
     <div><dt>Suppression list for the mail server</dt>
       <dd><?= $suppress_dirty ? 'Changed since the last hourly run; it is rewritten at the next one.' : 'Up to date.' ?><?= $postmap ? '' : ' <span class="muted">The hash file is not rebuilt automatically (postmap is not configured).</span>' ?></dd></div>
   </dl>

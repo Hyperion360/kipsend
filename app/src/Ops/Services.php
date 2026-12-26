@@ -1,7 +1,7 @@
 <?php // app/src/Ops/Services.php
 namespace App\Ops;
 use App\Dns\{CheckRunner, DkimKeys, DomainChecker, Resolver, ServerChecker};
-use App\Mail\{BounceDomains, MtaSts, Sendmail, SuppressMap, Suppressions};
+use App\Mail\{BounceDomains, MtaSts, Sendmail, SuppressMap, Suppressions, UnsubscribeLinks};
 use App\Ops\Postmaster\{Fetch, GooglePostmaster, Snds};
 use App\Support\Text;
 use Kip\Database;
@@ -246,7 +246,7 @@ final class Services
 
     private function retention(): string
     {
-        $r = (new Retention($this->db))->run((int) ($this->k['retention_days'] ?? 30), ($this->clock())());
+        $r = (new Retention($this->db))->run((int) ($this->k['retention_days'] ?? 30), ($this->clock())(), (int) ($this->k['unsubscribe_days'] ?? UnsubscribeLinks::DAYS));
         return "{$r['messages']} messages, {$r['events']} events, {$r['webhook_events']} webhook events and {$r['webhook_deliveries']} deliveries deleted";
     }
 

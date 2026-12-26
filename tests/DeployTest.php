@@ -62,6 +62,7 @@ final class DeployTest extends TestCase
         $this->assertMatchesRegularExpression('/^#KIPSEND_SKIP_RECIPIENT_DNS=/m', $example);
         $this->assertStringContainsString('KIPSEND_SKIP_RECIPIENT_DNS', $this->read('deploy/install.sh'));
         $this->assertMatchesRegularExpression('/^#KIPSEND_LOG_BATCH_PAUSE_MS=/m', $example);
+        $this->assertMatchesRegularExpression('/^#KIPSEND_UNSUBSCRIBE_DAYS=/m', $example);
     }
 
     private function read(string $rel): string { return (string) file_get_contents($this->root . '/' . $rel); }

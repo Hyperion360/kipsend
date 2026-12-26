@@ -1,7 +1,7 @@
 <?php // tests/UnsubscribeTest.php
 namespace App\Tests;
-use App\Mail\{ApiKeys, ApiSession, RecipientDomains, Sendmail, SendService, Suppressions, UnsubscribeIngest, UnsubscribeTokens};
-use App\Ops\Retention;
+use App\Mail\{ApiKeys, ApiSession, RecipientDomains, Sendmail, SendService, Suppressions, UnsubscribeIngest, UnsubscribeLinks, UnsubscribeTokens};
+use App\Ops\{Retention, Services};
 use Kip\{App, Database, Session};
 use Kip\Http\Request;
 use Kip\Testing\TestClient;
@@ -246,9 +246,9 @@ final class UnsubscribeTest extends TestCase
     }
 
     /** Runs the daily clean-up as it would run that many days from now. */
-    private function retain(int $daysLater, int $retentionDays = 30, int $chunk = Retention::CHUNK): void
+    private function retain(int $daysLater, int $retentionDays = 30, int $chunk = Retention::CHUNK, int $linkDays = UnsubscribeLinks::DAYS): void
     {
-        (new Retention($this->db, $chunk))->run($retentionDays, time() + $daysLater * 86400);
+        (new Retention($this->db, $chunk))->run($retentionDays, time() + $daysLater * 86400, $linkDays);
     }
 
     private function rows(string $table): int
@@ -260,7 +260,7 @@ final class UnsubscribeTest extends TestCase
     {
         $web = '/u/' . $this->tokens->sign($this->send('web@dest.test', ['unsubscribe' => true]));
         $mail = $this->tokens->sign($this->send('mail@dest.test', ['unsubscribe' => true]));
-        $this->retain(40);
+        $this->retain(40, linkDays: 90);
         $this->assertSame(0, $this->rows('messages'));
 
         $this->assertStringContainsString('Unsubscribe web@dest.test?', $this->call('GET', $web)->body);
@@ -273,14 +273,54 @@ final class UnsubscribeTest extends TestCase
         $this->assertSame([1, 1], array_column($this->db->all("SELECT domain_id FROM webhook_events WHERE event = 'suppression.added' ORDER BY id"), 'domain_id'));
     }
 
-    public function test_a_link_works_for_a_year_and_is_then_forgotten(): void
+    public function test_a_link_works_for_30_days_by_default_and_is_then_forgotten(): void
     {
         $url = '/u/' . $this->tokens->sign($this->send('who@dest.test', ['unsubscribe' => true]));
-        $this->retain(364);
+        $this->retain(29);
         $this->assertSame(200, $this->call('GET', $url)->status);
-        $this->retain(366);
+        $this->retain(31);
         $this->assertSame(404, $this->call('GET', $url)->status);
         $this->assertSame(0, $this->rows('unsubscribe_links'));
+    }
+
+    public function test_the_operator_can_keep_links_working_longer(): void
+    {
+        $url = '/u/' . $this->tokens->sign($this->send('who@dest.test', ['unsubscribe' => true]));
+        $this->retain(89, linkDays: 90);
+        $this->assertSame(200, $this->call('GET', $url)->status);
+        $this->retain(91, linkDays: 90);
+        $this->assertSame(404, $this->call('GET', $url)->status);
+    }
+
+    public function test_a_link_is_never_forgotten_while_its_message_is_still_in_the_history(): void
+    {
+        $this->send('who@dest.test', ['unsubscribe' => true]);
+        foreach ([1, 0, -5] as $tooShort) {
+            $this->retain(29, linkDays: $tooShort);
+            $this->assertSame(1, $this->rows('unsubscribe_links'), "linkDays $tooShort");
+        }
+    }
+
+    public function test_the_daily_job_uses_the_configured_link_lifetime(): void
+    {
+        $this->send('who@dest.test', ['unsubscribe' => true]);
+        $in40Days = ['clock' => fn() => time() + 40 * 86400];
+        (new Services($this->db, ['kipsend' => ['unsubscribe_days' => 90]], $in40Days))->tasks()['daily']['retention']();
+        $this->assertSame(1, $this->rows('unsubscribe_links'));
+        (new Services($this->db, ['kipsend' => []], $in40Days))->tasks()['daily']['retention']();
+        $this->assertSame(0, $this->rows('unsubscribe_links'));
+    }
+
+    public function test_the_link_lifetime_comes_from_the_environment_and_defaults_to_30_days(): void
+    {
+        $config = fn(): mixed => (require dirname(__DIR__) . '/config.php')['kipsend']['unsubscribe_days'] ?? null;
+        $this->assertSame(30, $config());
+        putenv('KIPSEND_UNSUBSCRIBE_DAYS=365');
+        try {
+            $this->assertSame(365, $config());
+        } finally {
+            putenv('KIPSEND_UNSUBSCRIBE_DAYS');
+        }
     }
 
     public function test_expired_links_are_cleared_over_several_chunks(): void
@@ -322,7 +362,7 @@ final class UnsubscribeTest extends TestCase
     public function test_a_removed_domain_does_not_break_an_old_link(): void
     {
         $url = '/u/' . $this->tokens->sign($this->send('who@dest.test', ['unsubscribe' => true]));
-        $this->retain(40);
+        $this->retain(40, linkDays: 90);
         $this->db->query('DELETE FROM daily_stats');
         $this->db->query('DELETE FROM domains');
         $this->assertSame(200, $this->call('POST', $url)->status);
