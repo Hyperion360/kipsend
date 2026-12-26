@@ -186,6 +186,14 @@ final class EventsControllerTest extends TestCase
         $this->assertSame(0, $this->rows('message_events'));
     }
 
+    public function test_only_the_start_of_an_oversized_timestamp_is_read(): void
+    {
+        // Reading a date is slow on a long run of signs, and this one is read before the signature is checked.
+        $ts = gmdate('Y-m-d\TH:i:s.000\Z') . str_repeat(' ', 300) . str_repeat('+', 250_000);
+        $this->assertSame(200, $this->post($this->notification($this->delivery(), $ts))->status);
+        $this->assertSame(1, $this->rows('message_events'));
+    }
+
     public function test_a_genuine_message_older_than_14_days_is_refused(): void
     {
         $old = $this->post($this->notification($this->delivery(), gmdate('Y-m-d\TH:i:s.000\Z', time() - 15 * 86400)));

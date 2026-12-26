@@ -40,7 +40,8 @@ final class EventsController
         if (!is_array($m)) return new Response('Bad request', 400);
 
         // A genuine but old signed message must not be replayed after retention has purged its rows (14 days).
-        $sent = strtotime((string) ($m['Timestamp'] ?? ''));
+        // Only the start: strtotime takes many seconds on a long run of signs, and this runs before the signature check.
+        $sent = strtotime(substr((string) ($m['Timestamp'] ?? ''), 0, 200));
         // Until the signature verifies, anyone can send this, so nothing here may be written to provider_status.
         if ($sent === false || $sent < time() - self::MAX_AGE_SECONDS) return new Response('Forbidden', 403);
         if (!$this->verifier->verify($m)) return new Response('Forbidden', 403);
