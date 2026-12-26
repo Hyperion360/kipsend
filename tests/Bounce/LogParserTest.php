@@ -41,6 +41,16 @@ final class LogParserTest extends TestCase
         $this->assertSame([['type' => 'link', 'qid' => '4F3A21B0C1', 'public_id' => 'msg_000000000000000000000001', 'ts' => '2026-11-07 09:00:01', 'via' => 'from']], $e);
     }
 
+    /** With enable_long_queue_ids Postfix builds the id from the time and the queue file's inode number. */
+    public function test_long_queue_ids_are_read_up_to_the_largest_inode(): void
+    {
+        // 6 characters of seconds, 4 of microseconds, "z", then up to 12 for a 64-bit inode.
+        foreach (['4YBzK91k2Mz9rPn', '4YBzK91k2Mz9rPnB7xQ2mKd'] as $qid) {
+            $e = $this->p->parse("Nov  7 09:00:01 mail1 postfix/qmgr[811]: $qid: from=<bounce+msg_000000000000000000000001@bounces.example.com>, size=2214, nrcpt=1 (queue active)");
+            $this->assertSame([$qid], array_column($e, 'qid'), $qid);
+        }
+    }
+
     public function test_cleanup_message_id_is_a_fallback_link(): void
     {
         $e = $this->p->parse('Nov  7 09:00:01 mail1 postfix/cleanup[810]: 4F3A21B0C1: message-id=<msg_000000000000000000000001@example.com>');

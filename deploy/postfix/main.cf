@@ -55,6 +55,11 @@ kipsend-bounce_destination_concurrency_limit = 2
 # Inbound policy (port 25 takes bounce reports, unsubscribe mail and DMARC reports only)
 smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination
 smtpd_recipient_restrictions = reject_non_fqdn_recipient
+# The app reads mail.log, and only our own sendmail ever uses the bounce address as a sender.
+# Without these two, anyone who received a message could write log lines about it: by mail
+# from outside under that sender, or by reusing a short queue id.
+smtpd_sender_restrictions = permit_mynetworks, permit_sasl_authenticated, check_sender_access regexp:{{/^bounce\+msg_[0-9a-f]+@/ REJECT}}
+enable_long_queue_ids = yes
 smtpd_data_restrictions = reject_unauth_pipelining
 smtpd_client_connection_count_limit = 20
 smtpd_client_connection_rate_limit = 60

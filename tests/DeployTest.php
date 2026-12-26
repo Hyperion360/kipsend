@@ -697,6 +697,29 @@ final class DeployTest extends TestCase
         $this->assertSame(['smtp', 'submission'], $checked);
     }
 
+    /** Postfix logs the sender and Message-ID of inbound mail too, and the app reads that log. */
+    public function testMailFromOutsideCannotWriteLogLinesAboutOurMessages(): void
+    {
+        $main = $this->read('deploy/postfix/main.cf');
+        // Long ids are never reused, so an old link cannot swallow a new message.
+        $this->assertMatchesRegularExpression('/^enable_long_queue_ids = yes$/m', $main);
+
+        $this->assertSame(1, preg_match('#^smtpd_sender_restrictions = permit_mynetworks, permit_sasl_authenticated, check_sender_access regexp:\{\{/(.+)/ REJECT\}\}$#m', $main, $m));
+        $ours = '/' . $m[1] . '/i';
+        $this->assertMatchesRegularExpression($ours, 'bounce+msg_000000000000000000000001@bounces.example.com');
+        $this->assertMatchesRegularExpression($ours, 'BOUNCE+MSG_00000000000000000000000A@bounces.example.com');
+        foreach (['', 'bounce@example.com', 'mailer-daemon@example.com', 'x-bounce+msg_01@example.com'] as $other) {
+            $this->assertDoesNotMatchRegularExpression($ours, $other);
+        }
+
+        $master = $this->read('deploy/postfix/master.cf');
+        $this->assertSame(1, preg_match('/^smtp\s+inet\s.*\n((?:\s+-o .*\n)+)/m', $master, $port25));
+        $this->assertSame(1, preg_match('/^\s+-o cleanup_service_name=([a-z-]+)$/m', $port25[1], $c), 'port 25 needs its own cleanup service');
+        $this->assertSame(1, preg_match('/^' . $c[1] . '\s+unix\s+n\s.*\scleanup\n\s+-o syslog_name=([a-z-]+)$/m', $master, $n));
+        $line = "Nov  7 09:00:00 mail1 $n[1]/cleanup[1]: 4YBzK91k2Mz9rPn: message-id=<msg_000000000000000000000001@x.test>";
+        $this->assertSame([], (new \App\Mail\Bounce\LogParser(strtotime('2026-11-08 00:00:00 UTC')))->parse($line));
+    }
+
     /** A Unix socket made under umask 007 is 0770. Either mode lets the owner and group connect and nobody else. */
     public function testVerifyAcceptsTheSignerSocketAsOpenDkimMakesIt(): void
     {

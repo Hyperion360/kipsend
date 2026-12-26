@@ -14,7 +14,7 @@ namespace App\Mail\Bounce;
  */
 final class LogParser
 {
-    private const PREFIX = '/^(?<ts>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+\S+\s+postfix[\w.-]*\/(?<proc>[\w-]+)(?:\[\d+\])?:\s+(?<qid>[0-9A-Za-z]{5,20}):\s+(?<msg>.+)$/';
+    private const PREFIX = '/^(?<ts>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?|[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+\S+\s+postfix[\w.-]*\/(?<proc>[\w-]+)(?:\[\d+\])?:\s+(?<qid>[0-9A-Za-z]{5,30}):\s+(?<msg>.+)$/';
     private const TOKEN = 'msg_[0-9a-f]{24}';
     private const REPLY_MAX = 512;
 
