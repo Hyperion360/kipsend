@@ -55,6 +55,15 @@ final class AdminGuardTest extends TestCase
         }
     }
 
+    public function test_no_row_view_shows_a_webhook_signing_secret(): void
+    {
+        foreach (['/admin/browse/webhooks', '/admin/data/webhooks', '/admin/confirmdelete/webhooks/1'] as $path) {
+            $r = AdminGuard::refuse(new Request('GET', $path, [], [], []));
+            $this->assertSame(403, $r?->status, $path);
+            $this->assertStringContainsString('signing secrets', $r->body);
+        }
+    }
+
     public function test_other_tables_and_other_admin_pages_pass(): void
     {
         foreach (['/admin/edit/users/1', '/admin/browse/domains', '/admin/schema/webhooks', '/admin/delete/suppressions/2', '/admin/store/api_keys', '/dashboard'] as $p) {
