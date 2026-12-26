@@ -70,15 +70,15 @@ final class Records
         }
 
         if ($relay) {
-            $include = $acs ? 'include:spf.protection.outlook.com' : 'include:amazonses.com';
+            $include = 'include:' . $p->spfInclude();
             $out[] = $row('spf', 'SPF', $name, 'TXT', "v=spf1 $include ~all", 'If this name already has an SPF record, add ' . $include . ' to it instead of creating a second one.');
         } elseif ($ready) {
-            $ours = (str_contains($serverIp, ':') ? 'ip6:' : 'ip4:') . $serverIp;
+            $ours = self::spfTerm($serverIp);
             $out[] = $row('spf', 'SPF', $name, 'TXT', "v=spf1 $ours -all", 'If this name already has an SPF record, add ' . $ours . ' to it instead of creating a second one.');
         }
         $out[] = $row('dmarc', 'DMARC', '_dmarc.' . $name, 'TXT', DmarcPolicy::suggest(DmarcPolicy::reportAddress($name, $bounce, $relay)), 'Start in monitor mode (p=none). Move to p=quarantine once the reports look clean. If a parent domain already enforces p=quarantine or p=reject, publish that policy here instead of p=none. A subdomain with no record of its own uses its parent domain\'s record.');
         // RFC 7489 section 7.1: a domain outside the one reported on has to say it takes the reports.
-        if (!$relay && $bounce !== $name && !str_ends_with($bounce, '.' . $name)) {
+        if (!$relay && !self::isAligned($bounce, $name)) {
             $out[] = $row('', 'DMARC Report Permission', "$name._report._dmarc.$bounce", 'TXT', 'v=DMARC1', "Publish this in the zone of $bounce. Receivers send reports to another domain only if that domain publishes this record.");
         }
         if ($ready) {
@@ -94,13 +94,25 @@ final class Records
                 return $out;
             }
             $out[] = $row('bounce_mx', 'Bounce MX', $bounce, 'MX', "10 $heloName.", 'Bounces for this domain are delivered to this server.');
-            $out[] = $row('spf_bounce', 'Bounce SPF', $bounce, 'TXT', 'v=spf1 ' . (str_contains($serverIp, ':') ? 'ip6:' : 'ip4:') . $serverIp . ' -all', 'Receivers check SPF on the bounce address, so it needs its own record.');
+            $out[] = $row('spf_bounce', 'Bounce SPF', $bounce, 'TXT', 'v=spf1 ' . self::spfTerm($serverIp) . ' -all', 'Receivers check SPF on the bounce address, so it needs its own record.');
             if (MtaSts::enabled($mtaStsMode, $p)) {
                 $out[] = $row('mta_sts', 'MTA-STS Record', '_mta-sts.' . $bounce, 'TXT', MtaSts::txtValue($mtaStsMode, $heloName), 'Tells senders that a TLS policy exists for bounce mail. The id changes when the policy does, so update this record when the check says so.');
                 $out[] = $row('mta_sts', 'MTA-STS Policy Host', 'mta-sts.' . $bounce, $v6 ? 'AAAA' : 'A', $serverIp, 'Senders fetch the policy from this name over HTTPS, so it must point at this server.');
             }
         }
         return $out;
+    }
+
+    /** The SPF mechanism that names one address: "ip4:192.0.2.10" or "ip6:2001:db8::1". */
+    public static function spfTerm(string $ip): string
+    {
+        return (str_contains($ip, ':') ? 'ip6:' : 'ip4:') . $ip;
+    }
+
+    /** Relaxed SPF alignment: the bounce domain must be the From domain or live under it. */
+    public static function isAligned(string $bounce, string $from): bool
+    {
+        return $bounce === $from || str_ends_with($bounce, '.' . $from);
     }
 
     /** in-addr.arpa or ip6.arpa name for a PTR lookup. */

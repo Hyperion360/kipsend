@@ -54,6 +54,12 @@ final class ProviderConfig
 
     public function isRelay(): bool { return $this->name !== 'postfix'; }
 
+    /** The SPF include that belongs to the relay provider itself; only meaningful when isRelay(). */
+    public function spfInclude(): string
+    {
+        return $this->name === 'acs' ? 'spf.protection.outlook.com' : 'amazonses.com';
+    }
+
     public function label(): string
     {
         return match ($this->name) {

@@ -73,6 +73,12 @@ final class DomainCheckerEdgeCasesTest extends TestCase
         $this->assertSame('v=spf1 ip4:192.0.2.10 ip4:198.51.100.1 -all', $r->expected);
     }
 
+    public function test_an_ipv6_server_is_suggested_as_an_ip6_term(): void
+    {
+        $r = $this->spf('v=spf1 ip4:198.51.100.1 -all', [], '2001:db8::10');
+        $this->assertSame('v=spf1 ip6:2001:db8::10 ip4:198.51.100.1 -all', $r->expected);
+    }
+
     public function test_an_unwalkable_include_is_unknown_not_fail(): void
     {
         $r = $this->spf('v=spf1 include:slow.test -all', ['slow.test' => ['TXT' => 'timeout']]);

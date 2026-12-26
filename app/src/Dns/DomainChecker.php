@@ -108,7 +108,7 @@ final class DomainChecker
         if (Resolver::failed($r['status'])) return $this->unknown($check, $domain);
         $records = self::spfRecords($r['records']);
         $relay = $this->provider->isRelay();
-        $ours = $relay ? 'include:' . $this->providerIncludeHost() : (str_contains($ip, ':') ? 'ip6:' : 'ip4:') . $ip;
+        $ours = $relay ? 'include:' . $this->provider->spfInclude() : Records::spfTerm($ip);
         $who = $relay ? $this->provider->label() : 'this server';
         $whoIp = $relay ? $this->provider->label() : "this server ($ip)";
         if ($records === []) {
@@ -186,7 +186,7 @@ final class DomainChecker
                     break;
                 case 'include':
                     $ctx['lookups']++;
-                    if ($allows && $this->provider->isRelay() && strcasecmp($arg, ':' . $this->providerIncludeHost()) === 0) $ctx['found'] = true; // the provider's own record is not ours to audit
+                    if ($allows && $this->provider->isRelay() && strcasecmp($arg, ':' . $this->provider->spfInclude()) === 0) $ctx['found'] = true; // the provider's own record is not ours to audit
                     elseif (str_starts_with($arg, ':')) $this->walkInclude(strtolower(substr($arg, 1)), $depth + 1, $ctx, $allows);
                     break;
                 case 'redirect':
@@ -241,12 +241,6 @@ final class DomainChecker
             }
         }
         return false;
-    }
-
-    /** The SPF include that belongs to the relay provider itself; only called when isRelay(). */
-    private function providerIncludeHost(): string
-    {
-        return $this->provider->name === 'acs' ? 'spf.protection.outlook.com' : 'amazonses.com';
     }
 
     private function bounceMx(string $bounce): CheckResult
@@ -307,8 +301,7 @@ final class DomainChecker
 
     private function alignment(string $from, string $bounce): CheckResult
     {
-        // Relaxed SPF alignment: the bounce domain must be the From domain or live under it.
-        if ($bounce === $from || str_ends_with($bounce, '.' . $from)) {
+        if (Records::isAligned($bounce, $from)) {
             return new CheckResult('alignment', CheckResult::PASS, 'The bounce domain is aligned with the From domain.');
         }
         return new CheckResult('alignment', CheckResult::WARN, "The bounce domain $bounce is not under $from, so SPF will not count toward DMARC. Use a name like bounces.$from.");
