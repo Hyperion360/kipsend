@@ -43,6 +43,25 @@ final class WarmUpTest extends OpsTestCase
         $this->assertSame(80, $w->advance()['cap']);
     }
 
+    public function test_a_healthy_day_never_lowers_a_cap_set_above_the_maximum(): void
+    {
+        $w = $this->warm(50, 80);
+        $w->set(100);
+        $this->day(90);
+        $r = $w->advance();
+        $this->assertSame('held', $r['action']);
+        $this->assertSame(100, $w->cap());
+    }
+
+    public function test_an_unhealthy_day_never_raises_a_cap_set_below_the_start(): void
+    {
+        $w = $this->warm();
+        $w->set(10);
+        $this->day(10, 2);
+        $this->assertSame(10, $w->advance()['cap']);
+        $this->assertSame(10, $w->cap());
+    }
+
     public function test_a_low_use_day_holds_the_cap(): void
     {
         $this->day(39); // under 80 percent of 50

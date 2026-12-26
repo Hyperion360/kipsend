@@ -108,11 +108,12 @@ final class WarmUp
         $used = $m['sends'] / max(1, $cap);
 
         if ($m['sends'] > 0 && ($bounce >= self::HEALTHY_BOUNCE || $complaint >= self::HEALTHY_COMPLAINT)) {
-            $new = max($this->start, intdiv($cap, 2));
+            // An operator may set a cap outside start..max; neither rule may move it the wrong way.
+            $new = min($cap, max($this->start, intdiv($cap, 2)));
             $action = 'lowered';
             $detail = sprintf('%s was unhealthy (%d of %d bounced, %d spam reports), so the daily cap goes from %d to %d.', $day, $m['bounces'], $m['sends'], $m['complaints'], $cap, $new);
         } elseif ($used >= self::USE_NEEDED) {
-            $new = min($this->max, $cap * 2);
+            $new = max($cap, min($this->max, $cap * 2));
             $action = $new > $cap ? 'raised' : 'held';
             $detail = $new > $cap
                 ? sprintf('%s was healthy and used %d of %d, so the daily cap goes from %d to %d.', $day, $m['sends'], $cap, $cap, $new)
