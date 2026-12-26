@@ -115,6 +115,7 @@ header nav .ks-brand { font-family: var(--ks-serif); font-weight: 400; font-size
 header nav form { margin-left: auto; }
 header nav form button { margin: 0; font: inherit; font-weight: 600; min-height: 2.75rem; padding: .25rem .9rem; color: var(--fg); background: transparent; border: 1px solid var(--border); border-radius: 0; cursor: pointer; }
 header nav form button:hover { border-color: var(--muted); }
+header nav a:hover { text-decoration: underline; text-underline-offset: .2em; }
 
 /* Narrow pages (log in, password reset, unsubscribe): one field per row, same controls as the dashboard. */
 main:not(.wide) form { display: grid; gap: 1rem; max-width: 24rem; margin: 0 0 1.5rem; }
@@ -220,7 +221,8 @@ main.wide legend { padding: 0 .35rem; font-size: .9rem; font-weight: 600; }
 main.wide fieldset label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; font-weight: 400; cursor: pointer; }
 main.wide input[type=checkbox], main.wide input[type=radio] { width: 1.15rem; height: 1.15rem; margin: 0; flex: none; accent-color: var(--ks-accent); }
 main.wide button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.1rem; cursor: pointer; border: 1px solid var(--ks-accent); background: var(--ks-accent); color: var(--ks-on-accent); border-radius: 0; }
-main.wide button:hover { filter: brightness(1.1); }
+button:hover { filter: brightness(1.1); }
+button:active { filter: brightness(.88); }
 /* Row actions are quiet outlines so one table does not hold dozens of primary buttons;
    the main.wide prefix outranks the solid main.wide button rule above. */
 main.wide .ks-tablewrap button { background: transparent; color: var(--ks-accent); min-height: 2.75rem; padding: .25rem .75rem; }
@@ -257,7 +259,7 @@ main.wide .ks-record h3 { margin: 0 0 .5rem; }
 .ks-record .ks-facts { margin-bottom: .75rem; }
 .ks-panel .ks-inline { flex-wrap: wrap; margin-top: 1rem; }
 .ks-panel h2 + .ks-inline { margin-top: 0; }
-.ks-panel button[disabled] { opacity: .5; cursor: not-allowed; }
+.ks-panel button[disabled] { opacity: .5; cursor: not-allowed; filter: none; }
 
 /* Skip link: off-screen until a keyboard user tabs to it, then plainly visible. */
 .ks-skip { position: absolute; left: 0.5rem; top: -4rem; padding: 0.5rem 0.75rem; background: Canvas; color: CanvasText; border: 2px solid var(--ks-accent); z-index: 10; }
