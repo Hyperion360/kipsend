@@ -84,6 +84,15 @@ final class Dispatcher
             [gmdate('Y-m-d H:i:s', $now)]
         );
         foreach ($due as $d) {
+            // Each send can take seconds, and the webhook may be switched off or deleted meanwhile.
+            $live = $this->db->one(
+                "SELECT w.url, w.secret FROM webhook_deliveries d
+                   JOIN webhooks w ON w.id = d.webhook_id AND w.active = 1
+                  WHERE d.id = ? AND d.state = 'pending'",
+                [$d['id']]
+            );
+            if ($live === null) continue;
+            $d = array_merge($d, $live);
             $r = $this->send($d, $now);
             $this->record($d, $r, $now);
         }
@@ -146,11 +155,13 @@ final class Dispatcher
         $attempt = (int) $d['attempt'];
         $state = $r['ok'] ? 'delivered' : ($attempt >= self::MAX_ATTEMPTS ? 'dead' : 'failed');
         \App\Support\Tx::run($this->db, function () use ($state, $d, $r, $now, $attempt) {
-            $this->db->query(
-                'UPDATE webhook_deliveries SET status_code = ?, response_excerpt = ?, error = ?, duration_ms = ?, state = ?, attempted_at = ? WHERE id = ?',
-                [$r['status'], $r['excerpt'], $r['error'], $r['ms'], $state, gmdate('Y-m-d H:i:s', $now), $d['id']]
-            );
-            if ($state === 'failed') {
+            // A failure never overwrites 'cancelled'. A delivery did happen, so it is recorded either way.
+            $changed = $this->db->query(
+                "UPDATE webhook_deliveries SET status_code = ?, response_excerpt = ?, error = ?, duration_ms = ?, state = ?, attempted_at = ?
+                  WHERE id = ? AND (state = 'pending' OR ? = 'delivered')",
+                [$r['status'], $r['excerpt'], $r['error'], $r['ms'], $state, gmdate('Y-m-d H:i:s', $now), $d['id'], $state]
+            )->rowCount();
+            if ($state === 'failed' && $changed === 1) {
                 $this->queue((int) $d['webhook_id'], (int) $d['event_id'], $attempt + 1, gmdate('Y-m-d H:i:s', $now + self::BACKOFF[$attempt - 1]));
             }
         });

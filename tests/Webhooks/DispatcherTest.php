@@ -213,6 +213,55 @@ final class DispatcherTest extends WebhookTestCase
         $this->assertNull($this->registry->redeliver(999));
     }
 
+    /** @param callable():void $duringFirstRequest @return array{0:Dispatcher,1:\ArrayObject<int,string>} */
+    private function dispatcherInterrupted(callable $duringFirstRequest, int $status = 500): array
+    {
+        $urls = new \ArrayObject();
+        $d = new Dispatcher($this->db, $this->guard, function (string $url) use ($urls, $duringFirstRequest, $status): array {
+            $urls[] = $url;
+            if (count($urls) === 1) $duringFirstRequest();
+            return ['status' => $status, 'body' => '', 'error' => null];
+        });
+        return [$d, $urls];
+    }
+
+    public function test_switching_a_webhook_off_mid_batch_stops_the_rest_and_queues_no_retry(): void
+    {
+        $h = $this->hook();
+        $this->emitDelivered('msg_000000000000000000000001');
+        $this->emitDelivered('msg_000000000000000000000002');
+        [$d, $urls] = $this->dispatcherInterrupted(fn () => $this->registry->setActive($h['id'], false));
+
+        $d->tick(self::NOW);
+
+        $this->assertCount(1, $urls, 'nothing is sent after the switch-off');
+        $this->assertSame(['cancelled', 'cancelled'], array_column($this->deliveries(), 'state'), 'the in-flight failure stays cancelled and gets no retry');
+    }
+
+    public function test_a_request_that_arrived_before_the_switch_off_is_recorded_as_delivered(): void
+    {
+        $h = $this->hook();
+        $this->emitDelivered();
+        [$d] = $this->dispatcherInterrupted(fn () => $this->registry->setActive($h['id'], false), 200);
+
+        $d->tick(self::NOW);
+
+        $this->assertSame(['delivered'], array_column($this->deliveries(), 'state'));
+    }
+
+    public function test_deleting_a_webhook_mid_request_does_not_crash_the_dispatcher(): void
+    {
+        $h = $this->hook();
+        $this->emitDelivered('msg_000000000000000000000001');
+        $this->emitDelivered('msg_000000000000000000000002');
+        [$d, $urls] = $this->dispatcherInterrupted(fn () => $this->registry->delete($h['id']));
+
+        $d->tick(self::NOW);
+
+        $this->assertCount(1, $urls);
+        $this->assertSame([], $this->deliveries());
+    }
+
     public function test_no_transaction_is_open_while_the_request_is_made(): void
     {
         $depths = [];
