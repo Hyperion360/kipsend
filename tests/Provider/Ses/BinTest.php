@@ -1,11 +1,12 @@
 <?php // tests/Provider/Ses/BinTest.php
 namespace App\Tests\Provider\Ses;
 
+use App\Tests\Support\FakeHttps;
 use PHPUnit\Framework\TestCase;
 
 /**
- * bin/kipsend ses:* run as a process with no AWS credentials in its environment,
- * so every case here stops before anything could be sent.
+ * bin/kipsend ses:* run as a process. Cases either stop before a request, or send
+ * theirs to a port or a stand-in on this machine: nothing reaches Amazon.
  */
 final class BinTest extends TestCase
 {
@@ -26,9 +27,9 @@ final class BinTest extends TestCase
     }
 
     /** @return array{0:int,1:string} */
-    private function kipsend(array $args, array $env = []): array
+    private function kipsend(array $args, array $env = [], array $php = []): array
     {
-        $cmd = array_merge([PHP_BINARY, dirname(__DIR__, 3) . '/bin/kipsend'], $args);
+        $cmd = array_merge([PHP_BINARY], $php, [dirname(__DIR__, 3) . '/bin/kipsend'], $args);
         $p = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null,
             $env + ['KIP_DATA_DIR' => $this->dir, 'PATH' => getenv('PATH')]);
         fclose($pipes[0]);
@@ -84,6 +85,44 @@ final class BinTest extends TestCase
             $this->assertStringContainsString('Could not reach Amazon', $out);
             $this->assertStringNotContainsString('Stack trace', $out);
             $this->assertStringNotContainsString('example-secret', $out);
+        }
+    }
+
+    public function test_setup_and_subscribe_succeed_and_say_what_to_do_next(): void
+    {
+        $this->kipsend(['nonsense']); // creates the schema
+        $db = new \PDO('sqlite:' . $this->dir . '/data.sqlite');
+        $db->exec("INSERT INTO domains (name, status, bounce_domain, created_at) VALUES ('example.com','active','bounce.example.com','2026-01-01 00:00:00'), ('pending.example','pending','bounce.pending.example','2026-01-01 00:00:00')");
+        $policy = htmlspecialchars('{"Version":"2008-10-17","Statement":[]}', ENT_XML1 | ENT_QUOTES);
+        $amazon = new FakeHttps(['sns.us-east-1.amazonaws.com', 'email.us-east-1.amazonaws.com'], [
+            'CreateTopic' => ['status' => 200, 'body' => '<R><TopicArn>' . self::ARN . '</TopicArn></R>'],
+            'GetTopicAttributes' => ['status' => 200, 'body' => "<R><entry><key>Policy</key><value>$policy</value></entry></R>"],
+            'SetTopicAttributes' => ['status' => 200],
+            'POST /v2/email/configuration-sets' => ['status' => 200],
+            'POST /v2/email/configuration-sets/kipsend/event-destinations' => ['status' => 200],
+            'POST /v2/email/identities' => ['status' => 200, 'body' => '{"DkimAttributes":{"SigningAttributesOrigin":"AWS_SES","Tokens":["tok1"]}}'],
+            'Subscribe' => ['status' => 200, 'body' => '<R><SubscriptionArn>pending confirmation</SubscriptionArn></R>'],
+        ]);
+        try {
+            $env = ['AWS_ACCESS_KEY_ID' => 'AKIAEXAMPLE', 'AWS_SECRET_ACCESS_KEY' => 'example-secret'] + $amazon->env();
+
+            [$code, $out] = $this->kipsend(['ses:setup', 'us-east-1'], $env, $amazon->phpOptions());
+            $this->assertSame(0, $code, $out);
+            $this->assertStringContainsString("KIPSEND_PROVIDER=ses\nKIPSEND_SES_REGION=us-east-1\nKIPSEND_SES_TOPIC_ARN=" . self::ARN . "\nKIPSEND_SES_CONFIG_SET=kipsend\n", $out);
+            $this->assertStringContainsString("DKIM records to publish for example.com:\n  CNAME  tok1._domainkey.example.com  ->  tok1.dkim.amazonses.com\n", $out);
+            // Only active domains are added to SES.
+            $this->assertStringNotContainsString('pending.example', $out . json_encode($amazon->requests()));
+            $this->assertStringNotContainsString('example-secret', $out . json_encode($amazon->requests()));
+
+            $env += ['KIPSEND_SES_TOPIC_ARN' => self::ARN, 'KIPSEND_PROVIDER' => 'ses', 'KIP_BASE_URL' => 'https://mail.example.com/'];
+            [$code, $out] = $this->kipsend(['ses:subscribe'], $env, $amazon->phpOptions());
+            $this->assertSame(0, $code, $out);
+            $this->assertStringContainsString('Amazon SNS was asked to subscribe https://mail.example.com/events/ses.', $out);
+            $requests = $amazon->requests();
+            parse_str(end($requests)['body'], $subscribed);
+            $this->assertSame(['Subscribe', 'https://mail.example.com/events/ses'], [$subscribed['Action'], $subscribed['Endpoint']]);
+        } finally {
+            $amazon->stop();
         }
     }
 
