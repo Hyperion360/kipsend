@@ -752,6 +752,23 @@ final class DeployTest extends TestCase
         $this->bash('rm -rf ' . escapeshellarg($dir));
     }
 
+    public function testTheVerifyScriptReadsQuotedSettings(): void
+    {
+        $verify = $this->read('deploy/verify.sh');
+        $env = tempnam(sys_get_temp_dir(), 'ks-env');
+        preg_match_all('/^.*(?:pc myhostname|^host=|\|\| host=).*$/m', $verify, $lines);
+        $this->assertCount(3, $lines[0]);
+        $script = 'set -uo pipefail; pass() { echo PASS; }; fail() { echo "FAIL $*"; }; pc() { echo mail.example.com; }; ENV_FILE=' . escapeshellarg($env) . "\n"
+            . str_replace('/etc/kipsend/env', '"$ENV_FILE"', implode("\n", $lines[0])) . "\n" . 'echo "host=$host"';
+        foreach (['', "'", '"'] as $q) {
+            file_put_contents($env, "KIPSEND_HELO_NAME={$q}mail.example.com{$q}\nKIPSEND_PUBLIC_HOST={$q}send.example.com{$q}\nKIP_BASE_URL={$q}https://base.example.com{$q}\n");
+            $this->assertSame("PASS\nhost=send.example.com\n", $this->bash($script), "quote $q");
+            file_put_contents($env, "KIPSEND_HELO_NAME=mail.example.com\nKIP_BASE_URL={$q}https://base.example.com/{$q}\n");
+            $this->assertSame("PASS\nhost=base.example.com\n", $this->bash($script), "quote $q, no public host");
+        }
+        unlink($env);
+    }
+
     /** A Unix socket made under umask 007 is 0770. Either mode lets the owner and group connect and nobody else. */
     public function testVerifyAcceptsTheSignerSocketAsOpenDkimMakesIt(): void
     {
