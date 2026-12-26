@@ -22,25 +22,29 @@ $this->layout('layout');
 <div class="ks-tablewrap" tabindex="0" role="region" aria-label="Suppressions">
   <table>
     <caption class="ks-sr">Suppressed addresses, alphabetical</caption>
-    <thead><tr><th scope="col">Address</th><th scope="col">Reason</th><th scope="col">Source</th><th scope="col">DSN</th><th scope="col">Added (UTC)</th><th scope="col">Expires</th><th scope="col"><span class="ks-sr">Action</span></th></tr></thead>
+    <thead><tr><th scope="col">Address</th><th scope="col"><span class="ks-sr">Remove</span></th><th scope="col">Reason</th><th scope="col">Source</th><th scope="col">DSN</th><th scope="col">Added (UTC)</th><th scope="col">Expires</th></tr></thead>
     <tbody>
       <?php foreach ($rows as $r):
         $lapsed = $r['expires_at'] !== null && $r['expires_at'] <= $now; ?>
       <tr>
         <th scope="row" class="ks-wrap"><?= $this->e($r['email']) ?>
           <?php if ($r['detail']): ?><br><small class="muted"><?= $this->e($r['detail']) ?></small><?php endif; ?></th>
+        <td><?php // Next to the address so the question stays on screen. No JavaScript here (CSP), so the second click is a disclosure. ?>
+          <details class="ks-details ks-details--danger">
+            <summary>Remove<span class="ks-sr"> <?= $this->e($r['email']) ?></span></summary>
+            <p>Mail to this address will be sent again.</p>
+            <form method="post" action="/suppressions/remove">
+              <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+              <input type="hidden" name="email" value="<?= $this->e($r['email']) ?>">
+              <button class="ks-link-danger">Yes, Remove<span class="ks-sr"> <?= $this->e($r['email']) ?></span></button>
+            </form>
+          </details>
+        </td>
         <td><span class="ks-badge ks-badge--<?= $r['reason'] === 'complaint' ? 'bad' : 'mute' ?>"><?= $this->e(Fmt::label($r['reason'])) ?></span></td>
         <td><?= $this->e($r['source']) ?></td>
         <td><?= $r['dsn'] ? '<code>' . $this->e($r['dsn']) . '</code>' : '<span class="muted">None</span>' ?></td>
         <td><?= $this->e($r['created_at']) ?></td>
         <td><?php if ($r['expires_at'] === null): ?>Never<?php elseif ($lapsed): ?><span class="ks-badge ks-badge--mute">Lapsed</span> <?= $this->e($r['expires_at']) ?><?php else: ?><?= $this->e($r['expires_at']) ?><?php endif; ?></td>
-        <td>
-          <form method="post" action="/suppressions/remove">
-            <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-            <input type="hidden" name="email" value="<?= $this->e($r['email']) ?>">
-            <button class="ks-link-danger" aria-label="Remove <?= $this->e($r['email']) ?>">Remove</button>
-          </form>
-        </td>
       </tr>
       <?php endforeach; ?>
     </tbody>

@@ -46,6 +46,24 @@ final class SuppressionsTest extends DashboardTestCase
         $this->assertSame(['bob@dest.test'], $this->emails());
     }
 
+    /** Removing lets mail go to someone who bounced or complained, so it takes a second click. */
+    public function test_removing_takes_a_second_click_that_says_what_follows(): void
+    {
+        $this->admin->postWithToken('/suppressions/add', ['email' => 'ann@dest.test']);
+        $doc = new \DOMDocument();
+        @$doc->loadHTML('<?xml encoding="utf-8">' . $this->ok($this->admin->get('/suppressions')));
+        $x = new \DOMXPath($doc);
+        // Next to the address, so the question is on screen on a phone without scrolling sideways.
+        $details = $x->query("//tbody/tr/th/following-sibling::td[1]/details[.//form[@action='/suppressions/remove']]")->item(0);
+        $this->assertNotNull($details, 'the remove button is one click from the page, or far from its address');
+        $text = fn(string $path) => trim((string) $x->query($path, $details)->item(0)?->textContent);
+
+        $this->assertFalse($details->hasAttribute('open'));
+        $this->assertSame('Remove ann@dest.test', $text('summary'));
+        $this->assertSame('Mail to this address will be sent again.', $text('p'));
+        $this->assertSame('Yes, Remove ann@dest.test', $text('form/button'));
+    }
+
     public function test_a_bad_address_is_refused(): void
     {
         $body = $this->flashAfter($this->admin->postWithToken('/suppressions/add', ['email' => 'not an email']));
