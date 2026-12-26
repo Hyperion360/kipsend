@@ -1,5 +1,6 @@
 <?php
 namespace App\Tests\Dashboard;
+use App\Mail\Dmarc\DmarcIngest;
 
 final class DmarcTest extends DashboardTestCase
 {
@@ -12,8 +13,8 @@ final class DmarcTest extends DashboardTestCase
 
     private function row(int $pk, string $ip, int $count, string $dkim = 'pass', string $spf = 'pass', int $domainId = 1, string $from = 'example.com'): void
     {
-        $this->db->query('INSERT INTO dmarc_rows (report_pk, domain_id, source_ip, count, disposition, dkim, spf, header_from) VALUES (?,?,?,?,?,?,?,?)',
-            [$pk, $domainId, $ip, $count, 'none', $dkim, $spf, $from]);
+        $this->db->query('INSERT INTO dmarc_rows (report_pk, domain_id, source_ip, source_sort, count, disposition, dkim, spf, header_from) VALUES (?,?,?,?,?,?,?,?,?)',
+            [$pk, $domainId, $ip, DmarcIngest::sortKey($ip), $count, 'none', $dkim, $spf, $from]);
     }
 
     public function test_totals_are_summed_per_source_and_other_domains_are_left_out(): void
@@ -44,12 +45,39 @@ final class DmarcTest extends DashboardTestCase
         $this->assertSame(404, $this->admin->get('/domains/dmarc/999')->status);
     }
 
+    public function test_sources_are_listed_by_address_value_not_as_text(): void
+    {
+        $pk = $this->report();
+        foreach (['2001:db8::10', '100.0.0.1', '9.0.0.1', '2001:db8::2', '10.0.0.1'] as $ip) $this->row($pk, $ip, 1);
+        $this->assertSame(['9.0.0.1', '10.0.0.1', '100.0.0.1', '2001:db8::2', '2001:db8::10'], $this->listed());
+    }
+
+    public function test_reports_stored_before_the_upgrade_are_ordered_too(): void
+    {
+        $migration = require dirname(__DIR__, 2) . '/app/migrations/144_order_dmarc_sources_by_address.php';
+        $migration->down($this->db);
+        $pk = $this->report();
+        foreach (['10.0.0.1', '9.0.0.1'] as $ip) {
+            $this->db->query("INSERT INTO dmarc_rows (report_pk, domain_id, source_ip, count, disposition, dkim, spf, header_from) VALUES (?,1,?,1,'none','pass','pass','example.com')", [$pk, $ip]);
+        }
+        $migration->up($this->db);
+        $this->assertSame(['9.0.0.1', '10.0.0.1'], $this->listed());
+    }
+
+    /** @return list<string> the addresses on the first page, top to bottom */
+    private function listed(): array
+    {
+        preg_match_all('~<th scope="row">([^<]+)</th>~', $this->ok($this->admin->get('/domains/dmarc/1')), $m);
+        return $m[1];
+    }
+
     public function test_the_201st_source_is_on_the_second_page(): void
     {
         $pk = $this->report();
-        for ($i = 1; $i <= 201; $i++) $this->row($pk, sprintf('10.0.%03d.1', $i), 1);
+        for ($i = 1; $i <= 201; $i++) $this->row($pk, "10.0.$i.1", 1);
         $first = $this->ok($this->admin->get('/domains/dmarc/1'));
         $this->assertStringContainsString('10.0.200.1', $first);
+        $this->assertStringContainsString('>10.0.99.1<', $first);
         $this->assertStringNotContainsString('10.0.201.1', $first);
         $this->assertStringContainsString('after=10.0.200.1', $first);
         $second = $this->ok($this->admin->get('/domains/dmarc/1', ['after' => '10.0.200.1']));
@@ -102,7 +130,7 @@ final class DmarcTest extends DashboardTestCase
         $this->db->onQuery(function (string $q) use (&$sql): void { if (str_contains($q, 'dmarc_rows')) $sql[] = $q; });
         $this->ok($this->admin->get('/domains/dmarc/1'));
         $this->db->onQuery(static fn () => null);
-        $plan = implode("\n", array_column($this->db->all('EXPLAIN QUERY PLAN ' . $sql[0], [1, 1, '']), 'detail'));
+        $plan = implode("\n", array_column($this->db->all('EXPLAIN QUERY PLAN ' . $sql[0], [1, 1, '', '']), 'detail'));
         $this->assertStringContainsString('COVERING INDEX', $plan);
         $this->assertStringNotContainsString('TEMP B-TREE', $plan);
     }

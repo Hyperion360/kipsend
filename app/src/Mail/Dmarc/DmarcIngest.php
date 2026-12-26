@@ -34,6 +34,13 @@ final class DmarcIngest
         return Tx::run($this->db, fn() => $this->store((int) $domain['id'], $report));
     }
 
+    /** Orders addresses by value: IPv4 before IPv6, each by its bytes. */
+    public static function sortKey(string $ip): string
+    {
+        $bytes = filter_var($ip, FILTER_VALIDATE_IP) === false ? false : inet_pton($ip);
+        return $bytes === false ? '7' . $ip : (strlen($bytes) === 4 ? '4' : '6') . bin2hex($bytes);
+    }
+
     /** Runs inside one write transaction, so two deliveries cannot both pass the checks. */
     private function store(int $domainId, array $report): string
     {
@@ -54,8 +61,8 @@ final class DmarcIngest
         $pk = (int) $this->db->lastInsertId();
         foreach ($report['rows'] as $r) {
             $this->db->query(
-                'INSERT INTO dmarc_rows (report_pk, domain_id, source_ip, count, disposition, dkim, spf, header_from) VALUES (?,?,?,?,?,?,?,?)',
-                [$pk, $domainId, $r['source_ip'], $r['count'], $r['disposition'], $r['dkim'], $r['spf'], $r['header_from']]
+                'INSERT INTO dmarc_rows (report_pk, domain_id, source_ip, source_sort, count, disposition, dkim, spf, header_from) VALUES (?,?,?,?,?,?,?,?,?)',
+                [$pk, $domainId, $r['source_ip'], self::sortKey($r['source_ip']), $r['count'], $r['disposition'], $r['dkim'], $r['spf'], $r['header_from']]
             );
         }
         return 'recorded';

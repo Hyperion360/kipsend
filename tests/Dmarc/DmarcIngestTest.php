@@ -106,6 +106,7 @@ final class DmarcIngestTest extends OpsTestCase
         ], $plain);
         $this->assertSame($plain, $this->rowsOf('gz'));
         $this->assertSame($plain, $this->rowsOf('zip'));
+        $this->assertSame(['4c0000201', '4c0000202'], array_column($this->db->all('SELECT DISTINCT source_sort FROM dmarc_rows ORDER BY source_sort'), 'source_sort'));
 
         $report = $this->db->one("SELECT * FROM dmarc_reports WHERE report_id = 'plain'");
         $this->assertSame(1, (int) $report['domain_id']);

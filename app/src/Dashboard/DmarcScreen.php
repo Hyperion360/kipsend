@@ -1,5 +1,6 @@
 <?php // app/src/Dashboard/DmarcScreen.php
 namespace App\Dashboard;
+use App\Mail\Dmarc\DmarcIngest;
 use Kip\Database;
 
 /** Totals per sending address from the DMARC reports of one domain, one page at a time. */
@@ -22,9 +23,9 @@ final class DmarcScreen
              SELECT * FROM (
                  SELECT NULL, NULL, source_ip, SUM(count), SUM(CASE WHEN dkim = 'pass' THEN count ELSE 0 END),
                         SUM(CASE WHEN spf = 'pass' THEN count ELSE 0 END)
-                   FROM dmarc_rows WHERE domain_id = ? AND source_ip > ?
-                  GROUP BY source_ip ORDER BY source_ip LIMIT " . (self::PER_PAGE + 1) . ")",
-            [$id, $id, $after]
+                   FROM dmarc_rows WHERE domain_id = ? AND (source_sort, source_ip) > (?, ?)
+                  GROUP BY source_sort, source_ip ORDER BY source_sort, source_ip LIMIT " . (self::PER_PAGE + 1) . ")",
+            [$id, $id, $after === '' ? '' : DmarcIngest::sortKey($after), $after]
         );
         $domain = null;
         $sources = [];
