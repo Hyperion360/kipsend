@@ -326,6 +326,9 @@ install -m 0755 "$DEPLOY/bin/certbot-deploy-hook" /etc/letsencrypt/renewal-hooks
 # --- 6. Postfix ----------------------------------------------------------------------
 step "Configuring Postfix"
 render "$DEPLOY/postfix/main.cf" /etc/postfix/main.cf 0644 root:root
+# The provider slow-down limits live in main.cf and were just overwritten. Forget that
+# they were applied, so the helper below adds them again.
+rm -f /var/lib/kipsend-apply/postfix.sha
 render "$DEPLOY/postfix/master.cf" /etc/postfix/master.cf 0644 root:root
 render "$DEPLOY/postfix/header_checks" /etc/postfix/header_checks 0644 root:root
 render "$DEPLOY/postfix/bounce_recipients" /etc/postfix/bounce_recipients 0644 root:root

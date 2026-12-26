@@ -237,6 +237,16 @@ final class DeployTest extends TestCase
         $this->assertStringContainsString('OnCalendar=*-*-* *:12:00', $this->read('deploy/systemd/kipsend-apply.timer'));
     }
 
+    /** The helper adds the provider slow-downs to main.cf only when its saved hash differs. */
+    public function testRewritingMainCfMakesTheHelperAddTheProviderSlowDownsAgain(): void
+    {
+        $this->assertStringContainsString("\nSTATE=/var/lib/kipsend-apply\n", $this->read('deploy/bin/kipsend-apply'));
+        $this->assertMatchesRegularExpression(
+            '~^render "\$DEPLOY/postfix/main\.cf" .*\n(?:#.*\n)*rm -f /var/lib/kipsend-apply/postfix\.sha$~m',
+            $this->read('deploy/install.sh'),
+        );
+    }
+
     public function testSmtpUserNamesAreMatchedLiterallyNotAsARegex(): void
     {
         if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
