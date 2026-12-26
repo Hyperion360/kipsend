@@ -248,6 +248,7 @@ main.wide input.ks-narrow { width: 6rem; flex: none; }
 main.wide .ks-record h3 { margin: 0 0 .5rem; }
 .ks-record .ks-facts { margin-bottom: .75rem; }
 .ks-panel .ks-inline { flex-wrap: wrap; margin-top: 1rem; }
+.ks-panel h2 + .ks-inline { margin-top: 0; }
 .ks-panel button[disabled] { opacity: .5; cursor: not-allowed; }
 
 /* Skip link: off-screen until a keyboard user tabs to it, then plainly visible. */
