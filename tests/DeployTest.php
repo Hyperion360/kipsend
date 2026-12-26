@@ -135,6 +135,19 @@ final class DeployTest extends TestCase
     }
 
     /** `expires` rather than add_header: a location with its own add_header loses the server's security headers. */
+    /** nginx refuses an oversized import before PHP can, so it gives the app's own reason. */
+    public function testNginxSaysTheLimitWhenAnImportIsTooBigForIt(): void
+    {
+        $conf = $this->read('deploy/nginx/kipsend.conf');
+        $this->assertMatchesRegularExpression('~location = /suppressions/import \{[^}]*\berror_page 413 = @import_too_large;~', $conf);
+        $this->assertSame(1, preg_match('~location @import_too_large \{([^}]*)\}~', $conf, $m), 'no location for the refusal');
+        $this->assertStringContainsString('default_type text/plain;', $m[1]);
+        $mb = intdiv(\App\Dashboard\SuppressionList::MAX_IMPORT_BYTES, 1_000_000);
+        $this->assertStringContainsString("return 413 \"That file is too large. The limit is $mb MB.", $m[1]);
+        // The server's security headers reach only a location with none of its own.
+        $this->assertStringNotContainsString('add_header', $m[1]);
+    }
+
     public function testNginxCompressesAndCachesTheStylesheetAndKeepsItsSecurityHeaders(): void
     {
         $this->assertSame(1, preg_match('/^    location = \/style\.css \{\n(.*?)^    \}/ms', $this->read('deploy/nginx/kipsend.conf'), $m), 'the stylesheet has its own location');
