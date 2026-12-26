@@ -63,6 +63,7 @@ final class SuppressionList
         $errors = [];
         $rejected = 0;
         $n = 0;
+        if (str_starts_with($text, "\xEF\xBB\xBF")) $text = substr($text, 3); // spreadsheets save "CSV UTF-8" with it
         foreach (preg_split('/\r\n|\n|\r/', $text) ?: [] as $i => $line) {
             if (trim($line) === '') continue;
             // +tag@ and -name@ are real addresses, so the export's quote has to come off.

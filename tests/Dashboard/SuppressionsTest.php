@@ -126,6 +126,15 @@ final class SuppressionsTest extends DashboardTestCase
         $this->assertSame(['-550 gone'], array_values(array_unique(array_column($this->db->all('SELECT detail FROM suppressions'), 'detail'))));
     }
 
+    public function test_a_file_saved_with_a_byte_order_mark_keeps_its_header(): void
+    {
+        $body = $this->flashAfter($this->upload("\xEF\xBB\xBFreason,email\ncomplaint,ann@dest.test\n"));
+        $this->assertStringContainsString('Imported 1 address. Rejected 0.', $body);
+        $this->assertSame('complaint', $this->db->one("SELECT reason FROM suppressions WHERE email = 'ann@dest.test'")['reason']);
+        $this->flashAfter($this->upload("\xEF\xBB\xBFbob@dest.test\n"));
+        $this->assertSame(['ann@dest.test', 'bob@dest.test'], $this->emails());
+    }
+
     public function test_import_without_a_file_or_with_an_oversized_one_is_refused(): void
     {
         $this->assertStringContainsString('Choose a CSV file', $this->flashAfter($this->admin->postWithToken('/suppressions/import')));
