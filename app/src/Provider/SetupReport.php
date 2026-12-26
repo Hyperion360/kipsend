@@ -52,9 +52,7 @@ final class SetupReport
         } elseif ($sub === 'confirm_failed') {
             $out[] = ['ok' => false, 'title' => 'Amazon Has Confirmed the Subscription', 'fix' => 'Amazon asked to subscribe but we could not confirm it. Check that this server can reach the internet over HTTPS, then delete the subscription in SNS and subscribe again.'];
         } else {
-            $where = $host !== null && preg_match('/^[A-Za-z0-9.-]+(:\d+)?$/D', $host) === 1
-                ? 'https://' . $host . '/events/ses'
-                : 'the address of this site followed by /events/ses, starting with https://';
+            $where = self::eventsAddress($host, '/events/ses');
             $out[] = ['ok' => false, 'title' => 'Amazon Has Confirmed the Subscription', 'fix' => 'Amazon has not contacted this server yet. In SNS, subscribe ' . $where . ' over HTTPS. If you use Cloudflare, allow the path /events/ses through any bot or challenge rule.'];
         }
 
@@ -93,9 +91,7 @@ final class SetupReport
         }
 
         $last = $status['last_event_at']['value'] ?? null;
-        $where = $host !== null && preg_match('/^[A-Za-z0-9.-]+(:\d+)?$/D', $host) === 1
-            ? 'https://' . $host . '/events/acs'
-            : 'the address of this site followed by /events/acs, starting with https://';
+        $where = self::eventsAddress($host, '/events/acs');
         if ($last === null) {
             $out[] = ['ok' => false, 'title' => 'Event Grid Is Sending Reports', 'fix' => 'Azure has not sent a report yet. In the Azure portal, create an Event Grid system topic subscription on the Communication Services resource for event type EmailDeliveryReportReceived, pointed at ' . $where . ', and add a custom delivery header named X-Kipsend-Events-Key whose value is the string in KIPSEND_ACS_EVENTS_SECRET. Azure validates the endpoint first; the handshake is answered without the header.'];
         } else {
@@ -106,6 +102,14 @@ final class SetupReport
         foreach (self::lastError($status, 'Azure') as $row) $out[] = $row;
         foreach (self::stuck($acceptedStuck, 'Azure') as $row) $out[] = $row;
         return $out;
+    }
+
+    /** Where the provider should post, spelled out when the request's host name is safe to repeat. */
+    private static function eventsAddress(?string $host, string $path): string
+    {
+        return $host !== null && preg_match('/^[A-Za-z0-9.-]+(:\d+)?$/D', $host) === 1
+            ? 'https://' . $host . $path
+            : 'the address of this site followed by ' . $path . ', starting with https://';
     }
 
     /** @return list<array{ok:bool,title:string,fix:string}> */

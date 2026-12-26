@@ -179,6 +179,18 @@ final class SetupReportTest extends TestCase
         $this->assertTrue($t['No Messages Are Stuck']['ok']);
     }
 
+    public function test_without_a_usable_host_both_hints_describe_the_events_address(): void
+    {
+        foreach ([null, 'x"><script>'] as $host) {
+            $ses = $this->byTitle(SetupReport::build($this->ses(), [], 0, self::NOW, $host))['Amazon Has Confirmed the Subscription']['fix'];
+            $this->assertStringContainsString('In SNS, subscribe the address of this site followed by /events/ses, starting with https:// over HTTPS.', $ses);
+            $acs = $this->byTitle(SetupReport::build($this->acs(), [], 0, self::NOW, $host))['Event Grid Is Sending Reports']['fix'];
+            $this->assertStringContainsString('pointed at the address of this site followed by /events/acs, starting with https://, and add', $acs);
+        }
+        $port = $this->byTitle(SetupReport::build($this->ses(), [], 0, self::NOW, 'mail.example.com:8443'))['Amazon Has Confirmed the Subscription']['fix'];
+        $this->assertStringContainsString('subscribe https://mail.example.com:8443/events/ses over HTTPS.', $port);
+    }
+
     public function test_acs_with_missing_settings_names_the_env_vars(): void
     {
         $t = $this->byTitle(SetupReport::build($this->acs(null, '', 'short'), [], 0, self::NOW));
