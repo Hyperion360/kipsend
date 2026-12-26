@@ -237,6 +237,14 @@ final class RetryEdgeCasesTest extends OpsTestCase
         $this->assertSame(1, WarmUp::sentToday($this->db, time()));
     }
 
+    public function test_a_refused_retry_of_todays_expired_message_keeps_the_first_send_counted(): void
+    {
+        $pid = $this->stored('expired');
+        $this->db->query('UPDATE messages SET created_at = ?', [gmdate('Y-m-d H:i:s')]);
+        $this->assertFalse($this->retryer($this->failingSendmail())->retry($pid)['ok']);
+        $this->assertSame(1, WarmUp::sentToday($this->db, time()), 'the first send did leave');
+    }
+
     // ---- failure paths ----
 
     public function test_a_failed_hand_off_marks_the_message_failed_again_with_the_reason_cut_to_300(): void

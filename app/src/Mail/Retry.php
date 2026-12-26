@@ -103,7 +103,9 @@ final class Retry
             $this->sendmail->deliver('bounce+' . $m['public_id'] . '@' . $m['bounce_domain'], [$to], (string) $m['raw_message']);
         } catch (\Throwable $e) {
             $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE id = ?", [mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 300, 'UTF-8'), $stamp, $m['id']]);
-            if ($extra) WarmUp::countRetry($this->db, $now, -1);
+            // Give the slot back only for an older message. One created today has just dropped out of
+            // the count as 'failed', and the slot stands for the send that did leave earlier.
+            if ($m['created_at'] < gmdate('Y-m-d 00:00:00', $now)) WarmUp::countRetry($this->db, $now, -1);
             return self::no('The mail server did not accept the message: ' . mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 200, 'UTF-8'));
         }
         return ['ok' => true, 'message' => 'The message was handed back to the mail server. Its timeline updates when delivery is reported.'];
