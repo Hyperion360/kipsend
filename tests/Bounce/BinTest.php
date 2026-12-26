@@ -136,6 +136,14 @@ final class BinTest extends TestCase
         $this->assertSame("ingest-bounce: db_unavailable RuntimeException\n", $out);
     }
 
+    public function test_ingest_unsubscribe_asks_for_a_retry_when_a_migration_fails(): void
+    {
+        $this->db()->exec('CREATE TABLE domains (marker TEXT)');
+        [$code, $out] = $this->exec('ingest-unsubscribe', ['unsubscribe+abc@bounces.example.com'], "Subject: x\n\nbody\n");
+        $this->assertSame(75, $code, $out);
+        $this->assertSame("ingest-unsubscribe: db_unavailable RuntimeException\n", $out);
+    }
+
     public function test_a_boundary_bomb_is_survived_inside_the_memory_limit(): void
     {
         $bomb = "Content-Type: multipart/report; report-type=delivery-status; boundary=b\n\n" . str_repeat("--b\n", 1_200_000);

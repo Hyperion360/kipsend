@@ -39,6 +39,11 @@ try {
     fwrite(STDERR, 'ingest-unsubscribe: db_unavailable ' . $e::class . "\n");
     exit(75);
 } catch (Throwable $e) {
+    // The migrator wraps its database error (two first deliveries racing), and that mail must be retried too.
+    if ($e->getPrevious() instanceof PDOException) {
+        fwrite(STDERR, 'ingest-unsubscribe: db_unavailable ' . $e::class . "\n");
+        exit(75);
+    }
     fwrite(STDERR, 'ingest-unsubscribe: failed ' . $e::class . "\n");
 }
 exit(0);
