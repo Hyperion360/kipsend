@@ -13,7 +13,7 @@ final class Overview
 
     /**
      * @return array{today: array<string,int>, month: array<string,int>, days: list<array<string,int|string>>,
-     *               suppressions: int, pending: list<string>, disabled: list<string>, paused: list<string>,
+     *               suppressions: int, queued: bool, pending: list<string>, disabled: list<string>, paused: list<string>,
      *               nearLimit: list<array{name:string,used:int,limit:int}>}
      */
     public function load(?int $now = null): array
@@ -27,6 +27,8 @@ final class Overview
                FROM daily_stats WHERE day >= ? GROUP BY day
              UNION ALL
              SELECT 'supp', NULL, COUNT(*), 0, 0, 0, 0 FROM suppressions WHERE expires_at IS NULL OR expires_at > ?
+             UNION ALL
+             SELECT 'queued', NULL, EXISTS (SELECT 1 FROM messages WHERE status = 'queued'), 0, 0, 0, 0
              UNION ALL
              SELECT 'pending', name, 0, 0, 0, 0, 0 FROM domains WHERE status = 'pending'
              UNION ALL
@@ -44,11 +46,12 @@ final class Overview
         );
 
         $byDay = [];
-        $out = ['suppressions' => 0, 'pending' => [], 'disabled' => [], 'paused' => [], 'nearLimit' => []];
+        $out = ['suppressions' => 0, 'queued' => false, 'pending' => [], 'disabled' => [], 'paused' => [], 'nearLimit' => []];
         foreach ($rows as $r) {
             switch ($r['k']) {
                 case 'day': $byDay[$r['a']] = $r; break;
                 case 'supp': $out['suppressions'] = (int) $r['n1']; break;
+                case 'queued': $out['queued'] = (bool) $r['n1']; break;
                 case 'pending': case 'disabled': case 'paused': $out[$r['k']][] = (string) $r['a']; break;
                 case 'key':
                     if ((int) $r['n2'] >= (int) $r['n1'] * self::NEAR_LIMIT) {

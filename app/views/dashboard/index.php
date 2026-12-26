@@ -73,7 +73,9 @@ $complaintHigh = $month['delivered'] > 0 && $month['complaints'] * 1000 > $month
 
 <section aria-labelledby="graph-h" class="ks-panel">
   <h2 id="graph-h">Messages per Day</h2>
-  <?php if ($month['sent'] === 0): ?>
+  <?php if ($month['sent'] === 0 && $queued): ?>
+  <p class="ks-empty">Nothing has left this server in the last 30 days. <a href="/messages?status=queued">See the messages still waiting</a></p>
+  <?php elseif ($month['sent'] === 0): ?>
   <p class="ks-empty">No mail in the last 30 days. Send one with the API and it will show up here.</p>
   <?php else: ?>
   <figure class="ks-figure">

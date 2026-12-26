@@ -1,0 +1,17 @@
+<?php // tests/Dashboard/UiCopyTest.php
+namespace App\Tests\Dashboard;
+
+/** Sentences and names on the admin screens that have to match what the server is really doing. */
+final class UiCopyTest extends DashboardTestCase
+{
+    public function test_the_overview_says_when_mail_is_waiting_instead_of_claiming_there_is_none(): void
+    {
+        $this->assertStringNotContainsString('Nothing has left this server', $this->ok($this->admin->get('/dashboard')));
+
+        $this->seedMessage('pub-wait', 'ann@dest.test', 'queued', gmdate('Y-m-d H:i:s'));
+        $body = $this->ok($this->admin->get('/dashboard'));
+        $this->assertStringContainsString('Nothing has left this server in the last 30 days.', $body);
+        $this->assertStringContainsString('href="/messages?status=queued"', $body);
+        $this->assertStringNotContainsString('No mail in the last 30 days', $body);
+    }
+}
