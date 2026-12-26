@@ -26,7 +26,7 @@
         <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
         <button>Log out</button>
       </form>
-      <?php else: ?>
+      <?php elseif (!($noAccountLink ?? false)): ?>
       <a href="/auth/login">Log in</a>
       <?php endif; ?>
     </nav>

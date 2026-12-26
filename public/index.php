@@ -37,7 +37,8 @@ $c->instance(App\Provider\SnsVerifier::class, new App\Provider\SnsVerifier([$c->
 $c->instance(App\Ops\Services::class, new App\Ops\Services($c->make(Kip\Database::class), $config));
 // The kernel parses a JSON body before the controller checks the key; no working key, no body.
 $request = App\Mail\ApiBody::forCaller($request, $c->make(App\Mail\ApiKeys::class));
-App\Ops\AdminGuard::explain($request, $app->handle($request, $session))->send();
+$response = App\Ops\AdminGuard::explain($request, $app->handle($request, $session));
+App\Ops\NotFoundPage::show($request, $response, $c->make(Kip\View::class))->send();
 ob_end_flush();
 // Work queued with App::defer() runs after the response is out. Under PHP-FPM the
 // connection closes first, so the client never waits on it.
