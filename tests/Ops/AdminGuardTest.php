@@ -49,8 +49,19 @@ final class AdminGuardTest extends TestCase
             $this->assertSame(422, $r?->status, $path);
             $this->assertStringContainsString('at least 15 characters', $r->body);
             // Fifteen is enough, and a blank field keeps the password the account already has.
-            foreach ([str_repeat('a', 15), ''] as $password) {
+            foreach (['fifteen letters', ''] as $password) {
                 $this->assertNull(AdminGuard::refuse(new Request('POST', $path, [], ['password_hash' => $password], [])), $path);
+            }
+        }
+    }
+
+    public function test_the_row_editor_refuses_a_password_that_is_easy_to_guess(): void
+    {
+        foreach (['/admin/store/users', '/admin/update/users/3'] as $path) {
+            foreach ([str_repeat('a', 15), 'robinrobinrobin1'] as $password) {
+                $r = AdminGuard::refuse(new Request('POST', $path, [], ['email' => 'robin@example.test', 'password_hash' => $password], []));
+                $this->assertSame(422, $r?->status, "$path $password");
+                $this->assertStringContainsString('too easy to guess', $r->body);
             }
         }
     }

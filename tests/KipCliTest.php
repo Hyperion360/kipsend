@@ -64,9 +64,9 @@ final class KipCliTest extends TestCase
         $this->assertStringNotContainsString('typed-not-argued', $out);
     }
 
-    public function test_a_short_password_or_a_missing_email_creates_nobody(): void
+    public function test_a_short_or_guessable_password_or_a_missing_email_creates_nobody(): void
     {
-        foreach ([['user:create', 'you@example.test', 'fourteen-chars'], ['user:create']] as $args) {
+        foreach ([['user:create', 'you@example.test', 'fourteen-chars'], ['user:create', 'robin@example.test', 'robinrobinrobin1'], ['user:create']] as $args) {
             [$code, $out] = $this->kip($args);
             $this->assertSame(1, $code, $out);
         }

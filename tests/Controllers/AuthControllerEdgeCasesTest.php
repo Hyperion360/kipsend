@@ -240,7 +240,18 @@ final class AuthControllerEdgeCasesTest extends TestCase
         $this->assertStringContainsString('at least 15 characters', $short->body);
         $this->assertStringContainsString('minlength="15"', $short->body, 'the browser says the same before the form is sent');
         $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM password_resets')['n'], 'a rejected password does not burn the link');
-        $this->assertSame(302, $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => str_repeat('a', 15)])->status, 'fifteen is enough');
+        $this->assertSame(302, $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => 'fifteen letters'])->status, 'fifteen is enough');
+    }
+
+    public function test_confirm_refuses_a_password_made_from_the_email_name_without_burning_the_link(): void
+    {
+        $c = $this->fresh();
+        $c->postWithToken('/auth/remind', ['email' => 'boss@example.com']);
+        $t = $this->tokenFromMail();
+        $r = $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => 'boss-boss-111111']);
+        $this->assertSame(422, $r->status);
+        $this->assertStringContainsString('too easy to guess', $r->body);
+        $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM password_resets')['n']);
     }
 
     public function test_confirm_refuses_a_nul_byte_without_burning_the_link(): void
