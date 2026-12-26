@@ -188,7 +188,7 @@ function kipsendSes(string $region): App\Provider\Ses\Setup
     $secret = (string) getenv('AWS_SECRET_ACCESS_KEY');
     if ($key === '' || $secret === '') { fwrite(STDERR, "set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY first (and AWS_SESSION_TOKEN for temporary credentials)\n"); exit(1); }
     $signer = new App\Provider\Ses\SigV4($key, $secret, getenv('AWS_SESSION_TOKEN') ?: null);
-    return new App\Provider\Ses\Setup($signer, App\Provider\Ses\Setup::curl(...), $region);
+    return new App\Provider\Ses\Setup($signer, App\Provider\Https::request(...), $region);
 }
 
 function kipsendDkim(Kip\Database $db, array $config): App\Dns\DkimKeys

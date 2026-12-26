@@ -13,6 +13,15 @@ final class AcsTransportTest extends TestCase
     private const INPUT = ['from_email' => 'hi@example.com', 'from_name' => null, 'to' => 'a@dest.test', 'subject' => 'S', 'text' => 'T', 'html' => null,
         'reply_to' => null, 'headers' => [], 'feedback_id' => 'f'];
 
+    public function testAnUnreachableEndpointThrows(): void
+    {
+        // The real HTTP call, against a closed local port: no response at all.
+        $t = new AcsTransport('https://127.0.0.1:1', base64_encode(str_repeat('k', 32)));
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Could not reach Azure Communication Services.');
+        $t->deliver('bounce@x', ['a@dest.test'], 'raw', ['input' => self::INPUT]);
+    }
+
     public function testPostsSignedJsonWithTheOperationId(): void
     {
         $t = $this->transport(['status' => 202, 'headers' => [], 'body' => '{"id":"op-1","status":"Running"}'], $seen);

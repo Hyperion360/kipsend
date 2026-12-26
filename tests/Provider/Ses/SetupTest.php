@@ -1,6 +1,7 @@
 <?php // tests/Provider/Ses/SetupTest.php
 namespace App\Tests\Provider\Ses;
 
+use App\Provider\Https;
 use App\Provider\Ses\{Setup, SigV4};
 use PHPUnit\Framework\TestCase;
 
@@ -112,6 +113,12 @@ final class SetupTest extends TestCase
             return $e->getMessage();
         }
         $this->fail('expected a failure');
+    }
+
+    public function testAnUnreachableEndpointIsStatusZero(): void
+    {
+        // The real HTTP call, against a closed local port: no response, and no exception.
+        $this->assertSame(['status' => 0, 'body' => '', 'headers' => []], Https::request('GET', 'https://127.0.0.1:1/', [], ''));
     }
 
     public function test_a_fresh_account_is_set_up_in_order_with_the_documented_bodies(): void

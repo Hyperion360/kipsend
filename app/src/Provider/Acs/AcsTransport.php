@@ -2,6 +2,7 @@
 namespace App\Provider\Acs;
 
 use App\Mail\Transport;
+use App\Provider\Https;
 
 /**
  * Hands one message to the Azure Communication Services Email REST API.
@@ -74,31 +75,10 @@ final class AcsTransport implements Transport
     /** @return array{status:int,headers:array<string,string>,body:string} */
     private static function curl(string $method, string $url, array $headers, string $body): array
     {
-        $respHeaders = [];
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_TIMEOUT => 20,
-            CURLOPT_HTTPHEADER => array_map(fn($k, $v) => "$k: $v", array_keys($headers), array_values($headers)),
-            CURLOPT_POSTFIELDS => $body,
-            CURLOPT_HEADERFUNCTION => function ($ch, $line) use (&$respHeaders): int {
-                $parts = explode(':', $line, 2);
-                if (count($parts) === 2) {
-                    $respHeaders[strtolower(trim($parts[0]))] = trim($parts[1]);
-                }
-                return strlen($line);
-            },
-        ]);
-        $out = curl_exec($ch);
-        if ($out === false) {
-            curl_close($ch);
+        $response = Https::request($method, $url, $headers, $body);
+        if ($response['status'] === 0) {
             throw new \RuntimeException('Could not reach Azure Communication Services.');
         }
-        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        curl_close($ch);
-        return ['status' => $status, 'headers' => $respHeaders, 'body' => (string) $out];
+        return $response;
     }
 }
