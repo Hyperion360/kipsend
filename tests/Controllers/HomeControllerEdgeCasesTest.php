@@ -50,6 +50,15 @@ final class HomeControllerEdgeCasesTest extends DashboardTestCase
         $this->assertStringNotContainsString('href="/admin"', $r->body);
     }
 
+    public function test_the_landing_page_names_this_product_not_the_framework_starter(): void
+    {
+        foreach ([$this->guest, $this->member, $this->admin] as $client) {
+            $body = $client->get('/')->body;
+            $this->assertStringContainsString('<h1>Kipsend</h1>', $body);
+            $this->assertStringNotContainsString('skeleton', $body);
+        }
+    }
+
     public function test_the_home_alias_and_extra_segments_are_not_pages(): void
     {
         $this->assertSame(404, $this->guest->get('/home')->status);

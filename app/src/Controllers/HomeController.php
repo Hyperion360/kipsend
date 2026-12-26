@@ -22,7 +22,7 @@ final class HomeController
             )['is_admin'] ?? false);
         }
         return $this->view->render('home/index', [
-            'title' => 'Welcome to Kip',
+            'title' => 'Kipsend',
             'loggedIn' => $loggedIn,
             'isAdmin' => $isAdmin,
             'csrf' => $loggedIn ? $this->session->csrfToken() : null,
