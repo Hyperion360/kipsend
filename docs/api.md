@@ -151,8 +151,8 @@ You can only look up messages sent with the same key. Any other id returns `404`
 | `status` | `queued`, `accepted` (a relay provider took it and has not reported the outcome), `delivered`, `deferred` (the receiver said try later), `bounced`, `expired` (gave up retrying), `failed`, or `suppressed`. |
 | `detail` | The latest server reply, or the reason for a suppressed or failed message. Can be null. |
 | `created_at`, `updated_at` | UTC, formatted `YYYY-MM-DD HH:MM:SS`. |
-| `events` | Every delivery outcome, oldest first, up to 200. Empty until the mail server reports something. |
-| `events[].kind` | `sent`, `deferred`, `bounced` or `expired`. |
+| `events` | What has happened to the message, oldest first, up to 200. Empty until the first outcome is reported. |
+| `events[].kind` | `sent`, `deferred`, `bounced` or `expired` report delivery. `complaint` means the recipient reported the message as abuse. `queued` marks a retry started from the dashboard. |
 | `events[].type` | How the outcome was judged: `none`, `soft` (may work later) or `hard` (permanent). |
 | `events[].dsn` | The enhanced status code, such as `5.1.1`. Can be null. |
 | `events[].smtp_reply` | The receiving server's own words. Can be null. |
