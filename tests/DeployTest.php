@@ -222,7 +222,6 @@ final class DeployTest extends TestCase
         $apply = $this->read('deploy/bin/kipsend-apply');
         $this->assertStringContainsString('kipsend-bounce-domains', $apply);
         $this->assertStringContainsString('postmap "hash:$dst"', $apply);
-        $this->assertStringContainsString('kipsend-bounce-domains', $this->read('deploy/systemd/kipsend-apply.path'));
         $this->assertSame(\App\Mail\BounceDomains::FILE, 'kipsend-bounce-domains');
     }
 
@@ -1250,9 +1249,29 @@ final class DeployTest extends TestCase
         $this->assertSame('apply_senders', $order[1][0] ?? '');
     }
 
+    /**
+     * A watch on the files themselves loses changes: ones made while the helper runs, and ones
+     * where a temp file wakes the unit just before the rename. A marker that exists until a run
+     * has started after the last write cannot be lost.
+     */
+    public function testNoChangeTheAppMakesCanBeMissedByTheHelper(): void
+    {
+        $unit = $this->read('deploy/systemd/kipsend-apply.path');
+        $this->assertDoesNotMatchRegularExpression('/^Path(Changed|Modified)=/m', $unit);
+        foreach (['postfix', 'dkim'] as $dir) {
+            $this->assertStringContainsString("\nPathExists=/var/lib/kipsend/$dir/apply-requested\n", $unit);
+        }
+        // The helper takes the markers away before anything that can stop it, or the unit would start it
+        // again at once, and before it reads any file, so that a later write leaves a new one.
+        $apply = $this->read('deploy/bin/kipsend-apply');
+        $removed = strpos($apply, "\nrm -rf -- \"\$FRAG/apply-requested\" \"\$DATA/dkim/apply-requested\"\n");
+        $this->assertNotFalse($removed, 'the markers are removed');
+        $this->assertLessThan(strpos($apply, "\nmkdir -p \"\$STATE\"\n"), $removed);
+        $this->assertLessThan(strpos($apply, "\nrun_apply apply_senders\n"), $removed);
+    }
+
     public function testTheSenderListReachesPostfixOnInstallAndOnEveryChange(): void
     {
-        $this->assertStringContainsString('PathChanged=/var/lib/kipsend/postfix/' . \App\Mail\SenderDomains::FILE . "\n", $this->read('deploy/systemd/kipsend-apply.path'));
         // A server being upgraded already has domains that send: the app writes them out before the first apply.
         $install = $this->read('deploy/install.sh');
         $sync = strpos($install, 'php bin/kipsend senders:sync');

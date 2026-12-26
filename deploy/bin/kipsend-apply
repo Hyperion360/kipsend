@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Root-run bridge between what the app writes and what Postfix and OpenDKIM read.
 # Installed as /usr/local/libexec/kipsend/apply; started by kipsend-apply.path
-# (when the app rewrites its files) and kipsend-apply.timer (hourly safety net).
+# (when the app asks, after rewriting one of its files) and kipsend-apply.timer (hourly safety net).
 #
 # Why it exists: the app runs as an unprivileged user and must never edit /etc/postfix
 # or reload services. So this script, owned by root, takes the app's files, checks
@@ -12,6 +12,11 @@ set -euo pipefail
 
 DATA=/var/lib/kipsend
 FRAG=$DATA/postfix
+
+# The app leaves a marker beside a file it has just rewritten, and kipsend-apply.path starts this
+# script while one exists. Take them away before anything that can fail or read a file: a write
+# from here on leaves a new one, so the script runs once more.
+rm -rf -- "$FRAG/apply-requested" "$DATA/dkim/apply-requested"
 
 # The app user owns these files, so it could swap one for a symlink to a root-only file,
 # and the "unexpected line" log would then print its contents. Checking the path and then

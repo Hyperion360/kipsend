@@ -245,7 +245,7 @@ final class ThrottleEdgeCasesTest extends OpsTestCase
         $this->assertFalse($t->run()['written']);
         $this->settingsState('google', 1, 0);
         $this->assertTrue($t->run()['written']);
-        $this->assertSame(['kipsend-throttle.cf', 'kipsend-transport'], array_map('basename', glob($this->dir . '/*')));
+        $this->assertSame(['apply-requested', 'kipsend-throttle.cf', 'kipsend-transport'], array_map('basename', glob($this->dir . '/*')));
     }
 
     public function test_one_changed_file_is_enough_to_report_a_change(): void

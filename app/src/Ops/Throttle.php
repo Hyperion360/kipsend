@@ -152,6 +152,7 @@ final class Throttle
             }
             $changed = true;
         }
+        if ($changed) ApplyRequest::after($this->postfixDir);
         return $changed;
     }
 }

@@ -256,6 +256,7 @@ final class DkimKeysEdgeCasesTest extends TestCase
         $this->assertFileExists($this->dir . '/new/KeyTable');
         unlink($this->dir . '/new/KeyTable');
         unlink($this->dir . '/new/SigningTable');
+        unlink($this->dir . '/new/apply-requested');
         rmdir($this->dir . '/new');
 
         file_put_contents($this->dir . '/blocker', 'a file');

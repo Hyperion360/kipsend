@@ -1,5 +1,6 @@
 <?php // app/src/Mail/SuppressMap.php
 namespace App\Mail;
+use App\Ops\ApplyRequest;
 use Kip\Database;
 
 /**
@@ -74,6 +75,7 @@ final class SuppressMap
                 fclose($in);
                 // Postfix reads this as another user, so it must not be left at the 0600 a temp file might get.
                 if (!chmod($tmp, 0644) || !rename($tmp, $path)) throw new \RuntimeException("Cannot write $path.");
+                ApplyRequest::after($this->dir);
             }
         } finally {
             @unlink($body);

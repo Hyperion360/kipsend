@@ -1,16 +1,13 @@
-# Runs kipsend-apply the moment the app rewrites one of its generated files.
-# If a rename into place is missed, kipsend-apply.timer catches up within the hour.
+# Runs kipsend-apply when the app has rewritten a file Postfix or OpenDKIM uses. The app leaves a
+# marker beside the file and the script removes it first. PathExists is looked at again when a run
+# ends, so a change made during a run is applied too. Watching the files themselves loses changes.
+# kipsend-apply.timer is the hourly fallback.
 [Unit]
 Description=Watch Kipsend generated files
 
 [Path]
-PathChanged=/var/lib/kipsend/postfix/kipsend-throttle.cf
-PathChanged=/var/lib/kipsend/postfix/kipsend-transport
-PathChanged=/var/lib/kipsend/postfix/kipsend-suppressed
-PathChanged=/var/lib/kipsend/postfix/kipsend-bounce-domains
-PathChanged=/var/lib/kipsend/postfix/kipsend-sender-domains
-PathChanged=/var/lib/kipsend/dkim/KeyTable
-PathChanged=/var/lib/kipsend/dkim/SigningTable
+PathExists=/var/lib/kipsend/postfix/apply-requested
+PathExists=/var/lib/kipsend/dkim/apply-requested
 Unit=kipsend-apply.service
 
 [Install]

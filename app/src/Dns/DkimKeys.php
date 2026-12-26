@@ -1,6 +1,7 @@
 <?php // app/src/Dns/DkimKeys.php
 namespace App\Dns;
 
+use App\Ops\ApplyRequest;
 use Kip\Database;
 
 /**
@@ -148,6 +149,7 @@ final class DkimKeys
         $paths = ['key_table' => rtrim($this->dir, '/') . '/KeyTable', 'signing_table' => rtrim($this->dir, '/') . '/SigningTable'];
         self::atomicWrite($paths['key_table'], $keyTable);
         self::atomicWrite($paths['signing_table'], $signingTable);
+        ApplyRequest::after($this->dir);
         return $paths;
     }
 

@@ -1,5 +1,6 @@
 <?php // app/src/Mail/DomainFile.php
 namespace App\Mail;
+use App\Ops\ApplyRequest;
 
 /**
  * Writes a list of domain names for the root helper, one per line. Names that are not plain
@@ -42,6 +43,7 @@ final class DomainFile
                 @unlink($tmp);
                 throw new \RuntimeException("Cannot write $path.");
             }
+            ApplyRequest::after($dir);
         }
         return ['path' => $path, 'count' => count($lines), 'skipped' => $skipped, 'changed' => $changed];
     }
