@@ -1,5 +1,6 @@
 <?php // app/src/Mail/Dmarc/DmarcIngest.php
 namespace App\Mail\Dmarc;
+use App\Mail\Bounce\DsnIngest;
 use App\Support\Tx;
 use Kip\Database;
 
@@ -13,14 +14,13 @@ final class DmarcIngest
 {
     public const MAX_REPORTS_PER_DAY = 50;
     public const MAX_ROWS_PER_DAY = 20000;
-    private const MAX_MESSAGE_BYTES = 5_000_000;
 
     public function __construct(private Database $db, private ?\Closure $clock = null) {}
 
     /** @return string "recorded" or "ignored: why" */
     public function handle(string $raw, string $recipient): string
     {
-        if (strlen($raw) > self::MAX_MESSAGE_BYTES) return 'ignored: too large';
+        if (strlen($raw) > DsnIngest::MAX_BYTES) return 'ignored: too large';
         $xml = ReportArchive::xml($raw);
         if ($xml === null) return 'ignored: no report';
         $report = ReportParser::parse($xml);

@@ -16,7 +16,8 @@ use Kip\Database;
 final class DsnIngest
 {
     private const TOKEN = 'msg_[0-9a-f]{24}';
-    private const MAX_BYTES = 5_000_000;
+    /** The largest inbound message the pipe works with; DMARC reports share it. */
+    public const MAX_BYTES = 5_000_000;
 
     public function __construct(private Database $db, private LogProcessor $processor) {}
 
