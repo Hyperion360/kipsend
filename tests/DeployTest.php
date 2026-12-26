@@ -85,6 +85,25 @@ final class DeployTest extends TestCase
         }
     }
 
+    /** The app reads an indented line, so the installer has to refuse one as well. */
+    public function testAnIndentedDevOnlySwitchIsRefusedToo(): void
+    {
+        preg_match_all("/^grep -Eq '.*\\\$ENV_SRC\" && die .*$/m", $this->read('deploy/install.sh'), $guards);
+        $this->assertCount(2, $guards[0]);
+        $env = tempnam(sys_get_temp_dir(), 'ks-env');
+        $script = 'set -euo pipefail; die() { echo REFUSED; exit 0; }; ENV_SRC=' . escapeshellarg($env) . "\n" . implode("\n", $guards[0]) . "\necho PASS";
+        try {
+            foreach (['KIP_TRUSTED_PROXY', 'KIPSEND_WEBHOOKS_ALLOW_HTTP', 'KIPSEND_SKIP_RECIPIENT_DNS'] as $name) {
+                foreach (["$name=1" => 'REFUSED', "  $name=1" => 'REFUSED', "\t$name=1" => 'REFUSED', "#$name=1" => 'PASS', "$name=" => 'PASS'] as $line => $expected) {
+                    file_put_contents($env, "KIP_DATA_DIR=/x\n$line\n");
+                    $this->assertSame("$expected\n", $this->bash($script), json_encode($line));
+                }
+            }
+        } finally {
+            unlink($env);
+        }
+    }
+
     private function read(string $rel): string { return (string) file_get_contents($this->root . '/' . $rel); }
 
     public function testOnlyUbuntu2404IsTargeted(): void
