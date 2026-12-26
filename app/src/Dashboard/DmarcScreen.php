@@ -23,7 +23,7 @@ final class DmarcScreen
                  SELECT NULL, NULL, source_ip, SUM(count), SUM(CASE WHEN dkim = 'pass' THEN count ELSE 0 END),
                         SUM(CASE WHEN spf = 'pass' THEN count ELSE 0 END)
                    FROM dmarc_rows WHERE domain_id = ? AND source_ip > ?
-                  GROUP BY source_ip ORDER BY source_ip LIMIT 201)",
+                  GROUP BY source_ip ORDER BY source_ip LIMIT " . (self::PER_PAGE + 1) . ")",
             [$id, $id, $after]
         );
         $domain = null;
