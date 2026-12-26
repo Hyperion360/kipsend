@@ -148,4 +148,17 @@ final class ScreenTest extends WebhookTestCase
         $this->db->query('DELETE FROM webhook_deliveries');
         $this->budget('/webhooks/show/1'); // no deliveries yet still renders from one query
     }
+
+    public function test_a_list_inside_the_events_list_is_ignored_without_a_warning(): void
+    {
+        $warnings = [];
+        set_error_handler(function (int $level, string $message) use (&$warnings): bool { $warnings[] = $message; return true; });
+        try {
+            $this->admin->postWithToken('/webhooks/create', ['url' => 'https://hooks.example.org/x', 'events' => [['x'], 'message.bounced']]);
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertSame([], $warnings);
+        $this->assertSame('message.bounced', $this->db->one('SELECT events FROM webhooks')['events']);
+    }
 }

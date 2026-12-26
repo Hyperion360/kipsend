@@ -3,6 +3,7 @@ namespace App\Controllers;
 use App\Dashboard\{Page, SuppressionList};
 use App\Mail\Suppressions;
 use App\Webhooks\Emitter;
+use App\Support\Input;
 use Kip\Database;
 use Kip\Http\{Request, Response};
 use Kip\Routing\{Auth, Post};
@@ -16,8 +17,8 @@ final class SuppressionsController
     public function index(): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        $q = mb_substr($this->request->str('q'), 0, 254);
-        $page = max(1, min(10000, (int) $this->request->str('page')));
+        $q = mb_substr(Input::str($this->request, 'q'), 0, 254);
+        $page = max(1, min(10000, (int) Input::str($this->request, 'page')));
         $r = $this->list->page($q, $page);
         $keep = $q === '' ? [] : ['q' => $q];
         return $this->page->render('suppressions/index', 'suppressions', 'Suppressions', [

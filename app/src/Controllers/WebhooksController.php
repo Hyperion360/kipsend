@@ -31,7 +31,7 @@ final class WebhooksController
         if ($denied = $this->page->guard()) return $denied;
         $url = trim($this->request->postStr('url'));
         $picked = $this->request->post['events'] ?? [];
-        $events = is_array($picked) ? array_values(array_intersect(Emitter::EVENTS, array_map('strval', $picked))) : [];
+        $events = is_array($picked) ? array_values(array_intersect(Emitter::EVENTS, array_filter($picked, 'is_string'))) : [];
         if ($events === []) return $this->page->back('/webhooks', 'error', 'Pick at least one event to send.');
         $check = $this->guard->check($url);
         if ($check['error'] !== null) return $this->page->back('/webhooks', 'error', $check['error']);

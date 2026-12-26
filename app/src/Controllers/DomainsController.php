@@ -3,6 +3,7 @@ namespace App\Controllers;
 use App\Dashboard\{DmarcScreen, DomainDetail, DomainList, Page};
 use App\Dns\Records;
 use App\Ops\Services;
+use App\Support\Input;
 use Kip\Http\{Request, Response};
 use Kip\Routing\{Auth, Post};
 
@@ -42,7 +43,7 @@ final class DomainsController
     public function dmarc(string $id = ''): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        $after = substr($this->request->str('after'), 0, 64);
+        $after = substr(Input::str($this->request, 'after'), 0, 64);
         $found = $this->dmarcScreen->show((int) $id, $after);
         if ($found === null) return $this->missing();
         $server = $this->services->server();

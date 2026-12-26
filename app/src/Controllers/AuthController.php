@@ -1,6 +1,7 @@
 <?php
 namespace App\Controllers;
 use App\Ops\LoginGuard;
+use App\Support\Input;
 use Kip\{App, Auth, Mailer, Http\Request, Http\Response, Session, View};
 use Kip\Routing\{Auth as AuthAttr, Post};
 
@@ -25,7 +26,7 @@ final class AuthController
 
     public function login(): string
     {
-        $flag = $this->request->str('oauth');
+        $flag = Input::str($this->request, 'oauth');
         return $this->loginView(isset(self::OAUTH_ERRORS[$flag]) ? self::OAUTH_ERRORS[$flag] : null);
     }
 

@@ -64,6 +64,24 @@ final class OauthControllerEdgeCasesTest extends TestCase
         $this->assertSame('no-store', $r->headers['Cache-Control'] ?? null);
     }
 
+    public function test_lists_where_text_is_expected_raise_no_warning_and_the_helper_route_answers_json(): void
+    {
+        $c = new TestClient($this->app);
+        $this->begin($c);
+        $warnings = [];
+        set_error_handler(function (int $level, string $message) use (&$warnings): bool { $warnings[] = $message; return true; });
+        try {
+            $this->assertStringContainsString('oauth=failed', $this->loc($c->get('/oauth/callback/stub', ['state' => ['x'], 'code' => ['x']])));
+            $this->assertSame(200, $c->get('/auth/login', ['oauth' => ['x']])->status);
+            $r = $c->get('/oauth/enabled');
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertSame([], $warnings);
+        $this->assertSame(200, $r->status);
+        $this->assertSame(['stub', 'other'], json_decode($r->body, true));
+    }
+
     public function test_an_unconfigured_or_half_configured_provider_is_a_404_on_both_routes(): void
     {
         $c = new TestClient($this->app);

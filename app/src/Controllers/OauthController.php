@@ -1,6 +1,7 @@
 <?php
 namespace App\Controllers;
 
+use App\Support\Input;
 use Kip\{App, Auth, Auth\OAuthProvider, Http\Request, Http\Response, Session};
 
 /**
@@ -25,10 +26,12 @@ final class OauthController
 
     /**
      * The configured provider names whose credentials currently pass the
-     * readiness probe: the list the login page renders as buttons.
+     * readiness probe: the list the login page renders as buttons. Every public
+     * method is a route, so this one answers /oauth/enabled with the same list.
      *
      * @return list<string>
      */
+    #[\Kip\Routing\Json]
     public function enabled(): array
     {
         return $this->health()->ready(); // the gate's own notion of ready, one implementation
@@ -52,7 +55,7 @@ final class OauthController
         if ($client === null) return new Response('Unknown provider', 404);
         $principal = $this->principal();
         try {
-            $identity = $client->callback($this->request->str('state'), $this->request->str('code'), $principal);
+            $identity = $client->callback(Input::str($this->request, 'state'), Input::str($this->request, 'code'), $principal);
             if ($principal !== null) {
                 // A signed-in start attaches the identity to THIS account; the
                 // provider flow already refused a principal change mid-flight.

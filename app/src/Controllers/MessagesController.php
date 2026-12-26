@@ -2,6 +2,7 @@
 namespace App\Controllers;
 use App\Dashboard\{MessageList, Page};
 use App\Mail\Retry;
+use App\Support\Input;
 use Kip\Http\{Request, Response};
 use Kip\Routing\{Auth, Post};
 
@@ -15,15 +16,15 @@ final class MessagesController
     public function index(): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        $status = $this->request->str('status');
+        $status = Input::str($this->request, 'status');
         $f = [
             'status' => in_array($status, MessageList::STATUSES, true) ? $status : '',
-            'recipient' => mb_substr($this->request->str('recipient'), 0, 254),
-            'domain' => mb_substr($this->request->str('domain'), 0, 253),
-            'from' => $this->date($this->request->str('from')),
-            'until' => $this->date($this->request->str('until')),
+            'recipient' => mb_substr(Input::str($this->request, 'recipient'), 0, 254),
+            'domain' => mb_substr(Input::str($this->request, 'domain'), 0, 253),
+            'from' => $this->date(Input::str($this->request, 'from')),
+            'until' => $this->date(Input::str($this->request, 'until')),
         ];
-        $page = max(1, min(10000, (int) $this->request->str('page')));
+        $page = max(1, min(10000, (int) Input::str($this->request, 'page')));
         $result = $this->messages->page($f, $page);
         // Links that keep the filters and change only the page.
         $keep = array_filter($f, fn ($v) => $v !== '');

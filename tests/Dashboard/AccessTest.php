@@ -114,4 +114,20 @@ final class AccessTest extends DashboardTestCase
         // Grey text on the tinted secret box is under the 4.5:1 contrast minimum in both themes.
         $this->assertStringContainsString('.ks-secret p.muted { color: inherit; }', (string) file_get_contents(dirname(__DIR__, 2) . '/public/style.css'));
     }
+
+    /** `?q[]=x` hands PHP an array where text is expected; the pages treat it as empty. */
+    public function test_a_list_where_text_is_expected_raises_no_warning(): void
+    {
+        $warnings = [];
+        set_error_handler(function (int $level, string $message) use (&$warnings): bool { $warnings[] = $message; return true; });
+        try {
+            $list = ['x'];
+            $this->ok($this->admin->get('/messages', ['status' => $list, 'recipient' => $list, 'domain' => $list, 'from' => $list, 'until' => $list, 'page' => $list]));
+            $this->ok($this->admin->get('/suppressions', ['q' => $list, 'page' => $list]));
+            $this->ok($this->admin->get('/domains', ['after' => $list]));
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertSame([], $warnings);
+    }
 }
