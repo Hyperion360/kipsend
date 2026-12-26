@@ -30,8 +30,9 @@ final class Attachments
                 self::refuse('invalid_attachments', "Each attachment needs a 'filename' and a base64 'content' string; 'content_type' is an optional string.");
             }
             // The UTF-8 check comes first: a /u pattern fails, rather than matches, on bad bytes.
-            if ($name === '' || strlen($name) > self::MAX_NAME_BYTES || preg_match('//u', $name) !== 1 || preg_match('/[\p{Cc}"\/\\\\]/u', $name) === 1) {
-                self::refuse('invalid_attachment_filename', 'A filename is 1 to ' . self::MAX_NAME_BYTES . ' bytes of UTF-8 with no control characters, quotes, slashes or backslashes.');
+            // The \x{...} ranges are line separators and the direction overrides that can show "exe" as "pdf".
+            if ($name === '' || strlen($name) > self::MAX_NAME_BYTES || preg_match('//u', $name) !== 1 || preg_match('/[\p{Cc}\x{2028}-\x{202E}\x{2066}-\x{2069}"\/\\\\]/u', $name) === 1) {
+                self::refuse('invalid_attachment_filename', 'A filename is 1 to ' . self::MAX_NAME_BYTES . ' bytes of UTF-8 with no control characters, line separators, text direction overrides, quotes, slashes or backslashes.');
             }
             // \z, because $ would let a final newline through into the header.
             if (strlen($type) > self::MAX_TYPE_BYTES || preg_match('#\A[a-z0-9.+-]+/[a-z0-9.+-]+\z#', $type) !== 1) {

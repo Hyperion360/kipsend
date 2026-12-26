@@ -94,6 +94,14 @@ final class AttachmentsTest extends TestCase
         $this->assertRefused('invalid_attachment_filename', [self::item(str_repeat("\u{00e9}", 100) . 'a')]);
     }
 
+    /** Joiners and direction marks are ordinary text in some scripts and in emoji; they cannot reorder an extension. */
+    public function testFilenameKeepsJoinersAndDirectionMarks(): void
+    {
+        foreach (["\u{1F468}\u{200D}\u{1F469}.jpg", "\u{0645}\u{06CC}\u{200C}\u{0634}.pdf", "\u{05D3}\u{05D5}\u{05D7}\u{200F}.pdf"] as $name) {
+            $this->assertSame($name, Attachments::parse([self::item($name)])[0]['filename']);
+        }
+    }
+
     /** @return array<string,array{string}> */
     public static function badNames(): array
     {
@@ -101,6 +109,8 @@ final class AttachmentsTest extends TestCase
             'empty' => [''], 'crlf' => ["a\r\nBcc: x@evil.test"], 'cr' => ["a\rb"], 'lf' => ["a\nb"], 'trailing newline' => ["a.txt\n"],
             'nul' => ["a\0b"], 'tab' => ["a\tb"], 'del' => ["a\x7fb"], 'c1 control' => ["a\u{0085}b"], 'quote' => ['a"b'],
             'slash' => ['a/b'], 'backslash' => ['a\\b'], 'not utf-8' => ["a\xff.txt"], 'cut utf-8' => ["a\xc3"],
+            'line separator' => ["a\u{2028}b"], 'paragraph separator' => ["a\u{2029}b"],
+            'right-to-left override' => ["invoice\u{202E}fdp.exe"], 'embedding' => ["a\u{202A}b"], 'isolate' => ["a\u{2067}b"],
         ];
     }
 

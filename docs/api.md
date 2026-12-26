@@ -71,7 +71,7 @@ Attachments are off by default. When they are off, a request whose `attachments`
 
 | Field | Required | Rules |
 | --- | --- | --- |
-| `filename` | yes | 1 to 200 bytes of UTF-8, with no control characters, double quotes, slashes or backslashes. |
+| `filename` | yes | 1 to 200 bytes of UTF-8, with no control characters, line separators, text direction overrides, double quotes, slashes or backslashes. |
 | `content` | yes | The file, base64 encoded. Line breaks and spaces are allowed. |
 | `content_type` | no | A lowercase `type/subtype` of at most 127 bytes, using `a-z`, `0-9`, `.`, `+` and `-`, with no parameters. `message/*` and `multipart/*` are refused. Defaults to `application/octet-stream`. |
 
