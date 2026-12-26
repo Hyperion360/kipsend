@@ -116,6 +116,7 @@ final class OauthControllerEdgeCasesTest extends TestCase
 
     public function test_pending_flows_are_capped_at_three_and_the_oldest_loses_its_state(): void
     {
+        $this->link();
         $c = new TestClient($this->app);
         $states = [];
         for ($i = 0; $i < OAuthProvider::MAX_PENDING + 1; $i++) $states[] = $this->begin($c)[0];
@@ -125,21 +126,27 @@ final class OauthControllerEdgeCasesTest extends TestCase
         $this->assertSame('/', $this->loc($c->get('/oauth/callback/stub', ['state' => $states[3], 'code' => 'c'])), 'the newest still works');
     }
 
-    public function test_a_new_verified_identity_creates_an_account_and_logs_in(): void
+    public function test_a_stranger_with_a_verified_address_gets_no_account(): void
     {
         $c = new TestClient($this->app);
         [$state] = $this->begin($c);
         $r = $c->get('/oauth/callback/stub', ['state' => $state, 'code' => 'good']);
-        $this->assertSame('/', $this->loc($r));
+        $this->assertSame('/auth/login?oauth=refused', $this->loc($r));
         $this->assertHardened($r);
-        $this->assertNotNull($c->session->get('user_id'));
-        $user = $this->db->one('SELECT email, is_admin FROM users WHERE email = ?', ['new@example.net']);
-        $this->assertNotNull($user);
-        $this->assertSame(0, (int) $user['is_admin'], 'a provider sign-up is never an admin');
+        $this->assertNull($c->session->get('user_id'));
+        $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM users')['n']);
+        $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) n FROM oauth_identities')['n']);
+    }
+
+    /** Links a stand-in identity (its default is uid-1) to the admin, so a guest can sign in with it. */
+    private function link(string $uid = 'uid-1'): void
+    {
+        $this->db->query("INSERT INTO oauth_identities (provider, provider_uid, user_id) VALUES ('stub', ?, 1)", [$uid]);
     }
 
     public function test_a_state_works_once_only(): void
     {
+        $this->link();
         $c = new TestClient($this->app);
         [$state] = $this->begin($c);
         $this->assertSame('/', $this->loc($c->get('/oauth/callback/stub', ['state' => $state, 'code' => 'c'])));
@@ -226,7 +233,7 @@ final class OauthControllerEdgeCasesTest extends TestCase
         $this->assertSame(0, (int) $this->db->one('SELECT COUNT(*) n FROM oauth_identities')['n']);
     }
 
-    public function test_an_unverified_or_missing_email_cannot_create_an_account(): void
+    public function test_an_unverified_or_missing_email_is_refused_the_same_way(): void
     {
         foreach ([['sub' => 'u1', 'email' => 'x@example.net', 'email_verified' => false], ['sub' => 'u2'], ['sub' => 'u3', 'email' => 'x@example.net', 'email_verified' => 'false']] as $user) {
             self::$idp->with(['user' => $user]);
@@ -235,14 +242,6 @@ final class OauthControllerEdgeCasesTest extends TestCase
             $this->assertSame('/auth/login?oauth=refused', $this->loc($c->get('/oauth/callback/stub', ['state' => $s, 'code' => 'c'])), json_encode($user));
         }
         $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM users')['n']);
-    }
-
-    public function test_a_string_true_marker_counts_as_verified(): void
-    {
-        self::$idp->with(['user' => ['sub' => 'u9', 'email' => 'str@example.net', 'email_verified' => 'true']]);
-        $c = new TestClient($this->app);
-        [$s] = $this->begin($c);
-        $this->assertSame('/', $this->loc($c->get('/oauth/callback/stub', ['state' => $s, 'code' => 'c'])));
     }
 
     public function test_a_signed_in_user_links_a_provider_and_it_then_signs_them_in_as_a_guest(): void
@@ -281,7 +280,8 @@ final class OauthControllerEdgeCasesTest extends TestCase
 
     public function test_the_callback_accepts_a_cross_site_post_the_way_a_form_post_provider_sends_it(): void
     {
-        self::$idp->with(['user' => ['sub' => 'post-uid', 'email' => 'post@example.net', 'email_verified' => true]]);
+        self::$idp->with(['user' => ['sub' => 'post-uid']]);
+        $this->link('post-uid');
         $c = new TestClient($this->app);
         [$s] = $this->begin($c);
         $r = $c->post('/oauth/callback/stub', ['state' => $s, 'code' => 'c'], ['sec-fetch-site' => 'cross-site']);

@@ -6,8 +6,8 @@ use Kip\{App, Auth, Auth\OAuthProvider, Http\Request, Http\Response, Session};
 
 /**
  * "Sign in with a provider": start() sends the visitor to the provider with
- * a session-bound single-use state, callback() maps the returned identity
- * through the login-or-register policy. Every failure lands on the login
+ * a session-bound single-use state, callback() signs in the account the returned
+ * identity is linked to; it never creates one. Every failure lands on the login
  * page with an enum-only flag, never a rendered page at the callback URL:
  * that URL carries the authorization code and state in its query string, and
  * the response keeps them out of the next hop's Referer and every cache on
@@ -45,7 +45,7 @@ final class OauthController
         return $this->away($client->start($this->principal()));
     }
 
-    /** GET or POST /oauth/callback/{provider}: the login-or-register policy. POST is Apple's form_post. */
+    /** GET or POST /oauth/callback/{provider}: sign in or link. POST is Apple's form_post. */
     #[\Kip\Routing\Get]
     #[\Kip\Routing\Post]
     #[\Kip\Routing\CrossSite]
@@ -64,7 +64,9 @@ final class OauthController
                     ? $this->away('/')
                     : $this->refused('refused');
             }
-            $result = $this->auth->loginOrRegisterOAuth($provider, $identity['uid'], $identity['email'], $identity['verified']);
+            // Nobody signs themselves up here. Without an address the framework can only
+            // sign in an identity that a password session linked earlier.
+            $result = $this->auth->loginOrRegisterOAuth($provider, $identity['uid'], null, false);
             return $result === null ? $this->refused('refused') : $this->away('/');
         } catch (\Throwable) {
             // The flow failed (bad state, expiry, provider error, missing
