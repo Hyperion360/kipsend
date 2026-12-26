@@ -138,7 +138,7 @@ final class LogParserEdgeCasesTest extends TestCase
             'not postfix' => ["$ts mx1 sshd[1]: ABC123def: from=<bounce+" . self::ID . "@h.test>, size=1, nrcpt=1 (queue active)"],
             'no queue id' => ["$ts mx1 postfix/smtp[1]: connect from unknown[192.0.2.1]"],
             'a queue id that is too short' => ["$ts mx1 postfix/qmgr[1]: ABCD: from=<bounce+" . self::ID . "@h.test>, size=1, nrcpt=1 (queue active)"],
-            'a queue id that is too long' => ["$ts mx1 postfix/qmgr[1]: " . str_repeat('A', 21) . ": from=<bounce+" . self::ID . "@h.test>, size=1, nrcpt=1 (queue active)"],
+            'a queue id that is too long' => ["$ts mx1 postfix/qmgr[1]: " . str_repeat('A', 31) . ": from=<bounce+" . self::ID . "@h.test>, size=1, nrcpt=1 (queue active)"],
             'a stamp with no host' => ["$ts postfix/smtp[1]: ABC123def: to=<a@b.test>"],
             'a line with other text after the queue id' => $ts === '' ? [''] : ["$ts mx1 postfix/qmgr[1]: ABC123def: removed"],
             'the sender is not one of ours' => [self::mk('from=<someone@elsewhere.test>, size=10, nrcpt=1 (queue active)')],
