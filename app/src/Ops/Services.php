@@ -61,9 +61,14 @@ final class Services
 
     public function breaker(): CircuitBreaker { return $this->once('breaker', fn() => new CircuitBreaker($this->db, $this->alerts(), $this->k['breaker'] ?? [], $this->clock())); }
 
+    public function warmupStart(): int
+    {
+        return (int) ($this->k['warmup_start'] ?? WarmUp::DEFAULT_START);
+    }
+
     public function warmUp(): WarmUp
     {
-        return $this->once('warmup', fn() => new WarmUp($this->db, (int) ($this->k['warmup_start'] ?? WarmUp::DEFAULT_START), (int) ($this->k['warmup_max'] ?? WarmUp::DEFAULT_MAX), $this->clock(), $this->alerts()));
+        return $this->once('warmup', fn() => new WarmUp($this->db, $this->warmupStart(), (int) ($this->k['warmup_max'] ?? WarmUp::DEFAULT_MAX), $this->clock(), $this->alerts()));
     }
 
     public function throttle(): Throttle { return $this->once('throttle', fn() => new Throttle($this->db, $this->alerts(), $this->k['postfix_dir'] ?? null, $this->clock(), \App\Provider\ProviderConfig::fromConfig($this->k)->isRelay())); }

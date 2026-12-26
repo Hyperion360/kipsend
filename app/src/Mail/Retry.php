@@ -17,7 +17,8 @@ final class Retry
     public const ACS_RETRY_BLOCKER = 'This install sends through Azure Communication Services, so failed messages cannot be retried. Send a new message.';
 
     public function __construct(private Database $db, private Suppressions $suppressions, private Sendmail $sendmail,
-        private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig()) {}
+        private \App\Provider\ProviderConfig $provider = new \App\Provider\ProviderConfig(),
+        private int $warmupStart = WarmUp::DEFAULT_START) {}
 
     /**
      * Why this message cannot be retried, or null when it can. Pure on the rows
@@ -67,7 +68,7 @@ final class Retry
         if ($m['domain_paused'] !== null) return self::no('Sending for this domain is paused. Resume it on the Settings screen first.');
         if ($m['key_revoked'] !== null) return self::no('The API key that sent this message has been revoked.');
         if ($m['key_paused'] !== null) return self::no('Sending for the API key that sent this message is paused. Resume it on the Settings screen first.');
-        $cap = WarmUp::currentCap($this->db);
+        $cap = WarmUp::currentCap($this->db, $this->warmupStart);
         if ($cap !== null && WarmUp::sentToday($this->db, time()) + 1 > $cap) return self::no("The warm-up limit of $cap messages for today is used up. Try again tomorrow.");
 
         $now = time();

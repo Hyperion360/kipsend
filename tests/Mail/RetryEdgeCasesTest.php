@@ -122,6 +122,22 @@ final class RetryEdgeCasesTest extends OpsTestCase
         $this->assertNull($this->db->one('SELECT detail FROM messages WHERE public_id = ?', [$pid])['detail'], 'the old failure text is cleared');
     }
 
+    public function test_a_retry_on_a_fresh_install_is_held_to_the_configured_warm_up_start(): void
+    {
+        $this->db->query("DELETE FROM settings WHERE \"key\" = 'warmup_cap'");
+        $pid = $this->stored();
+        $this->db->query('UPDATE messages SET created_at = ? WHERE public_id = ?', ['2026-01-01 00:00:00', $pid]);
+        // Retry reads the real clock for "today", so the row that uses up the cap must be from today in real time.
+        $other = $this->stored('sent', 'bob@dest.test');
+        $this->db->query('UPDATE messages SET created_at = ? WHERE public_id = ?', [gmdate('Y-m-d H:i:s'), $other]);
+        $c = new \Kip\Container();
+        $c->instance(\Kip\Database::class, $this->db);
+        $c->instance(Sendmail::class, new Sendmail(dirname(__DIR__, 2) . '/bin/fake-sendmail'));
+        $r = \App\Mail\SendServiceFactory::retry($c, ['warmup_start' => 1])->retry($pid);
+        $this->assertFalse($r['ok']);
+        $this->assertStringContainsString('warm-up limit of 1 ', $r['message']);
+    }
+
     public function test_a_message_sent_with_no_key_row_can_still_be_retried(): void
     {
         $this->assertTrue($this->retryer()->retry($this->stored('failed', 'ann@dest.test', null))['ok']);

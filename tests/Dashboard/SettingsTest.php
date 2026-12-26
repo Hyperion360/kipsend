@@ -23,6 +23,13 @@ final class SettingsTest extends DashboardTestCase
         $this->assertStringContainsString('could not be read', $body);
     }
 
+    public function test_before_the_first_nightly_run_the_page_shows_the_configured_start(): void
+    {
+        $this->app->container->instance(\App\Ops\Services::class, new \App\Ops\Services($this->db, ['kipsend' => ['server_ip' => '', 'helo_name' => '', 'dkim_dir' => $this->tmp, 'postfix_dir' => $this->tmp, 'warmup_start' => 7]],
+            ['shell' => function (): array { throw new \RuntimeException('no postqueue here'); }]));
+        $this->assertStringContainsString('<dt>Daily cap while the server warms up</dt><dd>7</dd>', $this->ok($this->admin->get('/settings')));
+    }
+
     public function test_warm_up_throttle_alerts_and_blocklists_show_their_state(): void
     {
         $this->db->query("INSERT INTO settings (\"key\", value, updated_at) VALUES ('warmup_cap', '100', '2026-11-07 00:00:00')");

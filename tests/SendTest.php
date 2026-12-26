@@ -346,6 +346,17 @@ final class SendTest extends TestCase
         $this->assertStringContainsString("\r\nX-SES-CONFIGURATION-SET: ks\r\n", file_get_contents($this->spooled()[0]));
     }
 
+    public function test_a_fresh_install_holds_sending_to_the_configured_warm_up_start(): void
+    {
+        $c = $this->app->container;
+        $c->instance(\App\Mail\UnsubscribeTokens::class, new \App\Mail\UnsubscribeTokens('secret', 'https://x.test'));
+        $c->instance(\App\Mail\SendService::class, \App\Mail\SendServiceFactory::make($c, ['warmup_start' => 1]));
+        $this->assertSame(202, $this->send()->status);
+        $second = $this->send(['to' => 'b@dest.test']);
+        $this->assertSame(429, $second->status, 'nothing has stored a cap yet, so the configured start applies');
+        $this->assertSame('warmup_limit', $this->errorCode($second));
+    }
+
     public function test_a_caller_cannot_supply_x_kipsend_id(): void
     {
         $res = $this->send(['headers' => ['X-Kipsend-Id' => 'x']]);

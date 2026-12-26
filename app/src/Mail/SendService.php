@@ -52,6 +52,7 @@ final class SendService
         private ?\App\Mail\Bounce\LogProcessor $processor = null,
         // Attachments are refused unless the operator turned them on.
         private bool $attachments = false,
+        private int $warmupStart = WarmUp::DEFAULT_START,
     ) {
         if ($scorer !== null && !$scorer instanceof ContentScorer) throw new \InvalidArgumentException('The scorer must implement ' . ContentScorer::class . '.');
         if ($relayTransport !== null && !$relayTransport instanceof Transport) throw new \InvalidArgumentException('The relay transport must implement ' . Transport::class . '.');
@@ -69,7 +70,7 @@ final class SendService
 
     private function assertUnderWarmupCap(int $adding): void
     {
-        $cap = WarmUp::currentCap($this->db);
+        $cap = WarmUp::currentCap($this->db, $this->warmupStart);
         if ($cap !== null && $adding > 0 && WarmUp::sentToday($this->db, time()) + $adding > $cap) {
             throw new ApiError(429, 'warmup_limit', "The server is still warming up and has reached today's sending limit of $cap. Try again tomorrow.");
         }

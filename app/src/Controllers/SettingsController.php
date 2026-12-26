@@ -1,7 +1,7 @@
 <?php // app/src/Controllers/SettingsController.php
 namespace App\Controllers;
 use App\Dashboard\{Page, SendingHealth};
-use App\Ops\{Services, WarmUp};
+use App\Ops\Services;
 use Kip\Http\Request;
 use Kip\Routing\{Auth, Post};
 
@@ -15,7 +15,7 @@ final class SettingsController
     {
         if ($denied = $this->page->guard()) return $denied;
         // The send path reads the cap the same way (WarmUp::currentCap), so the page shows the number actually enforced.
-        $h = $this->health->load(WarmUp::DEFAULT_START);
+        $h = $this->health->load($this->services->warmupStart());
         return $this->page->render('settings/index', 'settings', 'Settings', $h + [
             // Asked of the mail server, not the database; null means it could not be read.
             // The last reading rides in the page's one query; a stale one costs one postqueue call and one write, at most once a minute.
