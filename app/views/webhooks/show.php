@@ -18,19 +18,28 @@ $h = $hook;
     <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
     <button>Send Test Event</button>
   </form>
-  <form method="post" action="/webhooks/rotate/<?= (int) $h['id'] ?>">
-    <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-    <button>Make New Secret</button>
-  </form>
   <form method="post" action="/webhooks/<?= $h['active'] ? 'disable' : 'enable' ?>/<?= (int) $h['id'] ?>">
     <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
     <button><?= $h['active'] ? 'Turn Off' : 'Turn On' ?></button>
   </form>
+</div>
+<?php // No JavaScript here (CSP), so the second click is a disclosure. ?>
+<details class="ks-details">
+  <summary>Make New Secret</summary>
+  <p>Kipsend signs with the new secret at once, and your app rejects requests until you give it that secret.</p>
+  <form method="post" action="/webhooks/rotate/<?= (int) $h['id'] ?>">
+    <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+    <button>Yes, Make New Secret</button>
+  </form>
+</details>
+<details class="ks-details ks-details--danger">
+  <summary>Delete Webhook</summary>
+  <p>Nothing more is sent to this address, and its delivery history is removed. This cannot be undone.</p>
   <form method="post" action="/webhooks/delete/<?= (int) $h['id'] ?>">
     <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-    <button class="ks-link-danger">Delete Webhook</button>
+    <button class="ks-link-danger">Yes, Delete Webhook</button>
   </form>
-</div>
+</details>
 
 <section aria-labelledby="hist-h">
   <h2 id="hist-h">Recent Deliveries</h2>

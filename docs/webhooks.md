@@ -5,7 +5,7 @@ Webhooks tell your app what happened to the mail it sent. When a message is deli
 ## Set one up
 
 1. Open **Webhooks** in the dashboard (admins only) and add a URL, the events you want, and optionally one domain.
-2. Copy the signing secret. It is shown once. If you lose it or it leaks, press Make New Secret on the webhook page and put the new secret in your app straight away. Until you do, your app still accepts the old one, so anyone with a leaked copy can still forge requests. Kipsend signs with the new secret from then on (requests already being sent may still carry the old one). Deliveries your app rejects in the meantime are retried on the schedule below.
+2. Copy the signing secret. It is shown once. If you lose it or it leaks, press Make New Secret on the webhook page, confirm, and put the new secret in your app straight away. Until you do, your app still accepts the old one, so anyone with a leaked copy can still forge requests. Kipsend signs with the new secret from then on (requests already being sent may still carry the old one). Deliveries your app rejects in the meantime are retried on the schedule below.
 3. Open the webhook and press **Send Test Event**. Your app should answer with a 2xx status.
 
 The URL must start with `https://` and must point to a public address. Addresses inside a private network, loopback, link-local and other reserved ranges are refused, both when you save the webhook and again before every delivery. On a development machine you can allow `http://` by setting `KIPSEND_WEBHOOKS_ALLOW_HTTP=1`. That only relaxes the scheme; private addresses stay blocked.
