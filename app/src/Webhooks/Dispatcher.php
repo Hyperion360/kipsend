@@ -41,10 +41,13 @@ final class Dispatcher
     public function fanOut(?int $now = null): int
     {
         $stamp = gmdate('Y-m-d H:i:s', $now ?? time());
-        $events = $this->db->all('SELECT id, event, domain_id FROM webhook_events WHERE fanned_out_at IS NULL ORDER BY id LIMIT 200');
-        if ($events === []) return 0;
-        $hooks = $this->db->all('SELECT id, events, domain_id, since_event_id FROM webhooks WHERE active = 1');
-        \App\Support\Tx::run($this->db, function () use ($events, $hooks, $stamp) {
+        // The idle daemon asks once a second, so this look takes no lock.
+        if ($this->db->one('SELECT 1 FROM webhook_events WHERE fanned_out_at IS NULL LIMIT 1') === null) return 0;
+        return \App\Support\Tx::run($this->db, function () use ($stamp) {
+            // Read under the write lock: an endpoint switched off or deleted a moment ago gets nothing.
+            $events = $this->db->all('SELECT id, event, domain_id FROM webhook_events WHERE fanned_out_at IS NULL ORDER BY id LIMIT 200');
+            if ($events === []) return 0;
+            $hooks = $this->db->all('SELECT id, events, domain_id, since_event_id FROM webhooks WHERE active = 1');
             foreach ($events as $e) {
                 foreach ($hooks as $h) {
                     if ((int) $e['id'] <= (int) $h['since_event_id']) continue;
@@ -56,8 +59,8 @@ final class Dispatcher
             $ids = array_column($events, 'id');
             $in = implode(',', array_fill(0, count($ids), '?'));
             $this->db->query("UPDATE webhook_events SET fanned_out_at = ? WHERE id IN ($in)", [$stamp, ...$ids]);
+            return count($events);
         });
-        return count($events);
     }
 
     /** Queues a fresh first attempt of one event for one webhook (the test button and Redeliver). */

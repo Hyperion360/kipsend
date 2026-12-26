@@ -35,6 +35,30 @@ final class DispatcherTest extends WebhookTestCase
         $this->assertSame('93.184.216.34', $r['ip'], 'the request is pinned to the address the guard approved');
     }
 
+    /** @return array<string, array{string}> */
+    public static function changesWhileFanningOut(): array
+    {
+        return ['switched off' => ['off'], 'deleted' => ['delete']];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('changesWhileFanningOut')]
+    public function test_nothing_is_queued_for_an_endpoint_changed_just_before_the_write_lock(string $change): void
+    {
+        $h = $this->hook();
+        $this->emitDelivered();
+        $done = false;
+        // Runs when the dispatcher takes the write lock, as if the dashboard had got there first.
+        $this->db->onQuery(function (string $sql) use (&$done, $h, $change) {
+            if ($done || $sql !== 'DELETE FROM settings WHERE 0') return;
+            $done = true;
+            $change === 'off' ? $this->registry->setActive($h['id'], false) : $this->registry->delete($h['id']);
+        });
+        $this->dispatcher->fanOut(self::NOW);
+
+        $this->assertTrue($done);
+        $this->assertSame([], $this->deliveries());
+    }
+
     public function test_a_2xx_answer_is_delivered_and_not_retried(): void
     {
         $this->hook();
