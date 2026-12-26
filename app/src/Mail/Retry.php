@@ -69,7 +69,7 @@ final class Retry
         if ($m['key_revoked'] !== null) return self::no('The API key that sent this message has been revoked.');
         if ($m['key_paused'] !== null) return self::no('Sending for the API key that sent this message is paused. Resume it on the Settings screen first.');
         $cap = WarmUp::currentCap($this->db, $this->warmupStart);
-        if ($cap !== null && WarmUp::sentToday($this->db, time()) + 1 > $cap) return self::no("The warm-up limit of $cap messages for today is used up. Try again tomorrow.");
+        if (WarmUp::wouldExceed($this->db, $cap, 1, time())) return self::no("The warm-up limit of $cap messages for today is used up. Try again tomorrow.");
 
         $now = time();
         $stamp = gmdate('Y-m-d H:i:s', $now);
@@ -78,7 +78,7 @@ final class Retry
         \App\Support\Tx::beginWrite($this->db);
         try {
             // The warm-up cap again, now that sends racing us have committed.
-            if ($cap !== null && WarmUp::sentToday($this->db, $now) + 1 > $cap) {
+            if (WarmUp::wouldExceed($this->db, $cap, 1, $now)) {
                 $this->db->rollBack();
                 return self::no("The warm-up limit of $cap messages for today is used up. Try again tomorrow.");
             }
@@ -101,7 +101,7 @@ final class Retry
             throw $t;
         }
         try {
-            $this->sendmail->deliver('bounce+' . $m['public_id'] . '@' . $m['bounce_domain'], [$to], (string) $m['raw_message']);
+            $this->sendmail->deliver(MessageId::bounceAddress($m['public_id'], $m['bounce_domain']), [$to], (string) $m['raw_message']);
         } catch (\Throwable $e) {
             $this->db->query("UPDATE messages SET status = 'failed', detail = ?, updated_at = ? WHERE id = ?", [mb_strcut(mb_scrub($e->getMessage(), 'UTF-8'), 0, 300, 'UTF-8'), $stamp, $m['id']]);
             // Give the slot back only for an older message. One created today has just dropped out of

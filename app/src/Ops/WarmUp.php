@@ -54,6 +54,12 @@ final class WarmUp
         return (int) $row['n'];
     }
 
+    /** Whether $adding more messages would pass today's cap. Null means warm-up is off. */
+    public static function wouldExceed(Database $db, ?int $cap, int $adding, int $now): bool
+    {
+        return $cap !== null && $adding > 0 && self::sentToday($db, $now) + $adding > $cap;
+    }
+
     /**
      * A retry is one more send today, but the message keeps the day it arrived, so
      * sentToday() would not see it. $by is -1 to give back a slot nothing used.

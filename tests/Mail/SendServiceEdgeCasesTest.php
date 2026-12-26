@@ -429,6 +429,18 @@ final class SendServiceEdgeCasesTest extends TestCase
         $this->assertCount(2, $out['messages']);
     }
 
+    public function test_a_send_that_adds_nothing_is_not_refused_at_the_warm_up_cap(): void
+    {
+        (new Settings($this->db))->set('warmup_cap', '1');
+        $this->suppressions->addPermanent('gone@dest.test', 'hard_bounce', 'test');
+        $this->suppressions->addPermanent('left@dest.test', 'hard_bounce', 'test');
+        $svc = $this->service(hourlyCap: 99);
+        $svc->send($this->key(), $this->mail(['to' => 'a@dest.test']));
+        // Two addresses: one suppressed address alone is refused for its own reason.
+        $out = $svc->send($this->key(), $this->mail(['to' => ['gone@dest.test', 'left@dest.test']]));
+        $this->assertSame(['suppressed', 'suppressed'], array_column($out['messages'], 'status'));
+    }
+
     public function test_the_warm_up_cap_is_shared_across_keys(): void
     {
         (new Settings($this->db))->set('warmup_cap', '2');

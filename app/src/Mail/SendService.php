@@ -71,7 +71,7 @@ final class SendService
     private function assertUnderWarmupCap(int $adding): void
     {
         $cap = WarmUp::currentCap($this->db, $this->warmupStart);
-        if ($cap !== null && $adding > 0 && WarmUp::sentToday($this->db, time()) + $adding > $cap) {
+        if (WarmUp::wouldExceed($this->db, $cap, $adding, time())) {
             throw new ApiError(429, 'warmup_limit', "The server is still warming up and has reached today's sending limit of $cap. Try again tomorrow.");
         }
     }
@@ -194,7 +194,7 @@ final class SendService
                       + ($attachments !== [] ? ['attachments' => $attachments] : []);
                     $raw = MessageBuilder::build($input);
                     // Only the input is kept: holding every recipient's built message multiplies the memory by the batch.
-                    $queued[$pid] = [$to, 'bounce+' . $pid . '@' . $domain['bounce_domain'], $input];
+                    $queued[$pid] = [$to, MessageId::bounceAddress($pid, $domain['bounce_domain']), $input];
                 }
                 $this->db->query(
                     'INSERT INTO messages (public_id, domain_id, api_key_id, message_id, from_email, to_email, subject, status, detail, size, created_at, updated_at, raw_message, spam_score, spam_rating, spam_categories)

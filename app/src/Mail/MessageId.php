@@ -16,4 +16,10 @@ final class MessageId
     {
         return 'msg_' . bin2hex($raw);
     }
+
+    /** The envelope sender of a message, so a bounce comes back naming it. */
+    public static function bounceAddress(string $publicId, string $bounceDomain): string
+    {
+        return 'bounce+' . $publicId . '@' . $bounceDomain;
+    }
 }

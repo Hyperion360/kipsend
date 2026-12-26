@@ -52,7 +52,7 @@ final class AcsTransport implements Transport
             throw new \RuntimeException('Azure Communication Services refused the message (HTTP ' . $resp['status'] . '): ' . self::errorSlice($resp['body']));
         }
         $id = is_array($decoded = json_decode($resp['body'], true)) ? ($decoded['id'] ?? null) : null;
-        if (is_string($id) && $id !== '' && strlen($id) <= 128 && preg_match('/^[A-Za-z0-9._-]+$/D', $id) === 1) {
+        if (AcsEventMapper::isMessageId($id)) {
             return $id;
         }
         return (string) ($meta['operation_id'] ?? '');

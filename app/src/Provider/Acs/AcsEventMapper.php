@@ -10,6 +10,12 @@ final class AcsEventMapper
 {
     private const REPORT = 'Microsoft.Communication.EmailDeliveryReportReceived';
 
+    /** Whether a value is an id ACS could have given a message. */
+    public static function isMessageId(mixed $id): bool
+    {
+        return is_string($id) && preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $id) === 1;
+    }
+
     /** @return list<array<string,mixed>> */
     public static function map(array $event): array
     {
@@ -17,7 +23,7 @@ final class AcsEventMapper
         $data = $event['data'] ?? null;
         if (!is_array($data)) return [];
         $messageId = $data['messageId'] ?? null;
-        if (!is_string($messageId) || preg_match('/^[A-Za-z0-9._-]{1,128}$/D', $messageId) !== 1) return [];
+        if (!self::isMessageId($messageId)) return [];
         $recipient = $data['recipient'] ?? null;
         if (!is_string($recipient)) return [];
         $recipient = strtolower(trim($recipient));
