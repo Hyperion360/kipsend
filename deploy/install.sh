@@ -77,7 +77,14 @@ if grep -q '"name": "phpunit/phpunit"' "$SRC/vendor/composer/installed.json" 2>/
     die "vendor/ in $SRC holds development packages. Build a release with deploy/bin/build-release (it installs without them)."
 fi
 
-ENV_SRC=${KIPSEND_ENV_FILE:-$DEPLOY/env}
+# Settings to install: the file KIPSEND_ENV_FILE names, else deploy/env beside this code,
+# else (an update from a tarball, which never carries one) the settings already installed.
+env_source() {
+    if [[ -n ${KIPSEND_ENV_FILE:-} ]]; then echo "$KIPSEND_ENV_FILE"
+    elif [[ -f $DEPLOY/env || ! -f $ENV_DEST ]]; then echo "$DEPLOY/env"
+    else echo "$ENV_DEST"; fi
+}
+ENV_SRC=$(env_source)
 [[ -f $ENV_SRC ]] || die "$ENV_SRC not found. Copy deploy/env.example to deploy/env and fill it in."
 
 # Read one value without running the file as code.
@@ -334,8 +341,12 @@ note "PHP libraries came inside the release (vendor/); nothing is downloaded"
 
 # --- 4. Environment file -----------------------------------------------------------
 step "Installing the environment file"
-if [[ -f $ENV_DEST ]] && ! cmp -s "$ENV_SRC" "$ENV_DEST"; then cp -p "$ENV_DEST" "$ENV_DEST.kipsend-bak-$STAMP"; note "backed up $ENV_DEST"; fi
-install -m 0640 -o root -g kipsend "$ENV_SRC" "$ENV_DEST"
+if [[ $ENV_SRC -ef $ENV_DEST ]]; then
+    note "keeping the settings in $ENV_DEST"
+else
+    if [[ -f $ENV_DEST ]] && ! cmp -s "$ENV_SRC" "$ENV_DEST"; then cp -p "$ENV_DEST" "$ENV_DEST.kipsend-bak-$STAMP"; note "backed up $ENV_DEST"; fi
+    install -m 0640 -o root -g kipsend "$ENV_SRC" "$ENV_DEST"
+fi
 
 # --- 5. Helper programs --------------------------------------------------------------
 step "Installing helper programs"

@@ -732,6 +732,29 @@ final class DeployTest extends TestCase
         rmdir($dir);
     }
 
+    /** `install.sh --release` on a running server has no deploy/env: it keeps the installed settings. */
+    public function testAnUpdateFromATarballKeepsTheInstalledSettings(): void
+    {
+        $dir = $this->scratch();
+        mkdir("$dir/with");
+        mkdir("$dir/without");
+        touch("$dir/with/env");
+        touch("$dir/installed");
+        $pick = fn (string $deploy, string $installed, string $given = ''): string => $this->bash('set -euo pipefail; DEPLOY=' . escapeshellarg($deploy)
+            . '; ENV_DEST=' . escapeshellarg($installed) . '; KIPSEND_ENV_FILE=' . escapeshellarg($given) . "\n" . $this->shellFunction('env_source') . 'env_source');
+        $this->assertSame("$dir/with/env\n", $pick("$dir/with", "$dir/installed"));
+        $this->assertSame("$dir/installed\n", $pick("$dir/without", "$dir/installed"));
+        $this->assertSame("$dir/without/env\n", $pick("$dir/without", "$dir/absent"), 'a first install names the file to create');
+        $this->assertSame("/given\n", $pick("$dir/with", "$dir/installed", '/given'));
+
+        $this->assertSame(1, preg_match('/^# --- 4\..*?(?=^# --- 5\.)/ms', $this->read('deploy/install.sh'), $m), 'step 4 not found');
+        $write = fn (string $src): string => $this->bash('set -euo pipefail; step() { :; }; note() { :; }; cp() { echo CP; }; install() { echo "INSTALL $*"; }; STAMP=1' . "\n"
+            . 'ENV_SRC=' . escapeshellarg($src) . '; ENV_DEST=' . escapeshellarg("$dir/installed") . "\n" . $m[0]);
+        $this->assertSame('', $write("$dir/installed"), 'install refuses to copy a file onto itself');
+        $this->assertStringContainsString('INSTALL -m 0640 -o root -g kipsend', $write("$dir/with/env"));
+        $this->remove($dir);
+    }
+
     /** Pulls one column-0 shell function out of a deploy script. */
     private function shellFunction(string $name, string $file = 'deploy/install.sh'): string
     {

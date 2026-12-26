@@ -367,7 +367,9 @@ sudo KIPSEND_CONFIRM=yes ./install.sh --release ~/kipsend-<version>.tar.gz   # a
 ```
 
 Build a new release on your machine, copy it over, unpack it and run the script from
-inside it (or pass `--release`). The script copies the new code and libraries over
+inside it (or pass `--release`). The update keeps the settings in `/etc/kipsend/env`. To
+change them, put a `deploy/env` in the unpacked release or name a file in
+`KIPSEND_ENV_FILE`. The script copies the new code and libraries over
 `/opt/kipsend`, writes the configs and runs the database migrations. Services that were
 enabled stay enabled. If they were running, it then checks the nginx config, reloads nginx
 and Postfix, and restarts PHP-FPM, `kipsend-logd` and `kipsend-webhooks`, so there is
