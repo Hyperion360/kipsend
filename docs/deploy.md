@@ -157,8 +157,8 @@ figures as hints.
    libraries to `/opt/kipsend`, writes the configs, and runs the database migrations. It
    starts nothing. Running it again is safe; changed files are saved next to the originals
    with a `.kipsend-bak-` suffix first. Anything you added to `/etc/postfix/main.cf` by hand
-   is replaced, except the SES relay settings, and the script says when it removes a
-   `relayhost`. If you would rather keep the tarball packed, run
+   is replaced, except the SES relay settings while `KIPSEND_PROVIDER` is `ses`, and the
+   script says when it removes a `relayhost`. If you would rather keep the tarball packed, run
    any copy of `install.sh` with `--release /path/to/kipsend-<version>.tar.gz` and it
    unpacks the tarball itself. It refuses a `vendor/` folder that holds development
    packages, and stops on any system other than Ubuntu 24.04.
@@ -564,8 +564,10 @@ then `systemctl start kipsend-apply`, and read `/etc/postfix/kipsend-senders`.
 
 Say these out loud to yourself before relying on the setup:
 
-- Running the signer as `kipsend` through a systemd drop-in and the Postfix-to-signer socket
-  permissions were written from the packages' documented behavior, not run on a live
-  server. `verify.sh` checks the socket owner, its mode and that Postfix can open it.
-- None of these files were run against a real server before you read this. Treat the first
-  install as a rehearsal: use a throwaway server, read each failure, and fix the template.
+- The installer and `verify.sh` were run on a throwaway Ubuntu 24.04 machine with no public
+  address. Certificates, public DNS and delivery to real mailbox providers were not tried.
+  Treat your first install as a rehearsal: use a throwaway server, read each failure, and
+  fix the template.
+- The mail host's own name takes no mail. Only the bounce domains do on port 25, so
+  `postmaster@` and `abuse@` at `mail.example.com` are refused with "Relay access denied".
+  Publish those addresses on a domain whose mail you read.
