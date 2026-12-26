@@ -156,7 +156,9 @@ figures as hints.
    It installs packages, creates the `kipsend` user and folders, copies the app and its
    libraries to `/opt/kipsend`, writes the configs, and runs the database migrations. It
    starts nothing. Running it again is safe; changed files are saved next to the originals
-   with a `.kipsend-bak-` suffix first. If you would rather keep the tarball packed, run
+   with a `.kipsend-bak-` suffix first. Anything you added to `/etc/postfix/main.cf` by hand
+   is replaced, except the SES relay settings, and the script says when it removes a
+   `relayhost`. If you would rather keep the tarball packed, run
    any copy of `install.sh` with `--release /path/to/kipsend-<version>.tar.gz` and it
    unpacks the tarball itself. It refuses a `vendor/` folder that holds development
    packages, and stops on any system other than Ubuntu 24.04.

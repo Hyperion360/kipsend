@@ -362,6 +362,23 @@ final class DeployTest extends TestCase
         $this->assertSame($template, $this->mainCfAfterRerun("KIPSEND_PROVIDER=ses\n", '', 'smtp_tls_security_level = may'));
     }
 
+    /** A smarthost set by hand is not ours to keep, but mail must not change route without a word. */
+    public function testTheInstallerSaysWhenItRemovesASmarthost(): void
+    {
+        $run = fn(string $kept, string $relayhost): string => $this->bash('set -euo pipefail; STAMP=1; note() { printf "%s\\n" "$*"; }; '
+            . 'postconf() { printf %s ' . escapeshellarg($relayhost) . '; }' . "\n"
+            . $this->shellFunction('note_dropped_relay') . 'note_dropped_relay ' . escapeshellarg($kept));
+        $said = $run('', '[smtp.isp.example]:587');
+        $this->assertStringContainsString('[smtp.isp.example]:587', $said);
+        $this->assertStringContainsString('/etc/postfix/main.cf.kipsend-bak-1.bak', $said);
+        $this->assertSame('', $run('', ''));
+        $this->assertSame('', $run('relayhost = [smtp.isp.example]:587', '[smtp.isp.example]:587'));
+        $this->assertMatchesRegularExpression(
+            '~^note_dropped_relay "\$RELAY_LINES"\n(?:.*\n)*?render "\$DEPLOY/postfix/main\.cf" ~m',
+            $this->read('deploy/install.sh'),
+        );
+    }
+
     public function testTheInstallerHandsTheRelayLinesToTheMainCfItWrites(): void
     {
         $install = $this->read('deploy/install.sh');

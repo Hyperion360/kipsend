@@ -201,6 +201,15 @@ relay_lines() {
         smtp_tls_security_level smtp_tls_note_starttls_offer 2>/dev/null || true
 }
 
+# The rewrite removes a smarthost that relay_lines did not keep. Say so, because mail starts
+# leaving from this server's own address.
+note_dropped_relay() { # note_dropped_relay KEPT_LINES
+    local host
+    host=$(postconf -h relayhost 2>/dev/null || true)
+    [[ -z $1 && -n $host ]] || return 0
+    note "removing relayhost = $host, so Postfix will deliver directly. The old settings are in /etc/postfix/main.cf.kipsend-bak-$STAMP.bak"
+}
+
 # Installers before this one kept copies without .bak, and logrotate reads those too: the
 # repeated log paths make it stop with an error.
 retire_old_backups() { # retire_old_backups DIR
@@ -421,6 +430,7 @@ runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && p
 step "Configuring Postfix"
 RELAY_LINES=$(relay_lines)
 [[ -z $RELAY_LINES ]] || note "keeping the SES relay settings already in main.cf"
+note_dropped_relay "$RELAY_LINES"
 render "$DEPLOY/postfix/main.cf" /etc/postfix/main.cf 0644 root:root "$RELAY_LINES"
 # The provider slow-down limits live in main.cf and were just overwritten. Forget that
 # they were applied, so the helper below adds them again.
