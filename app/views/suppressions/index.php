@@ -67,7 +67,7 @@ $this->layout('layout');
     <form method="post" action="/suppressions/import" enctype="multipart/form-data" class="ks-form">
       <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
       <label>CSV file <input type="file" name="csv" accept=".csv,text/csv" required aria-describedby="imp-help"></label>
-      <p id="imp-help" class="muted">One address per line, or a file with a header row that has an <code>email</code> column (the download from this page works). Up to <?= (int) $maxImportKb ?> KB. Bad lines are skipped and reported.</p>
+      <p id="imp-help" class="muted">One address per line, or a file with a header row that has an <code>email</code> column (the download from this page works). Up to <?= (int) $maxImportMb ?> MB. Bad lines are skipped and reported.</p>
       <button>Import Addresses</button>
     </form>
   </section>

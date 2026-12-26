@@ -25,7 +25,7 @@ final class SuppressionsController
             'q' => $q, 'rows' => $r['rows'], 'now' => gmdate('Y-m-d H:i:s'),
             'newer' => $page > 1 ? '/suppressions?' . http_build_query($keep + ['page' => $page - 1]) : null,
             'older' => $r['more'] ? '/suppressions?' . http_build_query($keep + ['page' => $page + 1]) : null,
-            'maxImportKb' => intdiv(SuppressionList::MAX_IMPORT_BYTES, 1000),
+            'maxImportMb' => intdiv(SuppressionList::MAX_IMPORT_BYTES, 1_000_000),
         ]);
     }
 
@@ -71,11 +71,14 @@ final class SuppressionsController
     {
         if ($denied = $this->page->guard()) return $denied;
         $file = $this->request->file('csv');
-        if ($file === null) {
+        // PHP drops a file over upload_max_filesize before this runs, and leaves only the error code.
+        $upload = $this->request->files['csv'] ?? null;
+        $refused = is_array($upload) && in_array($upload['error'] ?? null, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true);
+        if ($file === null && !$refused) {
             return $this->page->back('/suppressions', 'error', 'Choose a CSV file to import.');
         }
-        if ((int) ($file['size'] ?? 0) > SuppressionList::MAX_IMPORT_BYTES) {
-            return $this->page->back('/suppressions', 'error', 'That file is too large. The limit is ' . intdiv(SuppressionList::MAX_IMPORT_BYTES, 1000) . ' KB.');
+        if ($file === null || (int) ($file['size'] ?? 0) > SuppressionList::MAX_IMPORT_BYTES) {
+            return $this->page->back('/suppressions', 'error', 'That file is too large. The limit is ' . intdiv(SuppressionList::MAX_IMPORT_BYTES, 1_000_000) . ' MB.');
         }
         $text = (string) file_get_contents((string) $file['tmp_name'], false, null, 0, SuppressionList::MAX_IMPORT_BYTES);
         $r = $this->list->import($text);

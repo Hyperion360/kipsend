@@ -83,4 +83,20 @@ final class UiCopyTest extends DashboardTestCase
         $body = $this->ok($this->admin->get('/settings'));
         $this->assertStringContainsString('Everything here is read-only except Resume and Run All Checks.', $body);
     }
+
+    public function test_the_import_limit_is_given_in_megabytes(): void
+    {
+        $this->assertStringContainsString('Up to 2 MB.', $this->ok($this->admin->get('/suppressions')));
+    }
+
+    public function test_a_file_the_server_refused_for_its_size_is_called_too_large(): void
+    {
+        foreach ([UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE] as $error) {
+            $file = ['name' => 'x.csv', 'type' => '', 'tmp_name' => '', 'error' => $error, 'size' => 0];
+            $this->assertSame(302, $this->admin->postWithFile('/suppressions/import', [], 'csv', $file)->status);
+            $body = $this->ok($this->admin->get('/suppressions'));
+            $this->assertStringContainsString('That file is too large. The limit is 2 MB.', $body);
+            $this->assertStringNotContainsString('Choose a CSV file to import.', $body);
+        }
+    }
 }
