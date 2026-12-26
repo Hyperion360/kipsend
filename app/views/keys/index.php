@@ -50,11 +50,15 @@ $this->layout('layout');
         <td><?= $k['last_used_at'] === null ? '<span class="muted">Never</span>' : $this->e($k['last_used_at']) ?></td>
         <td><?php if ($revoked): ?><span class="ks-badge ks-badge--bad">Revoked</span> <small class="muted"><?= $this->e($k['revoked_at']) ?></small><?php else: ?><span class="ks-badge ks-badge--ok">Active</span><?php endif; ?></td>
         <td>
-          <?php if (!$revoked): ?>
-          <form method="post" action="/keys/revoke/<?= (int) $k['id'] ?>">
-            <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-            <button class="ks-link-danger" aria-label="Revoke <?= $this->e($k['n']) ?>">Revoke</button>
-          </form>
+          <?php if (!$revoked): // No JavaScript here (CSP), so the second click is a disclosure. ?>
+          <details class="ks-details ks-details--danger">
+            <summary>Revoke<span class="ks-sr"> <?= $this->e($k['n']) ?></span></summary>
+            <p>The app using this key stops sending at once. This cannot be undone.</p>
+            <form method="post" action="/keys/revoke/<?= (int) $k['id'] ?>">
+              <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
+              <button class="ks-link-danger">Yes, Revoke<span class="ks-sr"> <?= $this->e($k['n']) ?></span></button>
+            </form>
+          </details>
           <?php endif; ?>
         </td>
       </tr>
