@@ -63,20 +63,28 @@ final class Blocklists
 
     /**
      * @param bool $onlyListed re-check just the lists that currently list us (the hourly job)
+     * @param ?int $until start no lookup from this clock time on; lists left out are not in the result
      * @return array<string, array{status:string,code:?string,reason:?string}> keyed by display zone; status is listed, clear or unknown
      */
-    public function check(bool $onlyListed = false): array
+    public function check(bool $onlyListed = false, ?int $until = null): array
     {
         if ($this->serverIp === '') throw new \RuntimeException('server_ip is not set, so there is no address to look up');
         $reversed = self::reverseIp($this->serverIp);
         $listedNow = array_column($this->db->all('SELECT zone FROM blocklist_checks WHERE listed = 1'), 'zone');
+        $zones = $this->queryZones();
+        // Longest unasked first (never asked sorts before any time), so a cut-short run does not leave the same ones behind.
+        $asked = array_column($this->db->all('SELECT zone, checked_at FROM blocklist_checks'), 'checked_at', 'zone');
+        uksort($zones, fn (string $a, string $b): int => ($asked[$a] ?? '') <=> ($asked[$b] ?? ''));
         $out = [];
-        foreach ($this->queryZones() as $display => $query) {
+        foreach ($zones as $display => $query) {
             if ($onlyListed && !in_array($display, $listedNow, true)) continue;
+            if ($until !== null && ($this->clock)() >= $until) break;
             $out[$display] = $this->one($display, $reversed . '.' . $query);
         }
         return $out;
     }
+
+    public function zoneCount(): int { return count($this->queryZones()); }
 
     /** @return array<string,string> display name => zone to query (the key never leaves this map) */
     private function queryZones(): array

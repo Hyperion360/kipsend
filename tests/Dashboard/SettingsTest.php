@@ -152,4 +152,32 @@ final class SettingsTest extends DashboardTestCase
         $this->admin->postWithToken('/settings/checks');
         $this->assertSame(['a.slow.test', 'b.slow.test', 'example.com', 'newsletter.test'], $checked());
     }
+
+    public function test_run_all_checks_stops_asking_blocklists_before_the_web_request_would_time_out(): void
+    {
+        // Each list takes 30 seconds to answer on the fake clock.
+        $now = 1_800_000_000;
+        $asked = [];
+        $inner = (new \App\Tests\Dns\FakeZone())->resolver();
+        $slow = new \App\Dns\Resolver(function (string $name, string $type) use (&$now, &$asked, $inner): array {
+            if (str_ends_with($name, '.slow.test') && $type === 'A') {
+                $now += 30;
+                $asked[] = substr($name, strlen('10.2.0.192.'));
+            }
+            return $inner->query($name, $type);
+        });
+        $this->useServices(
+            ['blocklist_zones' => ['one.slow.test', 'two.slow.test', 'three.slow.test']],
+            ['resolver' => $slow, 'clock' => function () use (&$now) { return $now; }],
+        );
+
+        $this->admin->postWithToken('/settings/checks');
+        $body = $this->ok($this->admin->get('/settings'));
+        $this->assertStringContainsString('2 not checked, out of time', $body);
+        $this->assertSame(['one.slow.test'], $asked);
+
+        // The next press starts with a list that has not been asked yet.
+        $this->admin->postWithToken('/settings/checks');
+        $this->assertSame(['one.slow.test', 'two.slow.test'], $asked);
+    }
 }

@@ -53,9 +53,9 @@ final class SettingsController
         $lines = [];
         $failed = false;
         // nginx and php-fpm give a web request 60 seconds, and a domain whose name server is dead takes about 20.
-        // Domain checks run last and stop starting in time to answer; cron has no limit.
+        // Blocklist lookups and domain checks stop starting in time to answer; cron has no limit.
         $until = $this->services->deadline(25);
-        foreach (['server_checks' => $jobs['sixhourly']['server_checks'], 'blocklist_check' => $jobs['daily']['blocklist_check'], 'domain_checks' => fn() => $jobs['sixhourly']['domain_checks']($until)] as $name => $job) {
+        foreach (['server_checks' => $jobs['sixhourly']['server_checks'], 'blocklist_check' => fn() => $jobs['daily']['blocklist_check']($until), 'domain_checks' => fn() => $jobs['sixhourly']['domain_checks']($until)] as $name => $job) {
             try {
                 $lines[] = str_replace('_', ' ', $name) . ': ' . $job();
             } catch (\Throwable $e) {

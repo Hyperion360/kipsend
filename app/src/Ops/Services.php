@@ -195,7 +195,7 @@ final class Services
                 'server_checks' => fn() => $this->serverChecks(),
             ],
             'daily' => [
-                'blocklist_check' => fn() => $this->blocklistCheck(),
+                'blocklist_check' => fn(?int $until = null) => $this->blocklistCheck($until),
                 'postmaster_google' => fn() => $this->googlePostmaster()->run(),
                 'postmaster_snds' => fn() => $this->snds()->run(),
                 'warmup_advance' => fn() => $this->warmUp()->advance()['detail'],
@@ -235,12 +235,14 @@ final class Services
         return count($this->blocklists()->check(true)) . ' listed zones rechecked';
     }
 
-    private function blocklistCheck(): string
+    private function blocklistCheck(?int $until = null): string
     {
         if (($this->k['server_ip'] ?? '') === '') return 'skipped, server_ip not set';
-        $r = $this->blocklists()->check();
+        $r = $this->blocklists()->check(false, $until);
         $n = array_count_values(array_column($r, 'status'));
+        $left = $this->blocklists()->zoneCount() - count($r);
         return ($n['listed'] ?? 0) . ' listed, ' . ($n['clear'] ?? 0) . ' clear, ' . ($n['unknown'] ?? 0) . ' unknown'
+            . ($left > 0 ? ", $left not checked, out of time" : '')
             . ($this->blocklists()->usesSpamhaus() ? '' : ', Spamhaus skipped (no key)');
     }
 
