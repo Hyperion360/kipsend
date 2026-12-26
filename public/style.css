@@ -154,8 +154,14 @@ main.wide .ks-panel p, main.wide > .ks-details p { max-width: 42rem; }
 
 .ks-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 1rem; margin: 0; }
 .ks-stats--wide { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+/* On a desktop all five figures share one row, and wrap only when a large number needs the room. */
+@media (min-width: 64rem) {
+  .ks-stats:not(.ks-stats--wide) { display: flex; flex-wrap: wrap; }
+  .ks-stats:not(.ks-stats--wide) > div { flex: 1 0 5rem; }
+}
 .ks-stats dt { font-size: .8rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .ks-stats dt small { text-transform: none; letter-spacing: 0; }
+.ks-stats:not(.ks-stats--wide) dd { white-space: nowrap; }
 .ks-stats dd { margin: .15rem 0 0; font-family: var(--ks-serif); font-size: 1.9rem; font-variant-numeric: tabular-nums; }
 
 .ks-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem 1.5rem; margin: 0; }
