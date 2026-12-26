@@ -3,6 +3,7 @@ use App\Dashboard\Fmt;
 $this->layout('layout');
 $h = $hook;
 ?>
+<p class="ks-crumb"><a href="/webhooks">Webhooks</a> / <span>Webhook</span></p>
 <h1>Webhook</h1>
 <p class="ks-lede"><code><?= $this->e($h['url']) ?></code></p>
 
@@ -76,4 +77,3 @@ $h = $hook;
   </div>
   <?php endif; ?>
 </section>
-<p><a href="/webhooks">Back to webhooks</a></p>

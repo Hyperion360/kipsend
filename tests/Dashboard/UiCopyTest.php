@@ -114,4 +114,12 @@ final class UiCopyTest extends DashboardTestCase
         $this->assertStringContainsString('No more sources.', $past);
         $this->assertStringContainsString($link, $past);
     }
+
+    public function test_a_webhook_page_has_its_way_back_at_the_top(): void
+    {
+        $this->db->query("INSERT INTO webhooks (url, secret, events, active, since_event_id, created_at) VALUES ('https://hooks.example.net/x','whsec_x','message.bounced',1,0,'2026-11-01 00:00:00')");
+        $body = $this->ok($this->admin->get('/webhooks/show/' . (int) $this->db->lastInsertId()));
+        $this->assertMatchesRegularExpression('~<p class="ks-crumb"><a href="/webhooks">Webhooks</a> / <span>Webhook</span></p>\s*<h1>~', $body);
+        $this->assertStringNotContainsString('Back to webhooks', $body);
+    }
 }
