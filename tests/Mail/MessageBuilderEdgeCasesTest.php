@@ -46,4 +46,42 @@ final class MessageBuilderEdgeCasesTest extends TestCase
         $m['subject'] = str_repeat("\u{00e9}", 600);
         $this->assertStringContainsString('Subject: =?UTF-8?B?', MessageBuilder::build($m));
     }
+
+    private function unsubscribable(): array
+    {
+        return $this->message('x') + ['unsubscribe' => ['url' => 'https://mail.example.com/u/token', 'mailto' => 'unsubscribe@example.com']];
+    }
+
+    public function test_long_non_ascii_text_still_builds_with_one_click_unsubscribe(): void
+    {
+        $m = $this->unsubscribable();
+        $m['subject'] = str_repeat("\u{00e9}", 100);
+        $m['from_name'] = str_repeat("\u{00fc}", 60);
+        $out = MessageBuilder::build($m);
+        $this->assertStringContainsString("Subject: =?UTF-8?B?", $out);
+        $this->assertStringContainsString('List-Unsubscribe-Post: List-Unsubscribe=One-Click', $out);
+    }
+
+    /** @return iterable<string,array{string,mixed}> */
+    public static function injections(): iterable
+    {
+        $bad = "a\r\nBcc: x@evil.test";
+        yield 'subject' => ['subject', $bad];
+        yield 'from name' => ['from_name', $bad];
+        yield 'from address' => ['from_email', $bad];
+        yield 'to' => ['to', $bad];
+        yield 'reply to' => ['reply_to', $bad];
+        yield 'custom header' => ['headers', ['References' => $bad]];
+        yield 'unsubscribe address' => ['unsubscribe', ['url' => 'https://mail.example.com/u/t', 'mailto' => $bad]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('injections')]
+    public function test_line_breaks_are_refused_with_unsubscribe_on(string $field, mixed $value): void
+    {
+        $m = $this->unsubscribable();
+        $m[$field] = $value;
+        $this->expectException(ApiError::class);
+        $this->expectExceptionMessage('Header values cannot contain line breaks.');
+        MessageBuilder::build($m);
+    }
 }

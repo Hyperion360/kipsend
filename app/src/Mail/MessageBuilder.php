@@ -43,7 +43,8 @@ final class MessageBuilder
             $mailto = $m['unsubscribe']['mailto'] ?? null;
             $h['List-Unsubscribe'] = '<' . $m['unsubscribe']['url'] . '>' . ($mailto === null ? '' : ', <mailto:' . $mailto . '>');
             $h['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
-            foreach ($h as $v) self::guard($v);
+            // Only this line is new here: the others were checked as built, and encoded names fold with CRLF.
+            self::guard($h['List-Unsubscribe']);
         }
         // Set last and never from input, so a caller cannot override it.
         $h['Feedback-ID'] = $m['feedback_id'];
