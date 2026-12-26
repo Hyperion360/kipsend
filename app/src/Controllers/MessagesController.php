@@ -24,7 +24,7 @@ final class MessagesController
             'from' => $this->date(Input::str($this->request, 'from')),
             'until' => $this->date(Input::str($this->request, 'until')),
         ];
-        $page = max(1, min(10000, (int) Input::str($this->request, 'page')));
+        $page = Input::page($this->request);
         $result = $this->messages->page($f, $page);
         // Links that keep the filters and change only the page.
         $keep = array_filter($f, fn ($v) => $v !== '');

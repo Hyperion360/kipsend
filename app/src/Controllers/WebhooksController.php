@@ -1,6 +1,6 @@
 <?php // app/src/Controllers/WebhooksController.php
 namespace App\Controllers;
-use App\Dashboard\Page;
+use App\Dashboard\{DomainList, Page};
 use App\Webhooks\{Emitter, Registry, Screen, UrlGuard};
 use Kip\{Database, Http\Request, Http\Response};
 use Kip\Routing\{Auth, Post};
@@ -38,7 +38,7 @@ final class WebhooksController
         $domain = null;
         $domainId = $this->request->postStr('domain_id');
         if ($domainId !== '') {
-            $domain = $this->db->one('SELECT id, name FROM domains WHERE id = ?', [(int) $domainId]);
+            $domain = (new DomainList($this->db))->byId((int) $domainId);
             if ($domain === null) return $this->page->back('/webhooks', 'error', 'That domain no longer exists.');
         }
         $made = $this->registry->create($url, $events, $domain === null ? null : (int) $domain['id']);
@@ -46,7 +46,7 @@ final class WebhooksController
         $html = $this->page->render('webhooks/created', 'webhooks', 'New Webhook', [
             'id' => $made['id'], 'secret' => $made['secret'], 'url' => $url, 'events' => $events, 'domain' => $domain['name'] ?? null,
         ]);
-        return new Response($html, 200, ['Cache-Control' => 'no-store']);
+        return Page::secret($html);
     }
 
     #[Post]
@@ -61,7 +61,7 @@ final class WebhooksController
             'id' => (int) $id, 'secret' => $secret, 'url' => $row['url'],
             'events' => explode(',', $row['events']), 'domain' => $row['domain'], 'rotated' => true,
         ]);
-        return new Response($html, 200, ['Cache-Control' => 'no-store']);
+        return Page::secret($html);
     }
 
     #[Post]

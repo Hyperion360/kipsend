@@ -15,6 +15,12 @@ final class SuppressionList
 
     public function __construct(private Database $db, private Suppressions $suppressions) {}
 
+    /** Whether this can go on the list: the shape of an email address, no longer than one may be. */
+    public static function isAddress(string $email): bool
+    {
+        return strlen($email) <= 254 && filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+    }
+
     /** @return array{rows: list<array<string,mixed>>, more: bool} */
     public function page(string $q, int $page): array
     {
@@ -83,7 +89,7 @@ final class SuppressionList
             if ($n > self::MAX_IMPORT_LINES) { $rejected++; $errors[] = 'Line ' . ($i + 1) . ': over the ' . self::MAX_IMPORT_LINES . ' line limit'; continue; }
             $email = strtolower(trim((string) ($cells[$map['email']] ?? '')));
             $reason = trim((string) ($cells[$map['reason'] ?? 99] ?? '')) ?: 'manual';
-            if ($email === '' || strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            if (!self::isAddress($email)) {
                 $rejected++; $errors[] = 'Line ' . ($i + 1) . ': not an email address'; continue;
             }
             if (preg_match('/^[a-z_]{1,32}$/', $reason) !== 1) {

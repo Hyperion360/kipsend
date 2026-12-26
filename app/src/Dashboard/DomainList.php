@@ -7,6 +7,12 @@ final class DomainList
 {
     public function __construct(private Database $db) {}
 
+    /** @return ?array{id:int,name:string} the domain a form named by number, or null when it is gone */
+    public function byId(int $id): ?array
+    {
+        return $this->db->one('SELECT id, name FROM domains WHERE id = ?', [$id]);
+    }
+
     private const NAME = '/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/';
 
     /** @return list<array<string,mixed>> */

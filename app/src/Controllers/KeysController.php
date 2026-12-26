@@ -1,6 +1,6 @@
 <?php // app/src/Controllers/KeysController.php
 namespace App\Controllers;
-use App\Dashboard\{KeyList, Page};
+use App\Dashboard\{DomainList, KeyList, Page};
 use App\Mail\ApiKeys;
 use Kip\{Database, Http\Request, Http\Response};
 use Kip\Routing\{Auth, Post};
@@ -34,7 +34,7 @@ final class KeysController
         if ($refused = $this->refusePolicy($policy, $minScore)) return $refused;
         $domain = null;
         if ($domainId !== '') {
-            $domain = $this->db->one('SELECT id, name FROM domains WHERE id = ?', [(int) $domainId]);
+            $domain = (new DomainList($this->db))->byId((int) $domainId);
             if ($domain === null) return $this->page->back('/keys', 'error', 'That domain no longer exists.');
         }
         try {
@@ -47,7 +47,7 @@ final class KeysController
         $html = $this->page->render('keys/created', 'keys', 'New API Key', [
             'plain' => $plain, 'name' => $name, 'limit' => $limit, 'policy' => $policy, 'minScore' => $minScore, 'domain' => $domain['name'] ?? null,
         ]);
-        return new Response($html, 200, ['Cache-Control' => 'no-store']);
+        return Page::secret($html);
     }
 
     #[Post]

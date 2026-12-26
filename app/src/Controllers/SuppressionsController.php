@@ -18,7 +18,7 @@ final class SuppressionsController
     {
         if ($denied = $this->page->guard()) return $denied;
         $q = mb_substr(Input::str($this->request, 'q'), 0, 254);
-        $page = max(1, min(10000, (int) Input::str($this->request, 'page')));
+        $page = Input::page($this->request);
         $r = $this->list->page($q, $page);
         $keep = $q === '' ? [] : ['q' => $q];
         return $this->page->render('suppressions/index', 'suppressions', 'Suppressions', [
@@ -34,7 +34,7 @@ final class SuppressionsController
     {
         if ($denied = $this->page->guard()) return $denied;
         $email = strtolower($this->request->postStr('email'));
-        if (strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+        if (!SuppressionList::isAddress($email)) {
             return $this->page->back('/suppressions', 'error', 'That is not a valid email address, so nothing was added.');
         }
         $note = mb_substr($this->request->postStr('note'), 0, 500);

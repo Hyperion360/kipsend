@@ -34,20 +34,13 @@ switch ($cmd) {
         // DMARC, bounce MX) that will activate a domain once they pass.
         if ($a === null) { fwrite(STDERR, "usage: kipsend domain:activate <domain>\n"); exit(2); }
         $name = strtolower($a);
-        $d = $db->one('SELECT id FROM domains WHERE name = ?', [$name]);
-        if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
-        $error = kipsendRunner($db, $config)->activate((int) $d['id']);
+        $error = kipsendRunner($db, $config)->activate(kipsendDomain($db, $a)['id']);
         if ($error !== null) { fwrite(STDERR, "$error\nTo make one: kipsend dkim:generate $name\n"); exit(1); }
         echo "activated $name\n";
         break;
     case 'key:create':
         if ($a === null) { fwrite(STDERR, "usage: kipsend key:create <name> [domain] [daily-limit]\n"); exit(2); }
-        $domainId = null;
-        if ($b !== null && $b !== '') {
-            $d = $db->one('SELECT id FROM domains WHERE name = ?', [strtolower($b)]);
-            if ($d === null) { fwrite(STDERR, "no such domain: $b\n"); exit(1); }
-            $domainId = (int) $d['id'];
-        }
+        $domainId = $b !== null && $b !== '' ? kipsendDomain($db, $b)['id'] : null;
         try { $plain = (new App\Mail\ApiKeys($db))->create($a, $domainId, $c !== null ? (int) $c : App\Mail\ApiKeys::DEFAULT_DAILY_LIMIT); }
         catch (InvalidArgumentException $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
         echo $plain, "\n";
@@ -55,9 +48,8 @@ switch ($cmd) {
         break;
     case 'dkim:generate':
         if ($a === null) { fwrite(STDERR, "usage: kipsend dkim:generate <domain> [selector]\n"); exit(2); }
-        $d = $db->one('SELECT id, name FROM domains WHERE name = ?', [strtolower($a)]);
-        if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
-        try { $k = kipsendDkim($db, $config)->generate((int) $d['id'], $d['name'], $b); }
+        $d = kipsendDomain($db, $a);
+        try { $k = kipsendDkim($db, $config)->generate($d['id'], $d['name'], $b); }
         catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
         echo "Publish this TXT record (new key, pending: a domain's first key starts signing when domain:check passes it,\n"
             . "a later one when you run dkim:activate):\n\n";
@@ -67,9 +59,8 @@ switch ($cmd) {
         break;
     case 'dkim:activate':
         if ($a === null || $b === null) { fwrite(STDERR, "usage: kipsend dkim:activate <domain> <selector>\n"); exit(2); }
-        $d = $db->one('SELECT id, name FROM domains WHERE name = ?', [strtolower($a)]);
-        if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
-        try { kipsendDkim($db, $config)->activate((int) $d['id'], $b); }
+        $d = kipsendDomain($db, $a);
+        try { kipsendDkim($db, $config)->activate($d['id'], $b); }
         catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
         echo "$b is now the signing key for {$d['name']}. Run dkim:write-config, then reload the signer.\n";
         break;
@@ -120,7 +111,7 @@ switch ($cmd) {
         $rows = $db->all('SELECT zone, listed, return_code, reason, error, checked_at, first_seen_listed FROM blocklist_checks ORDER BY listed DESC, zone');
         if ($rows === []) { echo "no blocklist check has run yet: run kipsend blocklist:check\n"; break; }
         foreach ($rows as $r) {
-            $state = (int) $r['listed'] === 1 ? 'LISTED' : ($r['error'] !== null ? 'UNKNOWN' : 'clear');
+            $state = ['listed' => 'LISTED', 'unknown' => 'UNKNOWN', 'clear' => 'clear'][App\Ops\Blocklists::state($r)];
             printf("%-8s %-28s checked %s\n", $state, $r['zone'], $r['checked_at']);
             if ((int) $r['listed'] === 1) echo "         since {$r['first_seen_listed']}: {$r['reason']} (answer {$r['return_code']})\n";
             if ($r['error'] !== null) echo "         last attempt got no answer: {$r['error']}\n";
@@ -190,6 +181,14 @@ function kipsendSes(string $region): App\Provider\Ses\Setup
     if ($key === '' || $secret === '') { fwrite(STDERR, "set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY first (and AWS_SESSION_TOKEN for temporary credentials)\n"); exit(1); }
     $signer = new App\Provider\Ses\SigV4($key, $secret, getenv('AWS_SESSION_TOKEN') ?: null);
     return new App\Provider\Ses\Setup($signer, App\Provider\Https::request(...), $region);
+}
+
+/** @return array{id:int,name:string} the domain named on the command line; exits when there is none */
+function kipsendDomain(Kip\Database $db, string $name): array
+{
+    $d = $db->one('SELECT id, name FROM domains WHERE name = ?', [strtolower($name)]);
+    if ($d === null) { fwrite(STDERR, "no such domain: $name\n"); exit(1); }
+    return ['id' => (int) $d['id'], 'name' => (string) $d['name']];
 }
 
 function kipsendDkim(Kip\Database $db, array $config): App\Dns\DkimKeys

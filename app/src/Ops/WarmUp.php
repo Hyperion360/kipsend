@@ -36,9 +36,14 @@ final class WarmUp
     /** The cap in force today, or null when warm-up is off. Also used by the send path. */
     public static function currentCap(Database $db, int $default = self::DEFAULT_START): ?int
     {
-        $v = (new Settings($db))->get('warmup_cap');
-        if ($v === null) return $default;
-        return $v === self::OFF ? null : max(1, (int) $v);
+        return self::readCap((new Settings($db))->get('warmup_cap'), $default);
+    }
+
+    /** What the stored setting means, for a caller that already has it. */
+    public static function readCap(?string $stored, int $default): ?int
+    {
+        if ($stored === null) return $default;
+        return $stored === self::OFF ? null : max(1, (int) $stored);
     }
 
     /** Messages that count against today's cap. */

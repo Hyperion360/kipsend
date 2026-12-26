@@ -137,6 +137,12 @@ final class Blocklists
         return ['status' => 'unknown', 'code' => null, 'reason' => $why];
     }
 
+    /** @param array{listed:mixed,error:?string} $row a blocklist_checks row: listed, unknown (no answer) or clear */
+    public static function state(array $row): string
+    {
+        return (int) $row['listed'] === 1 ? 'listed' : ($row['error'] !== null ? 'unknown' : 'clear');
+    }
+
     private function save(string $zone, int $listed, ?string $code, ?string $reason, ?string $error, string $stamp, ?string $first): void
     {
         $this->db->query(

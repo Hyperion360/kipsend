@@ -93,8 +93,13 @@ final class Throttle
     /** @return array{level:int,clean:int} */
     private function state(string $group): array
     {
-        $raw = $this->settings->get("throttle:$group");
-        $s = $raw !== null ? json_decode($raw, true) : null;
+        return self::readState($this->settings->get("throttle:$group"));
+    }
+
+    /** @return array{level:int,clean:int} what a stored throttle:<group> setting means */
+    public static function readState(?string $stored): array
+    {
+        $s = $stored !== null ? json_decode($stored, true) : null;
         return is_array($s) ? ['level' => (int) ($s['level'] ?? 0), 'clean' => (int) ($s['clean'] ?? 0)] : ['level' => 0, 'clean' => 0];
     }
 

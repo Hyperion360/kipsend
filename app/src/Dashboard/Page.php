@@ -29,6 +29,12 @@ final class Page
         ]);
     }
 
+    /** A page that shows a secret once: the browser is told not to keep a copy. */
+    public static function secret(string $html): Response
+    {
+        return new Response($html, 200, ['Cache-Control' => 'no-store']);
+    }
+
     /** The 404 for an ID that is not there. $what is the singular of the section: domain, message, webhook. */
     public function missing(string $what): Response
     {

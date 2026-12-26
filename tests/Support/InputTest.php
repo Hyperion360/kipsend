@@ -24,6 +24,23 @@ final class InputTest extends TestCase
         yield 'null' => [null, ''];
     }
 
+    #[DataProvider('pages')]
+    public function test_a_page_number_stays_between_1_and_10000(string $sent, int $page): void
+    {
+        $this->assertSame($page, Input::page(new Request('GET', '/', ['page' => $sent], [], [])));
+    }
+
+    /** @return iterable<string,array{string,int}> */
+    public static function pages(): iterable
+    {
+        yield 'none' => ['', 1];
+        yield 'zero' => ['0', 1];
+        yield 'below zero' => ['-4', 1];
+        yield 'not a number' => ['abc', 1];
+        yield 'an ordinary one' => ['3', 3];
+        yield 'far too large' => ['99999999999999999999', 10000];
+    }
+
     public function test_a_field_that_was_not_sent_reads_as_empty(): void
     {
         $this->assertSame('', Input::str(new Request('POST', '/', [], [], []), 'name'));

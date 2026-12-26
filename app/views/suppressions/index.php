@@ -50,10 +50,7 @@ $this->layout('layout');
     </tbody>
   </table>
 </div>
-<nav class="ks-pager" aria-label="Pages">
-  <?php if ($newer): ?><a href="<?= $this->e($newer) ?>">Previous</a><?php else: ?><span aria-disabled="true">Previous</span><?php endif; ?>
-  <?php if ($older): ?><a href="<?= $this->e($older) ?>">Next</a><?php else: ?><span aria-disabled="true">Next</span><?php endif; ?>
-</nav>
+<?= $this->render('_pager', ['newer' => $newer, 'older' => $older, 'words' => ['Previous', 'Next']]) ?>
 <?php endif; ?>
 
 <div class="ks-grid">

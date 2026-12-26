@@ -11,4 +11,10 @@ final class Input
         $value = $request->input($key);
         return is_scalar($value) ? trim((string) $value) : '';
     }
+
+    /** The ?page= of a paged list, kept between 1 and 10000. */
+    public static function page(Request $request): int
+    {
+        return max(1, min(10000, (int) self::str($request, 'page')));
+    }
 }

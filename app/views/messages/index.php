@@ -48,9 +48,5 @@ $this->layout('layout');
     </tbody>
   </table>
 </div>
-<nav class="ks-pager" aria-label="Pages">
-  <?php if ($newer): ?><a href="<?= $this->e($newer) ?>">Newer</a><?php else: ?><span aria-disabled="true">Newer</span><?php endif; ?>
-  <span>Page <?= (int) $page ?></span>
-  <?php if ($older): ?><a href="<?= $this->e($older) ?>">Older</a><?php else: ?><span aria-disabled="true">Older</span><?php endif; ?>
-</nav>
+<?= $this->render('_pager', ['newer' => $newer, 'older' => $older, 'words' => ['Newer', 'Older'], 'page' => $page]) ?>
 <?php endif; ?>

@@ -92,7 +92,8 @@ $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3
   <?php else: ?>
   <ul>
     <?php foreach ($blocklists as $b): ?>
-    <li><span class="ks-badge ks-badge--<?= $b['listed'] ? 'bad' : ($b['error'] ? 'mute' : 'ok') ?>"><?= $b['listed'] ? 'Listed' : ($b['error'] ? 'Unknown' : 'Clear') ?></span>
+    <?php $state = \App\Ops\Blocklists::state($b); ?>
+    <li><span class="ks-badge ks-badge--<?= ['listed' => 'bad', 'unknown' => 'mute', 'clear' => 'ok'][$state] ?>"><?= ucfirst($state) ?></span>
       <code><?= $this->e($b['zone']) ?></code>, checked <?= $this->e($b['checked_at']) ?> UTC<?= $b['listed'] && $b['reason'] ? '. ' . $this->e($b['reason']) : '' ?><?= $b['error'] ? '. ' . $this->e($b['error']) : '' ?></li>
     <?php endforeach; ?>
   </ul>

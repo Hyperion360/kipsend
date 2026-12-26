@@ -44,7 +44,11 @@ final class Digest
         $lists = $this->db->all('SELECT zone, listed, reason, error FROM blocklist_checks ORDER BY zone');
         if ($lists === []) $lines[] = 'Not checked yet.';
         foreach ($lists as $l) {
-            $lines[] = '- ' . $l['zone'] . ': ' . ((int) $l['listed'] === 1 ? 'LISTED, ' . $l['reason'] : ($l['error'] !== null ? 'no answer (' . $l['error'] . ')' : 'clear'));
+            $lines[] = '- ' . $l['zone'] . ': ' . match (Blocklists::state($l)) {
+                'listed' => 'LISTED, ' . $l['reason'],
+                'unknown' => 'no answer (' . $l['error'] . ')',
+                default => 'clear',
+            };
         }
         if (!$this->usesSpamhaus) $lines[] = '- Spamhaus: not checked. Set spamhaus_dqs_key to include it (public resolvers are refused by that list).';
 
@@ -77,8 +81,7 @@ final class Digest
         if (empty($this->reputationOn['google'])) {
             $out[] = 'Gmail: not configured (needs the Google Postmaster Tools keys).';
         } else {
-            $rows = $this->db->all("SELECT domain, day, domain_reputation, spam_rate FROM postmaster_stats p WHERE source = 'google'
-                AND day = (SELECT MAX(day) FROM postmaster_stats WHERE source = 'google' AND domain = p.domain) ORDER BY domain");
+            $rows = $this->latestStats('google');
             if ($rows === []) $out[] = 'Gmail: no data yet.';
             foreach ($rows as $r) {
                 $out[] = '- Gmail, ' . $r['domain'] . ' (' . $r['day'] . '): reputation ' . ($r['domain_reputation'] ?? 'not rated')
@@ -88,8 +91,7 @@ final class Digest
         if (empty($this->reputationOn['snds'])) {
             $out[] = 'Microsoft: not configured (needs the SNDS key).';
         } else {
-            $rows = $this->db->all("SELECT domain, day, domain_reputation, raw FROM postmaster_stats p WHERE source = 'snds'
-                AND day = (SELECT MAX(day) FROM postmaster_stats WHERE source = 'snds' AND domain = p.domain) ORDER BY domain");
+            $rows = $this->latestStats('snds');
             if ($rows === []) $out[] = 'Microsoft: no data yet.';
             foreach ($rows as $r) {
                 $traps = (int) (json_decode($r['raw'], true)['trap hits'] ?? 0);
@@ -97,5 +99,12 @@ final class Digest
             }
         }
         return $out;
+    }
+
+    /** Each domain's newest day of figures from one provider. @return list<array<string,mixed>> */
+    private function latestStats(string $source): array
+    {
+        return $this->db->all('SELECT domain, day, domain_reputation, spam_rate, raw FROM postmaster_stats p WHERE source = ?
+            AND day = (SELECT MAX(day) FROM postmaster_stats WHERE source = ? AND domain = p.domain) ORDER BY domain', [$source, $source]);
     }
 }

@@ -68,11 +68,10 @@ final class SendingHealth
         foreach ($rows as $r) {
             switch ($r['k']) {
                 case 'set':
-                    if ($r['a'] === 'warmup_cap') $out['warmup']['cap'] = $r['b'] === WarmUp::OFF ? null : max(1, (int) $r['b']);
+                    if ($r['a'] === 'warmup_cap') $out['warmup']['cap'] = WarmUp::readCap($r['b'], $warmupStart);
                     elseif ($r['a'] === WarmUp::RETRIES) $retries = $r['c'] >= gmdate('Y-m-d 00:00:00', $now) ? (int) $r['b'] : 0;
                     elseif (str_starts_with($r['a'], 'throttle:') && isset($out['throttle'][substr($r['a'], 9)])) {
-                        $s = json_decode($r['b'], true);
-                        if (is_array($s)) $out['throttle'][substr($r['a'], 9)] = ['level' => (int) ($s['level'] ?? 0), 'clean' => (int) ($s['clean'] ?? 0)];
+                        $out['throttle'][substr($r['a'], 9)] = Throttle::readState($r['b']);
                     } elseif ($r['a'] === 'suppress_dirty') $out['suppress_dirty'] = true;
                     elseif ($r['a'] === \App\Ops\QueueSize::KEY) $out['queue_cache'] = $r['b'];
                     break;
