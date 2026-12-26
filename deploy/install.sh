@@ -385,6 +385,9 @@ install -m 0755 "$DEPLOY/bin/certbot-deploy-hook" /etc/letsencrypt/renewal-hooks
 step "Creating the databases"
 runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && php bin/kipsend warmup:status >/dev/null"
 note "migrations ran"
+# The domains port 587 may send as, written out now so the root helper can build Postfix's
+# tables from them in step 7: a server being upgraded already has domains that send.
+runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && php bin/kipsend senders:sync >/dev/null"
 
 # --- 6. Postfix ----------------------------------------------------------------------
 step "Configuring Postfix"

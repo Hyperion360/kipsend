@@ -1,7 +1,7 @@
 <?php // app/src/Ops/Services.php
 namespace App\Ops;
 use App\Dns\{CheckRunner, DkimKeys, DomainChecker, Resolver, ServerChecker};
-use App\Mail\{BounceDomains, MtaSts, Sendmail, SuppressMap, Suppressions, UnsubscribeLinks};
+use App\Mail\{BounceDomains, MtaSts, SenderDomains, Sendmail, SuppressMap, Suppressions, UnsubscribeLinks};
 use App\Ops\Postmaster\{Fetch, GooglePostmaster, Snds};
 use App\Support\Text;
 use Kip\Database;
@@ -117,6 +117,7 @@ final class Services
                 new DomainChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->provider(), $this->mtaStsMode()),
                 new ServerChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->k['probe_hosts'] ?? ServerChecker::DEFAULT_PROBES, $this->deps['probe'] ?? null, $this->provider()),
                 $this->dkim(),
+                fn() => $this->senderDomainsSync(),
             );
         });
     }
@@ -171,7 +172,19 @@ final class Services
     public function bounceDomainsSync(): string
     {
         if (($this->k['postfix_dir'] ?? '') === '') return 'skipped, postfix_dir not set';
-        $w = (new BounceDomains($this->db, (string) $this->k['postfix_dir']))->write();
+        return $this->domainsWritten((new BounceDomains($this->db, (string) $this->k['postfix_dir']))->write());
+    }
+
+    /** Rewrites the list of domains port 587 accepts, for the root helper. Run after any change to it. */
+    public function senderDomainsSync(): string
+    {
+        if (($this->k['postfix_dir'] ?? '') === '') return 'skipped, postfix_dir not set';
+        return $this->domainsWritten((new SenderDomains($this->db, (string) $this->k['postfix_dir'], !$this->provider()->isRelay()))->write());
+    }
+
+    /** @param array{count:int,skipped:int,changed:bool} $w */
+    private function domainsWritten(array $w): string
+    {
         return "{$w['count']} domains" . ($w['skipped'] > 0 ? ", {$w['skipped']} skipped as unsafe" : '') . ($w['changed'] ? ', file rewritten' : ', file unchanged');
     }
 
@@ -183,6 +196,7 @@ final class Services
                 'purge_suppressions' => fn() => $this->purgeSuppressions(),
                 'suppress_map' => fn() => $this->suppressSync(),
                 'bounce_domains' => fn() => $this->bounceDomainsSync(),
+                'sender_domains' => fn() => $this->senderDomainsSync(),
                 'purge_dns_cache' => fn() => $this->purgeDnsCache(),
                 'circuit_breaker' => fn() => $this->runBreaker(),
                 'throttle' => fn() => $this->runThrottle(),

@@ -177,6 +177,9 @@ figures as hints.
    ```
    kipsend-smtp-user add legacy-site
    ```
+
+   The login sends only as a domain you add and switch on in the next step. A test sent
+   before that is refused.
 6. Create your first domain and key, following the app's own help (`kipsend domain:add`,
    `kipsend key:create`, `kipsend dkim:generate`). Publish the DNS it prints. Run `kipsend`
    as root: it switches to the app's user and loads `/etc/kipsend/env`. Do not run
@@ -393,6 +396,10 @@ config files. After a release that changes their settings, restart those by hand
 systemctl restart opendkim dovecot unbound fail2ban
 ```
 
+Port 587 sends only as your own domains. Before you update a server where a site sends by
+SMTP, check that the domain it sends as is added and active (`kipsend domain:list`). If
+it is not, its mail is refused after the update.
+
 Before any update, take a backup (above). Migrations only move forward. To roll back, stop
 the services, restore the databases from the backup, and install the previous release
 tarball again with `--start`: without it the stopped services stay stopped.
@@ -543,6 +550,12 @@ pressing Retry, because Retry sends the message again.
 
 **Login on port 587 fails.** `doveadm auth test NAME` checks the password file. The Dovecot
 socket at `/var/spool/postfix/private/auth` must exist.
+
+**Port 587 says "This server sends only as the domains added in Kipsend".** The envelope
+sender and the `From` header must each be at a domain that is added and active, and, when
+this server signs its own mail, has an active key. See `kipsend domain:list`. A change
+reaches Postfix within seconds. To rebuild the tables by hand, run `kipsend senders:sync`,
+then `systemctl start kipsend-apply`, and read `/etc/postfix/kipsend-senders`.
 
 ## Known Gaps
 

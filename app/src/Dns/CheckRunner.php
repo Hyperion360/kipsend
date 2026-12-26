@@ -14,7 +14,8 @@ final class CheckRunner
 {
     private const GATE = ['dkim', 'spf', 'spf_bounce', 'bounce_mx'];
 
-    public function __construct(private Database $db, private DomainChecker $domains, private ServerChecker $server, private DkimKeys $keys) {}
+    /** @param ?\Closure $sendersChanged run after anything that may change which domains can send */
+    public function __construct(private Database $db, private DomainChecker $domains, private ServerChecker $server, private DkimKeys $keys, private ?\Closure $sendersChanged = null) {}
 
     /** @return array{results: list<CheckResult>, activated: bool}|null null when the domain is unknown */
     public function runDomain(string $name): ?array
@@ -30,6 +31,7 @@ final class CheckRunner
         // The key goes on before the domain does, so a failed table write leaves the domain unable to send.
         if (($activates || $domain['status'] === 'active') && in_array('dkim', $passed, true)) $this->startSigning((int) $domain['id']);
         if ($activates) $this->db->query("UPDATE domains SET status = 'active' WHERE id = ? AND status = 'pending'", [$domain['id']]);
+        $this->sendersChanged?->__invoke();
         return ['results' => $results, 'activated' => $activates];
     }
 
@@ -52,6 +54,7 @@ final class CheckRunner
         }
         $this->startSigning($domainId);
         $this->db->query("UPDATE domains SET status = 'active' WHERE id = ?", [$domainId]);
+        $this->sendersChanged?->__invoke();
         return null;
     }
 

@@ -82,7 +82,7 @@ final class CronTest extends OpsTestCase
     public function test_every_real_task_lists_its_jobs(): void
     {
         $t = $this->services()->tasks();
-        $this->assertSame(['purge_suppressions', 'suppress_map', 'bounce_domains', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck', 'reconcile_queued', 'purge_idempotency'], array_keys($t['hourly']));
+        $this->assertSame(['purge_suppressions', 'suppress_map', 'bounce_domains', 'sender_domains', 'purge_dns_cache', 'circuit_breaker', 'throttle', 'blocklist_recheck', 'reconcile_queued', 'purge_idempotency'], array_keys($t['hourly']));
         $this->assertSame(['domain_checks', 'server_checks'], array_keys($t['sixhourly']));
         $this->assertSame(['blocklist_check', 'postmaster_google', 'postmaster_snds', 'warmup_advance', 'retention', 'database_maintenance', 'digest'], array_keys($t['daily']));
     }
@@ -107,15 +107,15 @@ final class CronTest extends OpsTestCase
         $this->assertContains('PRAGMA optimize', $seen);
     }
 
-    public function test_the_hourly_task_runs_all_nine_jobs_even_when_one_table_is_gone(): void
+    public function test_the_hourly_task_runs_all_ten_jobs_even_when_one_table_is_gone(): void
     {
         $this->db->query('DROP TABLE dns_cache');
         $svc = $this->services();
         $code = (new Cron($svc->tasks(), $svc->alerts(), function (string $l): void { $this->log[] = $l; }))->run('hourly');
         $this->assertSame(1, $code);
-        $this->assertCount(9, $this->log);
-        $this->assertStringContainsString('hourly purge_dns_cache failed', $this->log[3]);
-        $this->assertStringContainsString('hourly blocklist_recheck ok', $this->log[6]);
+        $this->assertCount(10, $this->log);
+        $this->assertStringContainsString('hourly purge_dns_cache failed', $this->log[4]);
+        $this->assertStringContainsString('hourly blocklist_recheck ok', $this->log[7]);
     }
 
     public function test_the_daily_task_runs_every_job_and_sends_the_digest(): void

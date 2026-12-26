@@ -10,6 +10,7 @@
 //   kipsend domain:check <domain>
 //   kipsend server:check
 //   kipsend suppress:sync   (rewrite the Postfix suppression table; runs postmap only if postmap_bin is set)
+//   kipsend senders:sync   (rewrite the list of domains port 587 accepts)
 //   kipsend resume domain|key <name>
 //   kipsend warmup:status | warmup:set <n> | warmup:off
 //   kipsend blocklist:status | blocklist:check   (runbook: docs/blocklist-runbook.md)
@@ -62,6 +63,7 @@ switch ($cmd) {
         $d = kipsendDomain($db, $a);
         try { kipsendDkim($db, $config)->activate($d['id'], $b); }
         catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
+        (new App\Ops\Services($db, $config))->senderDomainsSync();
         echo "$b is now the signing key for {$d['name']}. Run dkim:write-config, then reload the signer.\n";
         break;
     case 'dkim:write-config':
@@ -128,6 +130,10 @@ switch ($cmd) {
         try { echo (new App\Ops\Services($db, $config))->suppressSync(), "\n"; }
         catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
         break;
+    case 'senders:sync':
+        try { echo (new App\Ops\Services($db, $config))->senderDomainsSync(), "\n"; }
+        catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
+        break;
     case 'ses:setup':
         $options = ['topic' => 'kipsend-events', 'config-set' => 'kipsend'];
         $words = [];
@@ -169,7 +175,7 @@ switch ($cmd) {
         echo "The running app confirms it by itself; check the subscription in the SNS console.\n";
         break;
     default:
-        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, suppress:sync, resume, warmup:status, warmup:set, warmup:off, blocklist:status, blocklist:check, ses:setup, ses:subscribe\n");
+        fwrite(STDERR, "commands: domain:add, domain:activate, key:create, dkim:generate, dkim:activate, dkim:write-config, domain:check, server:check, suppress:sync, senders:sync, resume, warmup:status, warmup:set, warmup:off, blocklist:status, blocklist:check, ses:setup, ses:subscribe\n");
         exit(2);
 }
 

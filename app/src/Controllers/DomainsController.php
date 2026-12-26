@@ -126,6 +126,7 @@ final class DomainsController
         $error = $status === 'active' ? $this->services->checkRunner()->activate((int) $id)
             : ($this->list->setStatus((int) $id, $status) ? null : 'That domain no longer exists.');
         if ($error !== null) return $this->page->back('/domains', 'error', $error);
+        if ($status !== 'active') $this->services->senderDomainsSync();
         return $this->page->back('/domains', 'ok', "The domain $says.");
     }
 }

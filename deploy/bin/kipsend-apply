@@ -131,6 +131,44 @@ apply_bounce_domains() {
     if service_active postfix; then postfix reload >/dev/null; log "bounce domains updated, postfix reloaded"; else log "bounce domains updated; postfix not running"; fi
 }
 
+# A login on port 587 sends only as the domains added in Kipsend. Build the two tables that say
+# so, one for the envelope sender and one for the From header, from the list the app writes. With
+# no list yet the tables stay as they are; an empty list refuses every sender.
+apply_senders() {
+    local src=$FRAG/kipsend-sender-domains
+    [[ -f $src ]] || return 0
+    safe_cat "$src" >"$work/senders"
+    local bad
+    bad=$(LC_ALL=C grep -Ev '^(#.*)?$|^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' "$work/senders" || true)
+    [[ -n $bad ]] || bad=$(awk '!/^#/ && length($0) > 253' "$work/senders")
+    [[ -z $bad ]] || { log "refusing kipsend-sender-domains, unexpected line: $(short "$bad")"; return 1; }
+    local doms
+    doms=$({ grep -Ev '^(#.*)?$' "$work/senders" || true; } | LC_ALL=C sort -u | sed 's/\./\\./g' | paste -sd '|' -)
+    # A From header is allowed only as one address of a listed domain: "Name <a@domain>" or the
+    # bare address, with nothing after it but spaces and comments. The name may hold quoted text
+    # and simple comments, never a second address.
+    local atom='[^]()<>@,;:\"[[:space:]]+' quoted='"([^"\]|\\.)*"' comment='\([^()<>@,"\]*\)'
+    local name='([^()<>@,"\]|'"$quoted|$comment"')*'
+    local header='# Written by kipsend-apply from kipsend-sender-domains. Do not edit.'
+    local deny='REJECT 5.7.1 This server sends only as the domains added in Kipsend'
+    {
+        echo "$header"
+        [[ -z $doms ]] || printf '/@(%s)$/ OK\n' "$doms"
+        printf '/.*/ %s\n' "$deny"
+    } >"$work/senders.map"
+    {
+        echo "$header"
+        [[ -z $doms ]] || printf '/^From[[:space:]]*:(%s<%s@(%s)>|[[:space:]]*%s@(%s))([[:space:]]|%s)*$/ DUNNO\n' \
+            "$name" "$atom" "$doms" "$atom" "$doms" "$comment"
+        printf '/^From[[:space:]]*:/ %s\n' "$deny"
+    } >"$work/from.map"
+    local senders=/etc/postfix/kipsend-senders from=/etc/postfix/kipsend-from
+    if cmp -s "$work/senders.map" "$senders" && cmp -s "$work/from.map" "$from"; then return 0; fi
+    install -m 0644 -o root -g root "$work/senders.map" "$senders"
+    install -m 0644 -o root -g root "$work/from.map" "$from"
+    if service_active postfix; then postfix reload >/dev/null; log "sender domains updated, postfix reloaded"; else log "sender domains updated; postfix not running"; fi
+}
+
 apply_suppress() {
     local src=$FRAG/kipsend-suppressed dst=/etc/postfix/kipsend-suppressed
     [[ -f $src ]] || return 0
@@ -158,6 +196,7 @@ run_apply() { # run_apply <function>
     set -e
     [[ $r -eq 0 ]] || { log "$1 failed (status $r)"; rc=1; }
 }
+run_apply apply_senders
 run_apply apply_bounce_domains
 run_apply apply_suppress
 run_apply apply_postfix

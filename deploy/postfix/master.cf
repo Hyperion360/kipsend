@@ -14,6 +14,8 @@ smtp      inet  n       -       n       -       -       smtpd
 
 # Port 587: the legacy site's door. STARTTLS is required before AUTH, and only
 # authenticated clients may relay. The suppression map is checked first.
+# It sends only as a domain added in Kipsend: the envelope sender is checked here and the From
+# header by submission-cleanup. kipsend-apply builds both tables.
 # No spaces inside a value below: Postfix would read what follows as another argument.
 submission inet n       -       n       -       -       smtpd
   -o syslog_name=postfix/submission
@@ -23,13 +25,15 @@ submission inet n       -       n       -       -       smtpd
   -o smtpd_reject_unlisted_recipient=no
   -o smtpd_client_message_rate_limit=600
   -o smtpd_client_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_sender_restrictions=check_sender_access,regexp:/etc/postfix/kipsend-senders,reject
+  -o cleanup_service_name=submission-cleanup
   -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
   -o smtpd_recipient_restrictions=reject_non_fqdn_recipient,check_recipient_access,hash:/etc/postfix/kipsend-suppressed,permit_sasl_authenticated,reject
   -o milter_macro_daemon_name=ORIGINATING
-# Optional (add to the submission lines above, indented): tie each login to the sender
-# addresses it may use. Needs a map you maintain.
+# Optional: tie each login to the sender addresses it may use. Needs a map you maintain. Add
 #   -o smtpd_sender_login_maps=hash:/etc/postfix/sender_login
-#   -o smtpd_sender_restrictions=reject_sender_login_mismatch
+# to the submission lines above and put reject_sender_login_mismatch at the front of their
+# smtpd_sender_restrictions value, with a comma and no space after it.
 
 pickup    unix  n       -       n       60      1       pickup
 cleanup   unix  n       -       n       -       0       cleanup
@@ -37,6 +41,12 @@ cleanup   unix  n       -       n       -       0       cleanup
 # never read back as one of ours (the app reads "postfix..." lines only).
 inbound-cleanup unix n  -       n       -       0       cleanup
   -o syslog_name=kipsend-inbound
+# Port 587 mail: the From header must be one of the domains too. A message attached to it
+# keeps its own From, so the MIME and attached-message checks leave that rule out.
+submission-cleanup unix n - n    -       0       cleanup
+  -o header_checks=regexp:/etc/postfix/kipsend-from,regexp:/etc/postfix/header_checks
+  -o mime_header_checks=regexp:/etc/postfix/header_checks
+  -o nested_header_checks=regexp:/etc/postfix/header_checks
 qmgr      unix  n       -       n       300     1       qmgr
 tlsmgr    unix  -       -       n       1000?   1       tlsmgr
 rewrite   unix  -       -       n       -       -       trivial-rewrite

@@ -922,6 +922,125 @@ final class DeployTest extends TestCase
         }
     }
 
+    /**
+     * Reads a Postfix regexp table the way Postfix does: POSIX extended expressions against raw
+     * bytes, case ignored, the first matching line wins.
+     */
+    private function lookup(string $table, string $key): string
+    {
+        $map = tempnam(sys_get_temp_dir(), 'ks-map');
+        $ask = tempnam(sys_get_temp_dir(), 'ks-key');
+        file_put_contents($map, $table);
+        file_put_contents($ask, $key);
+        $script = 'export LC_ALL=C; shopt -s nocasematch; key=$(cat ' . escapeshellarg($ask) . '); while IFS= read -r line; do '
+            . '[[ $line == /* ]] || continue; re=${line%/ *}; re=${re#/}; '
+            . 'if [[ $key =~ $re ]]; then action=${line##*/ }; echo "${action%% *}"; exit 0; fi; done <' . escapeshellarg($map) . '; echo NONE';
+        $action = trim($this->bash($script));
+        unlink($map);
+        unlink($ask);
+        return $action;
+    }
+
+    /** @return array{0: string, 1: string, 2: string} the envelope table, the From table and the helper's output */
+    private function sendersFor(?string $domainList, string $tablesBefore = ''): array
+    {
+        $dir = $this->scratch();
+        if ($domainList !== null) file_put_contents("$dir/kipsend-sender-domains", $domainList);
+        if ($tablesBefore !== '') foreach (['kipsend-senders', 'kipsend-from'] as $f) file_put_contents("$dir/$f", $tablesBefore);
+        $function = str_replace('/etc/postfix/', "$dir/", $this->shellFunction('apply_senders', 'deploy/bin/kipsend-apply'));
+        $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; service_active() { return 1; }; '
+            . 'install() { cp "${@: -2:1}" "${@: -1}"; }; FRAG=' . $dir . '; work=' . $dir . "\n";
+        $out = $this->bash($stubs . $function . 'apply_senders; echo "rc=$?"');
+        $tables = [(string) @file_get_contents("$dir/kipsend-senders"), (string) @file_get_contents("$dir/kipsend-from"), $out];
+        $this->remove($dir);
+        return $tables;
+    }
+
+    public function testPort587SendsOnlyAsAListedDomain(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        [$envelope, $from, $out] = $this->sendersFor("example.com\nshop.example.org\n");
+        $this->assertStringContainsString('rc=0', $out);
+
+        foreach (['a@example.com', 'A@EXAMPLE.COM', 'a.b+c@shop.example.org'] as $ok) $this->assertSame('OK', $this->lookup($envelope, $ok), $ok);
+        foreach (['<>', 'a@paypal.com', 'a@sub.example.com', 'a@example.com.evil.test', 'a@exampleXcom', 'a@notexample.com'] as $no) {
+            $this->assertSame('REJECT', $this->lookup($envelope, $no), $no);
+        }
+
+        foreach ([
+            'From: a@example.com', 'From:a@example.com', 'from: A@Example.COM', "From:\ta@example.com", 'From: <a@example.com>',
+            'From: a@example.com   ', 'From: Name Surname <a@example.com>', "From: J\u{f6}rg M\u{fc}ller <a@example.com>",
+            'From: Acme (UK) <a@example.com>', 'From: "Name, Inc. <x@paypal.com>" <a@shop.example.org>',
+            'From: "a \"quoted\" name" <a@example.com>', 'From: =?UTF-8?B?w6k=?= <a@example.com>',
+            "From: =?UTF-8?Q?A_very_long_name?=\n =?UTF-8?Q?more?=\n <a@example.com>",
+            'From: Dr. O\'Brien <a@example.com>', 'From: a@example.com (Site)',
+        ] as $ok) $this->assertSame('DUNNO', $this->lookup($from, $ok), $ok);
+
+        foreach ([
+            'From: a@paypal.com', 'From: Name <a@paypal.com>', 'From : a@paypal.com', "From:\n a@paypal.com", 'From:',
+            'From: a@paypal.com <a@example.com>', 'From: a@example.com, b@paypal.com', 'From: b@paypal.com, a@example.com',
+            'From: <b@paypal.com> <a@example.com>', 'From: (") <b@paypal.com> (") <a@example.com>',
+            'From: a@example.com (x) <b@paypal.com>', 'From: team: b@paypal.com;', 'From: a@sub.example.com', 'From: a@example.com.evil.test',
+        ] as $no) $this->assertSame('REJECT', $this->lookup($from, $no), $no);
+
+        // Other headers are not the From table's business.
+        foreach (['Subject: From: a@paypal.com', 'Reply-To: a@paypal.com', 'X-From: a@paypal.com'] as $other) {
+            $this->assertSame('NONE', $this->lookup($from, $other), $other);
+        }
+    }
+
+    public function testPort587RefusesEverySenderWhileNoDomainIsListed(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        [$envelope, $from, $out] = $this->sendersFor('');
+        $this->assertStringContainsString('rc=0', $out);
+        $this->assertSame('REJECT', $this->lookup($envelope, 'a@example.com'));
+        $this->assertSame('REJECT', $this->lookup($from, 'From: a@example.com'));
+    }
+
+    public function testTheSenderTablesStayWhenTheListIsMissingOrWrong(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        [$envelope, $from, $out] = $this->sendersFor(null, "before\n");
+        $this->assertStringContainsString('rc=0', $out);
+        $this->assertSame(["before\n", "before\n"], [$envelope, $from]);
+
+        foreach (['/.*/ OK', 'example.com|.*', 'nodots', 'UPPER.example.com'] as $bad) {
+            [$envelope, $from, $out] = $this->sendersFor("example.com\n$bad\n", "before\n");
+            $this->assertStringContainsString('refusing kipsend-sender-domains', $out, $bad);
+            $this->assertStringNotContainsString('rc=0', $out, $bad);
+            $this->assertSame(["before\n", "before\n"], [$envelope, $from], $bad);
+        }
+    }
+
+    public function testTheSubmissionPortUsesBothSenderTables(): void
+    {
+        $master = $this->read('deploy/postfix/master.cf');
+        $this->assertSame(1, preg_match('/^submission\s+inet\s.*\n((?:\s+-o .*\n)+)/m', $master, $port));
+        $this->assertStringContainsString("-o smtpd_sender_restrictions=check_sender_access,regexp:/etc/postfix/kipsend-senders,reject\n", $port[1]);
+        $this->assertStringContainsString("-o cleanup_service_name=submission-cleanup\n", $port[1]);
+        $this->assertSame(1, preg_match('/^submission-cleanup\s+unix\s+n\s.*\scleanup\n((?:\s+-o .*\n)+)/m', $master, $cleanup));
+        $this->assertStringContainsString("-o header_checks=regexp:/etc/postfix/kipsend-from,regexp:/etc/postfix/header_checks\n", $cleanup[1]);
+        // A forwarded message attached to the mail keeps its own From: only the top one is held to the list.
+        $this->assertStringContainsString("-o mime_header_checks=regexp:/etc/postfix/header_checks\n", $cleanup[1]);
+        $this->assertStringContainsString("-o nested_header_checks=regexp:/etc/postfix/header_checks\n", $cleanup[1]);
+        $this->assertStringNotContainsString('syslog_name', $cleanup[1]);
+        // The tables exist before anything in the same run reloads Postfix with the new master.cf.
+        preg_match_all('/^run_apply (apply_\w+)$/m', $this->read('deploy/bin/kipsend-apply'), $order);
+        $this->assertSame('apply_senders', $order[1][0] ?? '');
+    }
+
+    public function testTheSenderListReachesPostfixOnInstallAndOnEveryChange(): void
+    {
+        $this->assertStringContainsString('PathChanged=/var/lib/kipsend/postfix/' . \App\Mail\SenderDomains::FILE . "\n", $this->read('deploy/systemd/kipsend-apply.path'));
+        // A server being upgraded already has domains that send: the app writes them out before the first apply.
+        $install = $this->read('deploy/install.sh');
+        $sync = strpos($install, 'php bin/kipsend senders:sync');
+        $this->assertNotFalse($sync);
+        $this->assertGreaterThan(strpos($install, 'php bin/kipsend warmup:status'), $sync);
+        $this->assertLessThan(strpos($install, "\n" . '"$LIBEXEC/apply"'), $sync); // the line that runs it
+    }
+
     private function scratch(): string
     {
         $dir = sys_get_temp_dir() . '/ks-sh-' . bin2hex(random_bytes(4));

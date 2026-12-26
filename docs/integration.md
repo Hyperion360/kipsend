@@ -20,8 +20,8 @@ the app does not hand you an id.
   [deploy.md](deploy.md)). Keep its password in the app's private config, not in the
   code repository.
 - For the API: you made a key with `kipsend key:create` or in the dashboard.
-- The `From` address uses the domain you set up. Mail from any other domain is not signed
-  and will land in spam.
+- The `From` address uses the domain you set up. The API and port 587 both refuse any
+  other domain.
 
 ## From an Old PHP App Through Port 587
 
@@ -48,7 +48,7 @@ mail('ana@example.net', 'Your order has shipped', 'Your order is on its way.', $
 ```
 
 The fifth argument sets the envelope sender, which is where bounces return to. Without it
-the program may use a system user name that Kipsend does not know.
+the program may use a system user name, and the server refuses that.
 
 ### Option B: a small SMTP function, no libraries
 
@@ -132,11 +132,17 @@ takes attachments only when the operator has turned them on (`KIPSEND_ATTACHMENT
 through a provider the Postfix relay lines have to be added again afterwards); the limits are in
 [api.md](api.md#attachments).
 
-Two things to know about port 587:
+Three things to know about port 587:
 
+- It sends only as your own domains. The envelope sender (`-f`, or `MAIL FROM`) and the
+  `From` header must each be one address at a domain that is added and active. A subdomain
+  counts only if you added it. Anything else, an empty envelope sender included, gets
+  `5.7.1 This server sends only as the domains added in Kipsend`. Put a sender name that
+  holds a comma, `@` or brackets in double quotes.
 - Postfix refuses recipients on the do-not-send list at this door too. A refused recipient
   comes back as an SMTP error on `RCPT TO`. Treat it as final and stop sending to that address.
-- Mail sent this way skips the API's daily, warm-up and per-recipient limits. If you are still warming up a new IP, pace the app yourself, or use the API.
+- Mail sent this way skips the API's daily, warm-up and per-recipient limits, and pausing
+  a domain or key in Kipsend does not stop it. If you are still warming up a new IP, pace the app yourself, or use the API.
 
 ## From a Kip App
 

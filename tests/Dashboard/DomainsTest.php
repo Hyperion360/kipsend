@@ -77,6 +77,18 @@ final class DomainsTest extends DashboardTestCase
         $this->assertStringContainsString('no longer exists', $this->ok($this->admin->get('/domains')));
     }
 
+    public function test_port_587_hears_at_once_about_a_domain_turned_on_or_off(): void
+    {
+        $listed = fn () => (string) @file_get_contents($this->tmp . '/postfix/kipsend-sender-domains');
+        (new \App\Dns\DkimKeys($this->db, $this->tmp . '/dkim'))->generate(2, 'newsletter.test', 'ks202611');
+
+        $this->admin->postWithToken('/domains/activate/2');
+        $this->assertSame("newsletter.test\n", $listed());
+
+        $this->admin->postWithToken('/domains/deactivate/2');
+        $this->assertSame('', $listed());
+    }
+
     public function test_a_bounce_domain_that_overlaps_another_domain_is_refused(): void
     {
         $count = fn () => (int) $this->db->one('SELECT COUNT(*) AS n FROM domains')['n'];

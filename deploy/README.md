@@ -42,6 +42,7 @@ files against a strict pattern before using it, then:
 
 - loads provider throttle settings into Postfix and rebuilds the routing map,
 - rebuilds the do-not-send map Postfix checks on port 587,
+- builds the two tables that hold port 587 to your own domains, from the app's list of them,
 - rebuilds the bounce domain map from the app's list and reloads Postfix when it changes,
 - reloads the signer when the DKIM key tables change.
 
@@ -58,6 +59,15 @@ creates `/run/opendkim` at each start as `kipsend:postfix`, mode 0750, and the s
 the `postfix` user) can open it and nobody else can. The other common way is to add the
 `postfix` user to the signer's group. Setting the signer's group to `postfix` does the same
 job without changing any user's groups.
+
+### Port 587 sends only as your domains
+
+The app writes the domains that may send to `/var/lib/kipsend/postfix/kipsend-sender-domains`
+whenever one is switched on or off, and again each hour. The helper checks each line, then
+writes `/etc/postfix/kipsend-senders` (the envelope sender, checked by the submission
+service) and `/etc/postfix/kipsend-from` (the `From` header, checked by
+`submission-cleanup` in `master.cf`). Both are `regexp` tables: no `postmap` needed. With no
+domain listed, port 587 refuses every sender.
 
 ### Bounce domains are automatic
 
