@@ -134,6 +134,14 @@ final class DeployTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/^(NoNewPrivileges|SystemCall|Restrict|PrivateDevices|ProtectKernel|ProtectClock|LockPersonality|MemoryDenyWriteExecute|DynamicUser|ProtectHostname)/m', $unit);
     }
 
+    /** `expires` rather than add_header: a location with its own add_header loses the server's security headers. */
+    public function testNginxCompressesAndCachesTheStylesheetAndKeepsItsSecurityHeaders(): void
+    {
+        $this->assertSame(1, preg_match('/^    location = \/style\.css \{\n(.*?)^    \}/ms', $this->read('deploy/nginx/kipsend.conf'), $m), 'the stylesheet has its own location');
+        foreach (['gzip on;', 'gzip_types text/css;', 'gzip_vary on;', 'expires 1h;'] as $directive) $this->assertStringContainsString($directive, $m[1]);
+        $this->assertStringNotContainsString('add_header', $m[1]);
+    }
+
     public function testBounceDomainsComeFromTheAppNotTheEnvFile(): void
     {
         $example = $this->read('deploy/env.example');
