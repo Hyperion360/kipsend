@@ -1,5 +1,6 @@
 <?php // app/src/Webhooks/UrlGuard.php
 namespace App\Webhooks;
+use App\Support\Cidr;
 use Kip\App;
 
 /**
@@ -74,22 +75,10 @@ final class UrlGuard
         // IPv4 written in IPv6 form (::ffff:a.b.c.d) is judged as the IPv4 address it carries.
         if (strlen($bin) === 16 && str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) $bin = substr($bin, 12);
         foreach (strlen($bin) === 4 ? self::V4 : self::V6 as $cidr) {
-            if (self::inRange($bin, $cidr)) return false;
+            [$net, $bits] = explode('/', $cidr);
+            if (Cidr::contains((string) inet_pton($net), $bin, (int) $bits)) return false;
         }
         return true;
-    }
-
-    private static function inRange(string $bin, string $cidr): bool
-    {
-        [$net, $bits] = explode('/', $cidr);
-        $netBin = inet_pton($net);
-        $bits = (int) $bits;
-        $whole = intdiv($bits, 8);
-        if (substr($bin, 0, $whole) !== substr((string) $netBin, 0, $whole)) return false;
-        $rest = $bits % 8;
-        if ($rest === 0) return true;
-        $mask = (0xFF << (8 - $rest)) & 0xFF;
-        return (ord($bin[$whole]) & $mask) === (ord($netBin[$whole]) & $mask);
     }
 
     private function httpAllowed(): bool

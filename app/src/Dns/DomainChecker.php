@@ -2,6 +2,7 @@
 namespace App\Dns;
 
 use App\Mail\MtaSts;
+use App\Support\Cidr;
 
 /**
  * The per-domain DNS checks: DKIM, SPF, bounce MX, DMARC, alignment and, when switched on, MTA-STS.
@@ -382,11 +383,6 @@ final class DomainChecker
         $b = @inet_pton((string) $addr);
         if ($a === false || $b === false || strlen($a) !== strlen($b)) return false;
         $bits = $prefix === null ? strlen($a) * 8 : max(0, min((int) $prefix, strlen($a) * 8));
-        $bytes = intdiv($bits, 8);
-        if (substr($a, 0, $bytes) !== substr($b, 0, $bytes)) return false;
-        $rest = $bits % 8;
-        if ($rest === 0) return true;
-        $mask = (0xFF << (8 - $rest)) & 0xFF;
-        return (ord($a[$bytes]) & $mask) === (ord($b[$bytes]) & $mask);
+        return Cidr::contains($b, $a, $bits);
     }
 }

@@ -31,6 +31,15 @@ final class UrlGuardEdgeCasesTest extends TestCase
             'mapped loopback' => ['::ffff:127.0.0.1', false], 'mapped private' => ['::ffff:10.1.2.3', false], 'mapped public' => ['::ffff:8.8.8.8', true],
             'nat64 well-known' => ['64:ff9b::7f00:1', false],
             'junk' => ['not-an-ip', false], 'empty' => ['', false], 'four octets too big' => ['256.1.1.1', false],
+            // IPv6 prefixes that end inside a byte: the last address in and the first one out.
+            '2001::/23 end' => ['2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff', false], 'above 2001::/23' => ['2001:200::', true],
+            'below fc00::/7' => ['fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', true], 'fc00::/7 end' => ['fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', false], 'above fc00::/7' => ['fe00::', true],
+            'below fe80::/10' => ['fe7f:ffff::', true], 'fe80::/10 end' => ['febf:ffff::', false], 'fec0::/10 end' => ['feff:ffff::', false],
+            '100::/64 end' => ['100::ffff:ffff:ffff:ffff', false], 'above 100::/64' => ['100:0:0:1::', true], 'above 64:ff9b:1::/48' => ['64:ff9b:2::', true],
+            // An IPv6 address whose first bytes spell a blocked IPv4 range is not that range.
+            'v6 spelling 10/8' => ['a00::1', true], 'v6 spelling 127/8' => ['7f00::1', true], 'v6 spelling 192.168/16' => ['c0a8::1', true],
+            // ... and the reverse: an IPv4 address whose bytes spell 2001:db8 is judged as IPv4.
+            'v4 spelling 2001:db8' => ['32.1.13.184', true],
         ];
     }
 
