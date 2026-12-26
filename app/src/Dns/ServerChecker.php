@@ -37,11 +37,7 @@ final class ServerChecker
     private function ptr(): CheckResult
     {
         $ip = $this->serverIp;
-        if ($this->provider->isRelay()) {
-            return new CheckResult('ptr', CheckResult::PASS, $this->provider->name === 'acs'
-                ? 'Not needed with Azure: Azure sends the mail, so this server\'s reverse DNS does not matter.'
-                : 'Not needed with SES: Amazon sends the mail, so this server\'s reverse DNS does not matter.');
-        }
+        if ($this->provider->isRelay()) return $this->notNeededWithRelay('ptr', 'this server\'s reverse DNS does not matter');
         $r = $this->dns->query(Records::reverseName($ip), 'PTR');
         if (Resolver::failed($r['status'])) return new CheckResult('ptr', CheckResult::UNKNOWN, "Could not look up the reverse DNS of $ip just now. Try again shortly.");
         $hosts = array_map(fn($h) => rtrim(strtolower($h), '.'), $r['records']);
@@ -75,6 +71,7 @@ final class ServerChecker
 
     private function port25(): CheckResult
     {
+        if ($this->provider->isRelay()) return $this->notNeededWithRelay('port25', 'this server does not use outbound port 25');
         foreach ($this->probeHosts as $target) {
             [$host, $port] = array_pad(explode(':', $target, 2), 2, '25');
             if (($this->probe)($host, (int) $port, 5.0)) {
@@ -83,6 +80,12 @@ final class ServerChecker
         }
         return new CheckResult('port25', CheckResult::FAIL,
             'This server cannot connect out on port 25. Many hosting providers block it by default; ask yours to open it.');
+    }
+
+    private function notNeededWithRelay(string $check, string $consequence): CheckResult
+    {
+        [$relay, $sender] = $this->provider->name === 'acs' ? ['Azure', 'Azure'] : ['SES', 'Amazon'];
+        return new CheckResult($check, CheckResult::PASS, "Not needed with $relay: $sender sends the mail, so $consequence.");
     }
 
     private static function socketProbe(): \Closure

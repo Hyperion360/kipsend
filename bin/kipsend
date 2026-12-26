@@ -89,8 +89,10 @@ switch ($cmd) {
     case 'server:check':
         $k = $config['kipsend'];
         if (($k['server_ip'] ?? '') === '' || ($k['helo_name'] ?? '') === '') { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
-        kipsendPrint(kipsendRunner($db, $config)->runServer());
-        break;
+        $results = kipsendRunner($db, $config)->runServer();
+        kipsendPrint($results);
+        // deploy/verify.sh reads this status, so a printed FAIL has to fail the command.
+        exit(in_array('fail', array_column($results, 'status'), true) ? 1 : 0);
     case 'resume':
         // Pauses by the circuit breaker are lifted only here, never by time.
         if (!in_array($a, ['domain', 'key'], true) || $b === null) { fwrite(STDERR, "usage: kipsend resume domain|key <name>\n"); exit(2); }

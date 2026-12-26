@@ -46,6 +46,18 @@ final class ServerCheckerTest extends TestCase
         $this->assertStringContainsString('port 25', $r['port25']->message);
     }
 
+    public function test_a_relay_never_needs_port_25_and_does_not_probe_it(): void
+    {
+        foreach (['ses' => 'SES', 'acs' => 'Azure'] as $name => $who) {
+            $probe = fn() => $this->fail('a relay server must not be probed on port 25');
+            $c = new ServerChecker((new FakeZone(self::GOOD))->resolver(), '192.0.2.10', 'mail.sender.test', ['probe.test:25'], $probe, new \App\Provider\ProviderConfig($name));
+            $r = $c->check()[2];
+            $this->assertSame('port25', $r->name);
+            $this->assertSame('pass', $r->status);
+            $this->assertStringContainsString("Not needed with $who", $r->message);
+        }
+    }
+
     public function test_dns_timeout_is_unknown(): void
     {
         $r = $this->results(['10.2.0.192.in-addr.arpa' => ['PTR' => 'timeout']]);
