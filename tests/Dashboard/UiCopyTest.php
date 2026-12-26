@@ -51,4 +51,23 @@ final class UiCopyTest extends DashboardTestCase
         $this->assertStringContainsString('This message was not sent, because the address is on the suppression list.', $body);
         $this->assertStringNotContainsString('No delivery events yet', $body);
     }
+
+    public function test_dns_checks_carry_the_names_people_know_them_by(): void
+    {
+        foreach (['ptr' => 'PTR', 'dkim' => 'DKIM', 'spf' => 'SPF', 'dmarc' => 'DMARC', 'bounce_mx' => 'Bounce MX',
+            'spf_bounce' => 'Bounce SPF', 'port25' => 'Port 25', 'mta_sts' => 'MTA-STS'] as $check => $name) {
+            $this->assertSame($name, \App\Dashboard\Fmt::label($check));
+        }
+        $this->assertSame('Hard bounce', \App\Dashboard\Fmt::label('hard_bounce'));
+    }
+
+    public function test_a_server_alert_uses_the_same_name_as_the_check(): void
+    {
+        $this->db->query("INSERT INTO alerts (\"key\", state, since, detail) VALUES ('server:ptr', 'fail', '2026-11-07 01:00:00', 'No reverse DNS')");
+        $this->db->query("INSERT INTO alerts (\"key\", state, since, detail) VALUES ('blocklist:zen.spamhaus.org', 'fail', '2026-11-07 01:00:00', 'Listed')");
+        $body = $this->ok($this->admin->get('/settings'));
+        $this->assertStringContainsString('<strong>PTR</strong> since 2026-11-07', $body);
+        $this->assertStringNotContainsString('server:ptr', $body);
+        $this->assertStringContainsString('<code>blocklist:zen.spamhaus.org</code>', $body, 'other alerts keep their key');
+    }
 }

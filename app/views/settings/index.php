@@ -78,7 +78,7 @@ $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3
   <ul>
     <?php foreach ($alerts as $a): ?>
     <li><span class="ks-badge ks-badge--<?= $a['state'] === 'fail' ? 'bad' : 'warn' ?>"><?= $a['state'] === 'fail' ? 'Failing' : 'Warning' ?></span>
-      <code><?= $this->e($a['key']) ?></code> since <?= $this->e($a['since']) ?> UTC<?= $a['detail'] !== '' ? '. ' . $this->e(strtok($a['detail'], "\n")) : '' ?></li>
+      <?= str_starts_with($a['key'], 'server:') ? '<strong>' . $this->e(Fmt::label(substr($a['key'], 7))) . '</strong>' : '<code>' . $this->e($a['key']) . '</code>' ?> since <?= $this->e($a['since']) ?> UTC<?= $a['detail'] !== '' ? '. ' . $this->e(strtok($a['detail'], "\n")) : '' ?></li>
     <?php endforeach; ?>
   </ul>
   <?php endif; ?>

@@ -4,6 +4,10 @@ namespace App\Dashboard;
 /** Small number and label formatters shared by the dashboard views. */
 final class Fmt
 {
+    /** DNS checks whose name is an abbreviation, which label() would otherwise spell like a word. */
+    private const CHECKS = ['ptr' => 'PTR', 'dkim' => 'DKIM', 'spf' => 'SPF', 'dmarc' => 'DMARC', 'bounce_mx' => 'Bounce MX',
+        'spf_bounce' => 'Bounce SPF', 'port25' => 'Port 25', 'mta_sts' => 'MTA-STS'];
+
     public static function num(int|float|string|null $n): string
     {
         return number_format((float) $n);
@@ -24,8 +28,7 @@ final class Fmt
     /** "hard_bounce" becomes "Hard bounce". */
     public static function label(?string $s): string
     {
-        if ($s === 'mta_sts') return 'MTA-STS';
-        return $s === null || $s === '' ? '' : ucfirst(str_replace('_', ' ', $s));
+        return self::CHECKS[$s ?? ''] ?? ucfirst(str_replace('_', ' ', $s ?? ''));
     }
 
     /** Badge tone for a message status. The tone is a hint; the badge always carries the word too. */
