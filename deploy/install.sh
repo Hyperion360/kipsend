@@ -264,7 +264,13 @@ printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
 chmod 0755 /usr/sbin/policy-rc.d
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-if ! apt-cache policy "php$PHP_VER-cli" | grep -q 'Candidate: [0-9]'; then
+# Captured first: under pipefail, a pipe into `grep -q` fails when the writer is still writing.
+has_candidate() { # has_candidate PACKAGE
+    local policy
+    policy=$(apt-cache policy "$1")
+    [[ $policy =~ Candidate:\ [0-9] ]]
+}
+if ! has_candidate "php$PHP_VER-cli"; then
     die "php$PHP_VER is not in this system's package sources. Ubuntu 24.04 has it; check that the 'universe' and 'main' sources are enabled."
 fi
 printf 'postfix postfix/main_mailer_type select No configuration\npostfix postfix/mailname string %s\n' "$HELO_NAME" | debconf-set-selections
@@ -457,8 +463,8 @@ fi
 nginx -t
 
 systemctl enable --now unbound
-for _ in 1 2 3 4 5; do dig +short +time=2 +tries=1 @127.0.0.1 example.com A | grep -q . && break; sleep 1; done
-dig +short +time=2 +tries=1 @127.0.0.1 example.com A | grep -q . || die "the local resolver does not answer; not switching the system to it"
+for _ in 1 2 3 4 5; do grep -q . <<<"$(dig +short +time=2 +tries=1 @127.0.0.1 example.com A)" && break; sleep 1; done
+grep -q . <<<"$(dig +short +time=2 +tries=1 @127.0.0.1 example.com A)" || die "the local resolver does not answer; not switching the system to it"
 if systemctl is-active --quiet systemd-resolved; then
     install -d /etc/systemd/resolved.conf.d
     printf '[Resolve]\nDNS=127.0.0.1\nDomains=~.\nDNSSEC=no\n' >/etc/systemd/resolved.conf.d/kipsend.conf

@@ -37,9 +37,15 @@ check() { # description, command...
     local d=$1; shift
     if "$@" >/dev/null 2>&1; then pass "$d"; else fail "$d"; fi
 }
-listening() { ss -H -ltn "sport = :$1" 2>/dev/null | grep -q "$2"; }
+listening() { grep -q "$2" <<<"$(ss -H -ltn "sport = :$1" 2>/dev/null)"; }
 pc() { postconf -h "$1" 2>/dev/null; }
 as_app() { runuser -u kipsend -- bash -c "set -a; . $ENV_FILE; set +a; cd $APP_DIR && $*"; }
+
+# A fatal setting makes `postfix check` exit nonzero; a warning only prints.
+check_postfix() {
+    local out
+    if out=$(postfix check 2>&1) && [[ -z $out ]]; then pass "postfix check is clean"; else fail "postfix check is not clean: ${out:-nonzero exit}"; fi
+}
 
 # The app owns the bounce list and this script runs as root, so the checks install.sh makes:
 # no link on the way to the file, and only host names are taken from it.
@@ -65,7 +71,7 @@ check_bounce_map() {
         return 0
     fi
     for bd in "${BOUNCE_NAMES[@]}"; do
-        postmap -q "$bd" /etc/postfix/bounce_domains 2>/dev/null | grep -q kipsend-bounce && pass "Postfix accepts bounces for $bd" || fail "$bd is in the app's list but not in Postfix's map (run /usr/local/libexec/kipsend/apply)"
+        grep -q kipsend-bounce <<<"$(postmap -q "$bd" /etc/postfix/bounce_domains 2>/dev/null)" && pass "Postfix accepts bounces for $bd" || fail "$bd is in the app's list but not in Postfix's map (run /usr/local/libexec/kipsend/apply)"
     done
 }
 
@@ -116,7 +122,7 @@ for u in postfix opendkim dovecot unbound nginx "php$PHP_VER-fpm" kipsend-logd k
 done
 
 echo "== Postfix settings"
-postfix check 2>&1 | grep -q . && fail "postfix check printed warnings" || pass "postfix check is clean"
+check_postfix
 [[ $(pc smtpd_milters) == unix:$SOCK ]] && pass "milter is the local signer" || fail "smtpd_milters is not unix:$SOCK"
 [[ $(pc milter_default_action) == tempfail ]] && pass "milter failure defers mail (tempfail)" || fail "milter_default_action is not tempfail"
 [[ $(pc disable_vrfy_command) == yes ]] && pass "VRFY is off" || fail "VRFY is on"
@@ -132,7 +138,7 @@ postconf -M kipsend-bounce/unix >/dev/null 2>&1 && pass "bounce pipe is defined"
 for lane in slowgoogle slowmicrosoft slowyahoo; do check "$lane transport is defined" postconf -M "$lane/unix"; done
 
 echo "== Firewall"
-if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
+if command -v ufw >/dev/null && grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
     pass "ufw is active"
     allowed=$(ufw status | awk '$2 == "ALLOW" && $1 !~ /\(v6\)/ {print $1}' | sed 's|/tcp||' | sort -u | tr '\n' ' ')
     [[ $allowed == "22 25 443 587 80 " || $allowed == "22 25 443 587 80" ]] && pass "ufw allows exactly 22, 25, 80, 443, 587" || warn "ufw allows: ${allowed:-nothing} (expected 22 25 80 443 587)"
@@ -182,7 +188,7 @@ code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "
 [[ $code == 404 ]] && pass "dotfiles are refused" || fail "/.env answered $code, expected 404"
 code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/vendor/autoload.php" || true)
 [[ $code == 404 ]] && pass "vendor folder is refused" || fail "/vendor/autoload.php answered $code, expected 404"
-curl -sk -D- -o /dev/null --resolve "$host:443:127.0.0.1" "https://$host/" | grep -qi '^strict-transport-security' && pass "HSTS header present" || fail "no Strict-Transport-Security header"
+grep -qi '^strict-transport-security' <<<"$(curl -sk -D- -o /dev/null --resolve "$host:443:127.0.0.1" "https://$host/")" && pass "HSTS header present" || fail "no Strict-Transport-Security header"
 
 if ! sts=$(as_app "php -r $(printf '%q' "$MTA_STS_PHP")"); then
     fail "could not read the MTA-STS settings from the app (output above)"
@@ -193,10 +199,10 @@ elif [[ -n $sts ]]; then
 fi
 
 echo "== DNS and blocklist lookups"
-dig +short +time=3 +tries=1 @127.0.0.1 example.com A | grep -q . && pass "local resolver answers" || fail "local resolver gave no answer"
+grep -q . <<<"$(dig +short +time=3 +tries=1 @127.0.0.1 example.com A)" && pass "local resolver answers" || fail "local resolver gave no answer"
 # 127.0.0.2 is the list's own test entry. If this fails, the lists refuse our resolver
 # and every blocklist check would silently read "clear".
-if dig +short +time=3 +tries=1 @127.0.0.1 2.0.0.127.bl.spamcop.net A | grep -q '^127\.'; then pass "SpamCop test entry resolves (blocklist lookups work)"; else warn "SpamCop test entry did not resolve; blocklist checks may be unreliable"; fi
+if grep -q '^127\.' <<<"$(dig +short +time=3 +tries=1 @127.0.0.1 2.0.0.127.bl.spamcop.net A)"; then pass "SpamCop test entry resolves (blocklist lookups work)"; else warn "SpamCop test entry did not resolve; blocklist checks may be unreliable"; fi
 
 if [[ -n $SEND_FROM ]]; then
     echo "== Test message (sends one local email)"

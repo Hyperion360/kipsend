@@ -650,10 +650,36 @@ final class DeployTest extends TestCase
         }
     }
 
-    /** Pulls one column-0 shell function out of the installer. */
-    private function shellFunction(string $name): string
+    /** apt-cache writes line by line, so a reader that quits at the first match kills it (SIGPIPE). */
+    public function testThePhpPackageCheckReadsAllOfAptsAnswer(): void
     {
-        $this->assertSame(1, preg_match('/^' . $name . '\(\) \{.*?^\}/ms', $this->read('deploy/install.sh'), $m), "$name() not found");
+        $check = fn (string $candidate): string => $this->bash('set -euo pipefail; apt-cache() { printf "  Candidate: ' . $candidate . '\n"; head -c 200000 /dev/zero | tr "\0" x; }' . "\n"
+            . $this->shellFunction('has_candidate') . 'has_candidate php8.3-cli && echo yes || echo no');
+        $this->assertSame("yes\n", $check('8.3.6-0ubuntu0.24.04.5'));
+        $this->assertSame("no\n", $check('(none)'));
+    }
+
+    public function testNoScriptPipesIntoAGrepThatStopsReadingEarly(): void
+    {
+        foreach (['deploy/install.sh', 'deploy/verify.sh'] as $f) {
+            $this->assertDoesNotMatchRegularExpression('/(?<!\|)\|(?!\|)\s*grep\s+-[a-zA-Z]*q/', $this->read($f), "$f: under pipefail the writer can die of SIGPIPE, so a match reads as a failure");
+        }
+    }
+
+    public function testVerifyFailsWhenPostfixCheckDiesOrWarns(): void
+    {
+        $run = fn (string $postfix): string => $this->bash('set -uo pipefail; pass() { echo "PASS $*"; }; fail() { echo "FAIL $*"; }' . "\n"
+            . "postfix() { $postfix; }\n" . $this->shellFunction('check_postfix', 'deploy/verify.sh') . 'check_postfix');
+        $this->assertStringStartsWith('PASS', $run('return 0'));
+        foreach (['echo "postfix: fatal: chdir" >&2; return 1', 'echo "postfix: warning: x"', 'return 1'] as $bad) {
+            $this->assertStringStartsWith('FAIL', $run($bad), $bad);
+        }
+    }
+
+    /** Pulls one column-0 shell function out of a deploy script. */
+    private function shellFunction(string $name, string $file = 'deploy/install.sh'): string
+    {
+        $this->assertSame(1, preg_match('/^' . $name . '\(\) \{.*?^\}/ms', $this->read($file), $m), "$name() not found");
         return $m[0] . "\n";
     }
 
