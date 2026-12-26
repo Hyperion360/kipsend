@@ -51,6 +51,13 @@ final class LogParserTest extends TestCase
         }
     }
 
+    /** "NOQUEUE" looks like a queue id, and the sender in a refusal is the one a stranger chose. */
+    public function test_a_refused_sender_says_nothing_about_our_message(): void
+    {
+        $from = 'bounce+msg_000000000000000000000001@bounces.example.com';
+        $this->assertSame([], $this->p->parse("Nov  7 09:00:01 mail1 postfix/smtpd[9]: NOQUEUE: reject: RCPT from unknown[203.0.113.9]: 554 5.7.1 <$from>: Sender address rejected: Access denied; from=<$from> to=<x@bounces.example.com> proto=ESMTP helo=<x>"));
+    }
+
     public function test_cleanup_message_id_is_a_fallback_link(): void
     {
         $e = $this->p->parse('Nov  7 09:00:01 mail1 postfix/cleanup[810]: 4F3A21B0C1: message-id=<msg_000000000000000000000001@example.com>');
