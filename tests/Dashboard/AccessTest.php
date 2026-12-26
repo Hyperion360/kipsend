@@ -108,4 +108,10 @@ final class AccessTest extends DashboardTestCase
         }
         $this->assertStringContainsString('.ks-skip:focus', (string) file_get_contents(dirname(__DIR__, 2) . '/public/style.css'));
     }
+
+    public function test_the_one_time_secret_warning_is_not_greyed_out(): void
+    {
+        // Grey text on the tinted secret box is under the 4.5:1 contrast minimum in both themes.
+        $this->assertStringContainsString('.ks-secret p.muted { color: inherit; }', (string) file_get_contents(dirname(__DIR__, 2) . '/public/style.css'));
+    }
 }

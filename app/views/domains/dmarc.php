@@ -13,7 +13,7 @@ $d = $domain;
 <section aria-labelledby="src-h" class="ks-panel">
   <h2 id="src-h">Sending Addresses</h2>
   <?php if ($sources !== []): ?>
-  <div class="ks-tablewrap">
+  <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="src-h">
     <table>
       <caption class="ks-sr">Messages per sending address for <?= $this->e($d['name']) ?></caption>
       <thead><tr><th scope="col">Source address</th><th scope="col">Messages</th><th scope="col">Passed DKIM</th><th scope="col">Passed SPF</th></tr></thead>
