@@ -202,6 +202,7 @@ final class SendService
                      $status, $detail, strlen($raw), $stamp, $stamp, $raw !== '' && strlen($raw) <= self::RAW_KEEP_BYTES ? $raw : null,
                      $content?->score, $content?->rating, $content === null ? null : json_encode((object) $content->categories)]
                 );
+                if ($unsubscribe && $status === 'queued') (new UnsubscribeLinks($this->db))->remember($pid, (int) $domain['id'], $to, $stamp);
                 // Receivers hear that we skipped this address, committed with the row that says so.
                 if ($status === 'suppressed') $this->events->emit('message.suppressed', (int) $domain['id'], $pid, ['message_id' => $pid, 'to' => $to, 'reason' => $detail]);
                 $row = ['id' => $pid, 'to' => $to, 'status' => $status];

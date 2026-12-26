@@ -29,7 +29,7 @@ final class UnsubscribeIngest
         if (preg_match(self::LOCAL, trim($envelopeRecipient), $m) !== 1) return 'ignored: no unsubscribe token';
         $pid = $this->tokens->verify(strtolower($m[1]));
         if ($pid === null) return 'ignored: bad token';
-        $msg = $this->db->one('SELECT to_email, domain_id FROM messages WHERE public_id = ?', [$pid]);
+        $msg = (new UnsubscribeLinks($this->db))->find($pid);
         if ($msg === null) return 'ignored: unknown message';
         $email = strtolower($msg['to_email']);
 

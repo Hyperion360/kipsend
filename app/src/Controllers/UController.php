@@ -1,6 +1,6 @@
 <?php // app/src/Controllers/UController.php
 namespace App\Controllers;
-use App\Mail\{Suppressions, UnsubscribeTokens};
+use App\Mail\{Suppressions, UnsubscribeLinks, UnsubscribeTokens};
 use App\Webhooks\Emitter;
 use Kip\{Database, Http\Request, Http\Response, View};
 use Kip\Routing\{Get, Post};
@@ -18,6 +18,7 @@ final class UController
         private View $view,
         private Database $db,
         private UnsubscribeTokens $tokens,
+        private UnsubscribeLinks $links,
         private Suppressions $suppressions,
         private Emitter $events,
     ) {}
@@ -62,6 +63,6 @@ final class UController
     {
         $pid = $this->tokens->verify($token);
         if ($pid === null) return null;
-        return $this->db->one('SELECT to_email, domain_id FROM messages WHERE public_id = ?', [$pid]);
+        return $this->links->find($pid);
     }
 }

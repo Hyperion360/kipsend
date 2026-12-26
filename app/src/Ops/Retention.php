@@ -1,10 +1,11 @@
 <?php // app/src/Ops/Retention.php
 namespace App\Ops;
+use App\Mail\UnsubscribeLinks;
 use App\Support\Tx;
 use Kip\Database;
 
 /**
- * Deletes old messages, delivery events, webhook outbox rows and DMARC reports. Suppressions and
+ * Deletes old messages, delivery events, webhook outbox rows, DMARC reports and unsubscribe links. Suppressions and
  * daily_stats are kept: they are small and they are the long-term memory. VACUUM is not run
  * here; it locks the database, so an operator picks the moment. Work is done in chunks of
  * CHUNK rows per transaction so senders waiting for the write lock are never held up for seconds.
@@ -45,6 +46,7 @@ final class Retention
         $dmarcCutoff = gmdate('Y-m-d H:i:s', $now - self::DMARC_DAYS * 86400);
         $this->sweep('dmarc_rows', 'report_pk IN (SELECT id FROM dmarc_reports WHERE received_at < ?)', [$dmarcCutoff]);
         $this->sweep('dmarc_reports', 'received_at < ?', [$dmarcCutoff]);
+        $this->forgetUnsubscribeLinks(gmdate('Y-m-d H:i:s', $now - UnsubscribeLinks::DAYS * 86400));
         return ['messages' => $messages, 'events' => $events, 'webhook_deliveries' => $deliveries, 'webhook_events' => $hooks];
     }
 
@@ -67,6 +69,15 @@ final class Retention
             $total += $n;
         } while ($n === $this->chunk);
         return $total;
+    }
+
+    /** Unsubscribe links have their own, longer life; the same chunked walk down the created_at index. */
+    private function forgetUnsubscribeLinks(string $cutoff): void
+    {
+        $doomed = 'SELECT public_id FROM unsubscribe_links WHERE created_at < ? ORDER BY created_at LIMIT ' . $this->chunk;
+        do {
+            $n = Tx::run($this->db, fn() => $this->db->query("DELETE FROM unsubscribe_links WHERE public_id IN ($doomed)", [$cutoff])->rowCount());
+        } while ($n === $this->chunk);
     }
 
     /**

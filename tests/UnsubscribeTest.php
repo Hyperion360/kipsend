@@ -1,6 +1,7 @@
 <?php // tests/UnsubscribeTest.php
 namespace App\Tests;
-use App\Mail\{ApiKeys, ApiSession, RecipientDomains, Sendmail, SendService, Suppressions, UnsubscribeTokens};
+use App\Mail\{ApiKeys, ApiSession, RecipientDomains, Sendmail, SendService, Suppressions, UnsubscribeIngest, UnsubscribeTokens};
+use App\Ops\Retention;
 use Kip\{App, Database, Session};
 use Kip\Http\Request;
 use Kip\Testing\TestClient;
@@ -242,6 +243,90 @@ final class UnsubscribeTest extends TestCase
         (new Suppressions($this->db))->addPermanent('mad@dest.test', 'complaint', 'fbl');
         $this->call('POST', '/u/' . $this->tokens->sign($pid2));
         $this->assertSame('complaint', $this->db->one("SELECT reason FROM suppressions WHERE email = 'mad@dest.test'")['reason']);
+    }
+
+    /** Runs the daily clean-up as it would run that many days from now. */
+    private function retain(int $daysLater, int $retentionDays = 30, int $chunk = Retention::CHUNK): void
+    {
+        (new Retention($this->db, $chunk))->run($retentionDays, time() + $daysLater * 86400);
+    }
+
+    private function rows(string $table): int
+    {
+        return (int) $this->db->one("SELECT COUNT(*) AS n FROM $table")['n'];
+    }
+
+    public function test_both_links_still_work_after_the_message_is_deleted(): void
+    {
+        $web = '/u/' . $this->tokens->sign($this->send('web@dest.test', ['unsubscribe' => true]));
+        $mail = $this->tokens->sign($this->send('mail@dest.test', ['unsubscribe' => true]));
+        $this->retain(40);
+        $this->assertSame(0, $this->rows('messages'));
+
+        $this->assertStringContainsString('Unsubscribe web@dest.test?', $this->call('GET', $web)->body);
+        $this->assertSame(200, $this->call('POST', $web)->status);
+        $ingest = new UnsubscribeIngest($this->db, new Suppressions($this->db), $this->tokens);
+        $this->assertSame('recorded', $ingest->handle("unsubscribe+$mail@bounces.example.com"));
+
+        $this->assertTrue($this->suppressed('web@dest.test'));
+        $this->assertTrue($this->suppressed('mail@dest.test'));
+        $this->assertSame([1, 1], array_column($this->db->all("SELECT domain_id FROM webhook_events WHERE event = 'suppression.added' ORDER BY id"), 'domain_id'));
+    }
+
+    public function test_a_link_works_for_a_year_and_is_then_forgotten(): void
+    {
+        $url = '/u/' . $this->tokens->sign($this->send('who@dest.test', ['unsubscribe' => true]));
+        $this->retain(364);
+        $this->assertSame(200, $this->call('GET', $url)->status);
+        $this->retain(366);
+        $this->assertSame(404, $this->call('GET', $url)->status);
+        $this->assertSame(0, $this->rows('unsubscribe_links'));
+    }
+
+    public function test_expired_links_are_cleared_over_several_chunks(): void
+    {
+        foreach (range(1, 5) as $i) $this->send("r$i@dest.test", ['unsubscribe' => true]);
+        $this->retain(366, chunk: 2);
+        $this->assertSame(0, $this->rows('unsubscribe_links'));
+    }
+
+    public function test_only_mail_that_carried_a_link_is_remembered(): void
+    {
+        (new Suppressions($this->db))->addPermanent('gone@dest.test', 'complaint', 'fbl');
+        $this->send('plain@dest.test');
+        $res = $this->client->postJson('/v1/send', ['from' => 'hi@example.com', 'to' => ['gone@dest.test', 'bulk@dest.test'], 'subject' => 'S', 'text' => 'T', 'unsubscribe' => true],
+            ['authorization' => 'Bearer ' . $this->key]);
+        $this->assertSame(202, $res->status, $res->body);
+
+        $this->assertSame([['to_email' => 'bulk@dest.test', 'domain_id' => 1]], $this->db->all('SELECT to_email, domain_id FROM unsubscribe_links'));
+    }
+
+    public function test_mail_sent_before_links_were_remembered_still_unsubscribes(): void
+    {
+        $url = '/u/' . $this->tokens->sign($this->send('old@dest.test', ['unsubscribe' => true]));
+        $this->db->query('DELETE FROM unsubscribe_links');
+        $this->assertSame(200, $this->call('POST', $url)->status);
+        $this->assertTrue($this->suppressed('old@dest.test'));
+    }
+
+    public function test_the_link_record_and_the_message_commit_together(): void
+    {
+        $this->db->query('DROP TABLE unsubscribe_links');
+        $res = $this->client->postJson('/v1/send', ['from' => 'hi@example.com', 'to' => 'a@dest.test', 'subject' => 'S', 'text' => 'T', 'unsubscribe' => true],
+            ['authorization' => 'Bearer ' . $this->key]);
+        $this->assertSame(500, $res->status);
+        $this->assertSame(0, $this->rows('messages'));
+        $this->assertSame([], glob($this->spool . '/*.eml'));
+    }
+
+    public function test_a_removed_domain_does_not_break_an_old_link(): void
+    {
+        $url = '/u/' . $this->tokens->sign($this->send('who@dest.test', ['unsubscribe' => true]));
+        $this->retain(40);
+        $this->db->query('DELETE FROM daily_stats');
+        $this->db->query('DELETE FROM domains');
+        $this->assertSame(200, $this->call('POST', $url)->status);
+        $this->assertTrue($this->suppressed('who@dest.test'));
     }
 
     public function test_the_u_prefix_is_rate_limited_in_shipped_config(): void

@@ -51,7 +51,7 @@ curl -sS https://mail.example.com/v1/send \
 | `reply_to` | string | no | One address for replies. |
 | `headers` | object of strings | no | Extra headers. Only these names are accepted: `List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `Precedence`, `Auto-Submitted`, `References`, `In-Reply-To`. Values cannot contain line breaks. |
 | `attachments` | list of objects | no | Files to send with the message. Refused unless the operator turned them on. See [Attachments](#attachments). |
-| `unsubscribe` | true or false | no | When true, Kipsend adds a signed one-click unsubscribe link and the matching headers. Needs `KIPSEND_SECRET` on the server. |
+| `unsubscribe` | true or false | no | When true, Kipsend adds a signed one-click unsubscribe link and the matching headers. The link works for a year after the send. Needs `KIPSEND_SECRET` on the server. |
 
 Addresses must be plain `name@domain` forms. Quoted local parts and bracketed IP domains are refused.
 

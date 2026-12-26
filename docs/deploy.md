@@ -413,6 +413,14 @@ sudo sysctl --system
 
 Check with `free -h`. Skip this on 2 GB unless you see memory kills in `dmesg`.
 
+## Unsubscribe Addresses Are Kept for a Year
+
+A reader can click an unsubscribe link months after the message arrived. So each message
+sent with `unsubscribe: true` leaves one small record, the recipient's address and your
+domain, for 365 days, even though the message itself is deleted after `retention_days`.
+At 20,000 such messages a day, the default warm-up ceiling, those records grow to about
+1.2 GB, so plan disk for them.
+
 ## The Database File Does Not Shrink
 
 When old rows are deleted (see `retention_days`), SQLite keeps the freed space inside the
