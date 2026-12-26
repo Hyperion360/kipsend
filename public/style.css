@@ -109,7 +109,7 @@ small, .muted {
   }
 }
 
-header nav { flex-wrap: wrap; align-items: center; }
+header nav { flex-wrap: wrap; align-items: center; max-width: 70rem; margin-inline: auto; }
 header nav a[aria-current="page"] { color: var(--ks-accent); box-shadow: 0 2px 0 var(--ks-accent); }
 header nav .ks-brand { font-family: var(--ks-serif); font-weight: 400; font-size: 1.4rem; line-height: 1.2; margin-right: .5rem; }
 header nav form { margin-left: auto; }
