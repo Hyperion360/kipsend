@@ -177,8 +177,9 @@ main.wide code { font-family: var(--ks-mono); font-size: .9em; overflow-wrap: an
 .ks-key { display: inline-block; width: .8rem; height: .8rem; background: var(--ks-accent); vertical-align: -.05rem; }
 .ks-key--bad { background: var(--ks-danger); }
 .ks-details summary { cursor: pointer; padding: .625rem 0; color: var(--ks-accent); font-weight: 600; }
+.ks-tablewrap .ks-details summary { white-space: nowrap; }
 .ks-details--danger summary { color: var(--ks-danger); }
-.ks-tablewrap .ks-details p { width: 14rem; margin: 0 0 .5rem; }
+.ks-tablewrap .ks-details p { width: 9rem; margin: 0 0 .5rem; }
 
 /* position: relative keeps the hidden .ks-sr labels inside this scroll box. Without it they
    are placed against the page and make a phone screen scroll sideways into blank space. */
@@ -190,6 +191,9 @@ main.wide code { font-family: var(--ks-mono); font-size: .9em; overflow-wrap: an
 .ks-tablewrap tbody tr:last-child > * { border-bottom: 0; }
 .ks-tablewrap .ks-num { text-align: right; font-variant-numeric: tabular-nums; }
 .ks-wrap { overflow-wrap: anywhere; min-width: 10rem; }
+/* The keys table is the widest one: its headings may wrap so all of it fits a desktop screen. */
+.ks-tablewrap .ks-keys thead th { white-space: normal; }
+.ks-keys td > code { white-space: nowrap; }
 .ks-dim { color: var(--muted); }
 
 .ks-filters, .ks-form { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); align-items: end; }
