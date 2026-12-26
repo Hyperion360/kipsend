@@ -79,8 +79,7 @@ switch ($cmd) {
         break;
     case 'domain:check':
         if ($a === null) { fwrite(STDERR, "usage: kipsend domain:check <domain>\n"); exit(2); }
-        $k = $config['kipsend'];
-        if (($k['server_ip'] ?? '') === '' || ($k['helo_name'] ?? '') === '') { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
+        if (!(new App\Ops\Services($db, $config))->dnsConfigured()) { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
         $out = kipsendRunner($db, $config)->runDomain($a);
         if ($out === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
         kipsendPrint($out['results']);
@@ -88,8 +87,7 @@ switch ($cmd) {
         // A script that runs this has to see the FAIL it printed, as with server:check.
         exit(in_array('fail', array_column($out['results'], 'status'), true) ? 1 : 0);
     case 'server:check':
-        $k = $config['kipsend'];
-        if (($k['server_ip'] ?? '') === '' || ($k['helo_name'] ?? '') === '') { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
+        if (!(new App\Ops\Services($db, $config))->dnsConfigured()) { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
         $results = kipsendRunner($db, $config)->runServer();
         kipsendPrint($results);
         // deploy/verify.sh reads this status, so a printed FAIL has to fail the command.
