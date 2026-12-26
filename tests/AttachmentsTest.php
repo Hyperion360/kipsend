@@ -188,7 +188,7 @@ final class AttachmentsTest extends TestCase
         return (string) preg_replace('/=_ks_[0-9a-f]{24}/', '=_ks_B', $raw);
     }
 
-    /** Captured from the builder as it was before attachments existed. */
+    /** Captured from the builder as it was before attachments existed, but for the line break in the two-part case. */
     public function testOutputWithoutAttachmentsIsUnchanged(): void
     {
         $head = "Date: Thu, 01 Jan 2026 00:00:00 +0000\r\nFrom: \"Sender\" <hi@example.com>\r\nTo: a@dest.test\r\nSubject: Hello\r\n"
@@ -200,13 +200,27 @@ final class AttachmentsTest extends TestCase
                 $head . "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>Hi</p>"],
             [self::input("Hi\nthere", '<p>Hi</p>'),
                 $head . "Content-Type: multipart/alternative; boundary=\"=_ks_B\"\r\n\r\n"
-                . "--=_ks_B\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi=0Athere\r\n"
+                . "--=_ks_B\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi\r\nthere\r\n"
                 . "--=_ks_B\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>Hi</p>\r\n"
                 . "--=_ks_B--\r\n"],
         ];
         foreach ($golden as [$input, $expected]) {
             $this->assertSame($expected, self::normalise(MessageBuilder::build($input)));
             $this->assertSame($expected, self::normalise(MessageBuilder::build($input + ['attachments' => []])));
+        }
+    }
+
+    public function testBodiesKeepTheirLineBreaksAsCrlfAndWrapWithinSeventySixColumns(): void
+    {
+        $words = str_repeat('word ', 30);
+        $raw = MessageBuilder::build(self::input($words . "end \nsecond\r\nthird\rfourth", null));
+        $body = explode("\r\n\r\n", $raw, 2)[1];
+        foreach (["\r\r", '=0A', '=0D'] as $never) {
+            $this->assertStringNotContainsString($never, $body);
+        }
+        $this->assertSame($words . "end \r\nsecond\r\nthird\r\nfourth", quoted_printable_decode($body));
+        foreach (explode("\r\n", $body) as $line) {
+            $this->assertLessThanOrEqual(76, strlen($line));
         }
     }
 

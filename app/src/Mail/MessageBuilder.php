@@ -137,8 +137,9 @@ final class MessageBuilder
 
     private static function qp(string $s): string
     {
+        // The encoder reads CRLF as a line break and a lone LF as a byte to escape, so hand it CRLF.
         $s = str_replace(["\r\n", "\r"], "\n", $s);
-        return str_replace("\n", "\r\n", quoted_printable_encode($s));
+        return quoted_printable_encode(str_replace("\n", "\r\n", $s));
     }
 
     private static function address(string $email, ?string $name): string
