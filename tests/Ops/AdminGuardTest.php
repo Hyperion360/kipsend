@@ -42,6 +42,19 @@ final class AdminGuardTest extends TestCase
         }
     }
 
+    public function test_the_row_editor_holds_a_typed_password_to_the_same_length_as_the_reset_page(): void
+    {
+        foreach (['/admin/store/users', '/admin/update/users/3'] as $path) {
+            $r = AdminGuard::refuse(new Request('POST', $path, [], ['password_hash' => str_repeat('a', 14)], []));
+            $this->assertSame(422, $r?->status, $path);
+            $this->assertStringContainsString('at least 15 characters', $r->body);
+            // Fifteen is enough, and a blank field keeps the password the account already has.
+            foreach ([str_repeat('a', 15), ''] as $password) {
+                $this->assertNull(AdminGuard::refuse(new Request('POST', $path, [], ['password_hash' => $password], [])), $path);
+            }
+        }
+    }
+
     public function test_other_tables_and_other_admin_pages_pass(): void
     {
         foreach (['/admin/edit/users/1', '/admin/browse/domains', '/admin/schema/webhooks', '/admin/delete/suppressions/2', '/admin/store/api_keys', '/dashboard'] as $p) {

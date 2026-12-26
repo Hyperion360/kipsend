@@ -37,7 +37,7 @@ php bin/kipsend domain:add example.test
 php bin/kipsend dkim:generate example.test           # a domain needs a signing key before it can send
 php bin/kipsend domain:activate example.test
 php bin/kipsend key:create "local test" example.test   # prints the key once
-php bin/kip user:create you@example.test 'a-long-password' --admin
+php bin/kip user:create you@example.test 'a-long-password' --admin   # 15 characters or more
 php bin/kip serve                                      # always http://localhost:8080 (it ignores --port)
 ```
 

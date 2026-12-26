@@ -66,7 +66,7 @@ final class KipCliTest extends TestCase
 
     public function test_a_short_password_or_a_missing_email_creates_nobody(): void
     {
-        foreach ([['user:create', 'you@example.test', 'short'], ['user:create']] as $args) {
+        foreach ([['user:create', 'you@example.test', 'fourteen-chars'], ['user:create']] as $args) {
             [$code, $out] = $this->kip($args);
             $this->assertSame(1, $code, $out);
         }

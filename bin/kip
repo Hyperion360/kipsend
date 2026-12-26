@@ -93,8 +93,8 @@ try {
                 $password = rtrim((string) fgets(STDIN), "\n"); // visible fallback (Windows / no stty)
             }
         }
-        if (strlen($password) < 8) {
-            fwrite(STDERR, "Password must be at least 8 characters (matches the reset flow).\n");
+        if (strlen($password) < App\Controllers\AuthController::MIN_PASSWORD) {
+            fwrite(STDERR, "Password must be at least " . App\Controllers\AuthController::MIN_PASSWORD . " characters (matches the reset flow).\n");
             exit(1);
         }
         if (str_contains($password, "\0")) {

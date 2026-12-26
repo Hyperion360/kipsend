@@ -203,7 +203,7 @@ final class AuthControllerEdgeCasesTest extends TestCase
         $second = $this->tokenFromMail();
         $this->assertNotSame($first, $second);
         $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM password_resets')['n'], 'one live token per account');
-        $this->assertStringContainsString('invalid or has expired', $this->error($c->postWithToken('/auth/confirm', ['token' => $first, 'password' => 'brand-new-pass'])));
+        $this->assertStringContainsString('invalid or has expired', $this->error($c->postWithToken('/auth/confirm', ['token' => $first, 'password' => 'brand-new-password'])));
     }
 
     public function test_reminders_are_capped_per_account(): void
@@ -235,11 +235,12 @@ final class AuthControllerEdgeCasesTest extends TestCase
         $c = $this->fresh();
         $c->postWithToken('/auth/remind', ['email' => 'boss@example.com']);
         $t = $this->tokenFromMail();
-        $short = $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => '1234567']);
+        $short = $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => str_repeat('a', 14)]);
         $this->assertSame(422, $short->status);
-        $this->assertStringContainsString('at least 8 characters', $short->body);
+        $this->assertStringContainsString('at least 15 characters', $short->body);
+        $this->assertStringContainsString('minlength="15"', $short->body, 'the browser says the same before the form is sent');
         $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM password_resets')['n'], 'a rejected password does not burn the link');
-        $this->assertSame(302, $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => '12345678'])->status, 'eight is enough');
+        $this->assertSame(302, $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => str_repeat('a', 15)])->status, 'fifteen is enough');
     }
 
     public function test_confirm_refuses_a_nul_byte_without_burning_the_link(): void
@@ -261,7 +262,7 @@ final class AuthControllerEdgeCasesTest extends TestCase
 
         $c->postWithToken('/auth/remind', ['email' => 'boss@example.com']);
         $t = $this->tokenFromMail();
-        $r = $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => 'brand-new-pass']);
+        $r = $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => 'brand-new-password']);
         $this->assertSame(302, $r->status);
         $this->assertSame('/auth/login', $r->headers['Location'] ?? null);
 
@@ -271,7 +272,7 @@ final class AuthControllerEdgeCasesTest extends TestCase
 
         $login = $this->fresh();
         $this->assertSame('Wrong email or password', $this->error($login->postWithToken('/auth/attempt', ['email' => 'boss@example.com', 'password' => 'right-password'])));
-        $this->assertSame(302, $login->postWithToken('/auth/attempt', ['email' => 'boss@example.com', 'password' => 'brand-new-pass'])->status);
+        $this->assertSame(302, $login->postWithToken('/auth/attempt', ['email' => 'boss@example.com', 'password' => 'brand-new-password'])->status);
     }
 
     public function test_an_expired_link_is_refused_and_leaves_the_password_alone(): void
@@ -280,7 +281,7 @@ final class AuthControllerEdgeCasesTest extends TestCase
         $c->postWithToken('/auth/remind', ['email' => 'boss@example.com']);
         $t = $this->tokenFromMail();
         $this->db->query('UPDATE password_resets SET expires_at = ?', [date('c', time() - 1)]);
-        $r = $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => 'brand-new-pass']);
+        $r = $c->postWithToken('/auth/confirm', ['token' => $t, 'password' => 'brand-new-password']);
         $this->assertSame(422, $r->status);
         $this->assertStringContainsString('invalid or has expired', $r->body);
         $this->assertSame(302, $this->fresh()->postWithToken('/auth/attempt', ['email' => 'boss@example.com', 'password' => 'right-password'])->status);
@@ -290,7 +291,7 @@ final class AuthControllerEdgeCasesTest extends TestCase
     {
         $c = $this->fresh();
         foreach (['', 'abc', str_repeat('0', 64), str_repeat('é', 40)] as $token) {
-            $r = $c->postWithToken('/auth/confirm', ['token' => $token, 'password' => 'brand-new-pass']);
+            $r = $c->postWithToken('/auth/confirm', ['token' => $token, 'password' => 'brand-new-password']);
             $this->assertSame(422, $r->status, $token);
             $this->assertStringContainsString('invalid or has expired', $r->body);
         }

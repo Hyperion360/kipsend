@@ -7,6 +7,9 @@ use Kip\Routing\{Auth as AuthAttr, Post};
 
 final class AuthController
 {
+    /** A password is the only factor here, and NIST SP 800-63B asks 15 characters of one. */
+    public const MIN_PASSWORD = 15;
+
     /** The enum flags OauthController appends to /auth/login, and their messages. */
     private const OAUTH_ERRORS = [
         'failed' => 'That provider sign-in did not complete. Please try again.',
@@ -101,8 +104,8 @@ final class AuthController
     {
         $token = $this->request->postStr('token');
         $password = $this->request->postStr('password');
-        if (strlen($password) < 8) {
-            return new Response($this->resetView($token, 'Password must be at least 8 characters.'), 422);
+        if (strlen($password) < self::MIN_PASSWORD) {
+            return new Response($this->resetView($token, 'Password must be at least ' . self::MIN_PASSWORD . ' characters.'), 422);
         }
         if (str_contains($password, "\0")) { // password_hash() throws on it: a 500, not a form error
             return new Response($this->resetView($token, 'Password cannot contain a NUL byte.'), 422);
@@ -115,6 +118,6 @@ final class AuthController
 
     private function resetView(string $token, ?string $error): string
     {
-        return $this->view->render('auth/reset', ['title' => 'Choose a new password', 'token' => $token, 'error' => $error]);
+        return $this->view->render('auth/reset', ['title' => 'Choose a new password', 'token' => $token, 'error' => $error, 'min' => self::MIN_PASSWORD]);
     }
 }
