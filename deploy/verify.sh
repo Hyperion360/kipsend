@@ -135,6 +135,22 @@ check_dkim_keys() { # check_dkim_keys DIR
     ((bad == 0)) || fail "$bad line(s) in $dir/KeyTable are not as the app writes them and were skipped"
 }
 
+# Prints the reply to EHLO on 127.0.0.1. It waits for each answer, because Postfix logs a client
+# that talks early as improper command pipelining.
+submission_ehlo() { # port
+    (
+        exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 0
+        while IFS= read -r -t 8 line <&3 && [[ $line == ???-* ]]; do :; done
+        printf 'EHLO verify.local\r\n' >&3
+        while IFS= read -r -t 8 line <&3; do
+            printf '%s\n' "$line"
+            [[ $line == ???-* ]] || break
+        done
+        printf 'QUIT\r\n' >&3
+        IFS= read -r -t 8 line <&3
+    ) 2>/dev/null || true
+}
+
 echo "== Listening ports"
 listening 25 ':25' && pass "port 25 (inbound bounces, unsubscribes and DMARC reports)" || fail "port 25 is not listening"
 listening 587 ':587' && pass "port 587 (submission)" || fail "port 587 is not listening"
@@ -180,7 +196,7 @@ fi
 
 echo "== Submission requires TLS first"
 if command -v openssl >/dev/null; then
-    out=$(printf 'EHLO verify.local\r\nQUIT\r\n' | timeout 8 nc -q1 127.0.0.1 587 2>/dev/null || true)
+    out=$(submission_ehlo 587)
     if grep -qi 'AUTH' <<<"$out"; then fail "587 offers AUTH before STARTTLS"; elif grep -qi 'STARTTLS' <<<"$out"; then pass "587 offers STARTTLS and hides AUTH until then"; else fail "587 did not answer EHLO as expected"; fi
 fi
 

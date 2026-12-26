@@ -1269,6 +1269,55 @@ final class DeployTest extends TestCase
     }
 
     /** Pulls one column-0 shell function out of a deploy script. */
+    /**
+     * Runs verify.sh's own EHLO against a listener that behaves like Postfix and notes a client
+     * that talks before it was answered.
+     * @return array{string, list<string>} what the function printed, and what the client did wrong
+     */
+    private function ehloAgainst(array $greeting, array $offers): array
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        $port = (int) substr((string) strrchr((string) stream_socket_get_name($server, false), ':'), 1);
+        $script = 'set -uo pipefail' . "\n" . $this->shellFunction('submission_ehlo', 'deploy/verify.sh') . "submission_ehlo $port";
+        $client = proc_open(['bash', '-c', $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $conn = stream_socket_accept($server, 10);
+        $this->assertNotFalse($conn, 'the check never connected');
+        stream_set_timeout($conn, 10);
+        $wrong = [];
+        $early = function (string $when) use ($conn, &$wrong): void {
+            [$r, $w, $e] = [[$conn], null, null];
+            if (stream_select($r, $w, $e, 0, 200_000) > 0) $wrong[] = "talked before $when";
+        };
+        $early('the greeting');
+        fwrite($conn, implode("\r\n", $greeting) . "\r\n");
+        $got = (string) stream_socket_recvfrom($conn, 4096);
+        if ($got !== "EHLO verify.local\r\n") $wrong[] = 'sent ' . json_encode($got);
+        $early('the answer to EHLO');
+        fwrite($conn, implode("\r\n", $offers) . "\r\n");
+        $got = (string) stream_socket_recvfrom($conn, 4096);
+        if ($got !== "QUIT\r\n") $wrong[] = 'then sent ' . json_encode($got);
+        @fwrite($conn, "221 2.0.0 Bye\r\n");
+        $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        proc_close($client);
+        fclose($conn);
+        fclose($server);
+        return [$out, $wrong];
+    }
+
+    public function testVerifyWaitsForEachReplyOnThePortItProbes(): void
+    {
+        $offers = ['250-mail.example.com', '250-PIPELINING', '250-STARTTLS', '250 CHUNKING'];
+        foreach ([['220 mail.example.com ESMTP'], ['220-mail.example.com ESMTP', '220 go ahead']] as $greeting) {
+            [$out, $wrong] = $this->ehloAgainst($greeting, $offers);
+            $this->assertSame([], $wrong);
+            $this->assertSame($offers, preg_split('/\r?\n/', trim($out)));
+        }
+        $verify = $this->read('deploy/verify.sh');
+        $this->assertStringContainsString('out=$(submission_ehlo 587)', $verify);
+        $this->assertDoesNotMatchRegularExpression('/\bnc -/', $verify);
+    }
+
     private function shellFunction(string $name, string $file = 'deploy/install.sh'): string
     {
         $this->assertSame(1, preg_match('/^' . $name . '\(\) \{.*?^\}/ms', $this->read($file), $m), "$name() not found");
