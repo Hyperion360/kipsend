@@ -55,6 +55,22 @@ final class SoftStreakTest extends BounceTestCase
         $this->assertNull($this->reason(), 'a provider throttling our IP is not the recipient\'s fault');
     }
 
+    public function test_temporary_failures_reported_as_bounces_count_too(): void
+    {
+        foreach (['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04'] as $d) $this->attempt("$d 10:00:00", 'bounced', '4.2.2');
+        $this->assertNull($this->reason());
+        $this->attempt('2026-11-05 10:00:00', 'bounced', '4.2.2');
+        $this->assertSame('soft_bounce', $this->reason());
+    }
+
+    public function test_temporary_bounces_that_blame_our_reputation_never_count(): void
+    {
+        foreach (['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'] as $d) {
+            $this->attempt("$d 10:00:00", 'bounced', '4.7.28');
+        }
+        $this->assertNull($this->reason());
+    }
+
     public function test_four_failures_spread_over_many_days_do_not_suppress(): void
     {
         foreach (['2026-10-01', '2026-10-10', '2026-10-20', '2026-10-30'] as $d) $this->attempt("$d 10:00:00");

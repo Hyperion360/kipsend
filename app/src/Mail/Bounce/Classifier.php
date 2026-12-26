@@ -35,7 +35,7 @@ final class Classifier
             // Postfix gave up retrying. The message failed, and it counts as a soft failure of the address.
             'expired' => new Verdict('soft', 'expired', false, true, false, false),
             'bounced' => $class === '4'
-                ? new Verdict('soft', 'bounced', false, true, false, false)
+                ? new Verdict('soft', 'bounced', false, true, false, self::reputation($dsn))
                 : new Verdict('hard', 'bounced', self::deadAddress($dsn, $reply), false, false, self::reputation($dsn)),
             // Relay mode: the provider took the message. Not a delivery, not a failure.
             'accepted' => new Verdict('none', 'accepted', false, false, false, false),

@@ -29,6 +29,7 @@ final class ClassifierTest extends TestCase
         yield 'bounced without dsn' => ['bounced', null, 'weird', 'hard', 'bounced', false, false, false];
         yield 'bounced with garbage dsn' => ['bounced', 'abc', 'weird', 'hard', 'bounced', false, false, false];
         yield 'bounced with 4.x dsn' => ['bounced', '4.2.2', null, 'soft', 'bounced', false, true, false];
+        yield 'bounced with 4.7.x dsn' => ['bounced', '4.7.28', null, 'soft', 'bounced', false, true, true];
         yield 'rate limit' => ['deferred', '4.7.0', 'rate limited', 'soft', 'deferred', false, true, true];
         yield 'quota soft' => ['deferred', '4.2.2', 'over quota', 'soft', 'deferred', false, true, false];
         yield 'connect timeout' => ['deferred', '4.4.1', 'Connection timed out', 'soft', 'deferred', false, true, false];
