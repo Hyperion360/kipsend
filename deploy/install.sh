@@ -274,6 +274,10 @@ use_local_resolver() { # use_local_resolver ETC_DIR
     if [[ -f $etc/dhcp/dhclient.conf ]] && ! grep -q 'kipsend' "$etc/dhcp/dhclient.conf"; then
         printf '\n# kipsend: keep using the local resolver\nsupersede domain-name-servers 127.0.0.1;\n' >>"$etc/dhcp/dhclient.conf"
     fi
+    # The stub also resolved the server's own hostname; without it, sudo warns on every call.
+    if ! getent hosts "$(hostname)" >/dev/null; then
+        printf '127.0.1.1 %s\n' "$(hostname)" >>"$etc/hosts"
+    fi
     note "/etc/resolv.conf now points at Unbound"
 }
 

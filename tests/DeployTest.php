@@ -799,7 +799,7 @@ final class DeployTest extends TestCase
         try {
             mkdir("$dir/systemd");
             symlink('../run/systemd/resolve/stub-resolv.conf', "$dir/resolv.conf");
-            $out = $this->bash('set -euo pipefail; note() { :; }; systemctl() { :; }; ' . $this->shellFunction('use_local_resolver')
+            $out = $this->bash('set -euo pipefail; note() { :; }; systemctl() { :; }; getent() { :; }; ' . $this->shellFunction('use_local_resolver')
                 . 'use_local_resolver ' . escapeshellarg($dir) . '; echo DONE');
             $this->assertStringContainsString('DONE', $out);
             $this->assertFalse(is_link("$dir/resolv.conf"), 'the stub answers for our own name from the hostname');
@@ -813,6 +813,23 @@ final class DeployTest extends TestCase
         $this->assertStringContainsString('use_local_resolver /etc', $start);
         $this->assertStringContainsString('use_local_resolver /etc', explode('# --- 13.', $update, 2)[1], 'a server started by an earlier release is switched on update');
         $this->assertStringContainsString('/etc/resolv.conf', $this->read('deploy/verify.sh'));
+    }
+
+    public function testTheServerStillResolvesItsOwnHostnameWithoutTheStub(): void
+    {
+        $dir = $this->scratch();
+        try {
+            $run = fn (string $getent): string => $this->bash('set -euo pipefail; note() { :; }; systemctl() { :; }; '
+                . "hostname() { echo mail.example.com; }; getent() { $getent; }; " . $this->shellFunction('use_local_resolver')
+                . 'use_local_resolver ' . escapeshellarg($dir));
+            file_put_contents("$dir/hosts", "127.0.0.1 localhost\n");
+            $run('return 0');
+            $this->assertSame("127.0.0.1 localhost\n", file_get_contents("$dir/hosts"), 'a name that resolves is left alone');
+            $run('return 2');
+            $this->assertSame("127.0.0.1 localhost\n127.0.1.1 mail.example.com\n", file_get_contents("$dir/hosts"));
+        } finally {
+            $this->remove($dir);
+        }
     }
 
     private function scratch(): string
