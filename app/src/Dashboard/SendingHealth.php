@@ -64,10 +64,12 @@ final class SendingHealth
             'suppress_dirty' => false, 'queue_cache' => null,
         ];
         foreach (array_keys(Throttle::GROUPS) as $g) $out['throttle'][$g] = ['level' => 0, 'clean' => 0];
+        $retries = 0;
         foreach ($rows as $r) {
             switch ($r['k']) {
                 case 'set':
                     if ($r['a'] === 'warmup_cap') $out['warmup']['cap'] = $r['b'] === WarmUp::OFF ? null : max(1, (int) $r['b']);
+                    elseif ($r['a'] === WarmUp::RETRIES) $retries = $r['c'] >= gmdate('Y-m-d 00:00:00', $now) ? (int) $r['b'] : 0;
                     elseif (str_starts_with($r['a'], 'throttle:') && isset($out['throttle'][substr($r['a'], 9)])) {
                         $s = json_decode($r['b'], true);
                         if (is_array($s)) $out['throttle'][substr($r['a'], 9)] = ['level' => (int) ($s['level'] ?? 0), 'clean' => (int) ($s['clean'] ?? 0)];
@@ -105,6 +107,7 @@ final class SendingHealth
                     $out['warmup']['used'] = (int) $r['a'];
             }
         }
+        $out['warmup']['used'] += $retries;
         usort($out['domains'], fn ($x, $y) => $x['name'] <=> $y['name']);
         usort($out['keys'], fn ($x, $y) => $x['id'] <=> $y['id']);
         usort($out['blocklists'], fn ($x, $y) => $x['zone'] <=> $y['zone']);

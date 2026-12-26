@@ -17,6 +17,8 @@ final class WarmUp
     public const DEFAULT_START = 50;
     public const DEFAULT_MAX = 20000;
     public const OFF = 'off';
+    /** Settings key: retries of older messages handed over on the day in updated_at. */
+    public const RETRIES = 'warmup_retries';
     private const HEALTHY_BOUNCE = 0.02;
     private const HEALTHY_COMPLAINT = 0.0005;
     private const USE_NEEDED = 0.8;
@@ -43,11 +45,28 @@ final class WarmUp
     public static function sentToday(Database $db, int $now): int
     {
         // A plain count: it runs on every send, so it must not look at message_events like measure() does.
+        $midnight = gmdate('Y-m-d 00:00:00', $now);
         $row = $db->one(
-            "SELECT COUNT(*) AS n FROM messages WHERE status NOT IN ('suppressed', 'failed') AND created_at >= ?",
-            [gmdate('Y-m-d 00:00:00', $now)]
+            "SELECT COUNT(*) + COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE \"key\" = ? AND updated_at >= ?), 0) AS n
+               FROM messages WHERE status NOT IN ('suppressed', 'failed') AND created_at >= ?",
+            [self::RETRIES, $midnight, $midnight]
         );
         return (int) $row['n'];
+    }
+
+    /**
+     * A retry is one more send today, but the message keeps the day it arrived, so
+     * sentToday() would not see it. $by is -1 to give back a slot nothing used.
+     */
+    public static function countRetry(Database $db, int $now, int $by = 1): void
+    {
+        $db->query(
+            'INSERT INTO settings ("key", value, updated_at) VALUES (?, MAX(0, ?), ?)
+             ON CONFLICT("key") DO UPDATE SET
+                 value = MAX(0, CASE WHEN settings.updated_at >= ? THEN CAST(settings.value AS INTEGER) + ? ELSE ? END),
+                 updated_at = excluded.updated_at',
+            [self::RETRIES, $by, gmdate('Y-m-d H:i:s', $now), gmdate('Y-m-d 00:00:00', $now), $by, $by]
+        );
     }
 
     public function cap(): ?int { return self::currentCap($this->db, $this->start); }

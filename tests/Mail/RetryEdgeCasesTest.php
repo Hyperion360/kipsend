@@ -2,7 +2,8 @@
 namespace App\Tests\Mail;
 
 use App\Mail\{Retry, Sendmail, Suppressions};
-use App\Ops\Settings;
+use App\Dashboard\SendingHealth;
+use App\Ops\{Settings, WarmUp};
 use App\Tests\Ops\OpsTestCase;
 
 /** Which messages may be retried, the order of the gates, and what a failed hand-off or a failed write leaves behind. */
@@ -200,6 +201,40 @@ final class RetryEdgeCasesTest extends OpsTestCase
         $this->assertFalse($r['ok']);
         $this->assertStringContainsString('limit of 3', $r['message']);
         $this->assertSame('failed', $this->statusOf($pid2));
+    }
+
+    public function test_retrying_older_messages_uses_up_todays_warm_up_cap(): void
+    {
+        (new Settings($this->db))->set('warmup_cap', '1');
+        // A count left over from an earlier day says nothing about today.
+        (new Settings($this->db))->set(WarmUp::RETRIES, '9', time() - 2 * 86400);
+        $old = gmdate('Y-m-d H:i:s', time() - 3 * 86400);
+        [$first, $second] = [$this->stored(), $this->stored('failed', 'bob@dest.test')];
+        $this->db->query('UPDATE messages SET created_at = ?', [$old]);
+
+        $this->assertTrue($this->retryer()->retry($first)['ok']);
+        $this->assertSame(1, WarmUp::sentToday($this->db, time()));
+        $this->assertSame(1, (new SendingHealth($this->db))->load(50)['warmup']['used'], 'the settings page shows the same number');
+        $r = $this->retryer()->retry($second);
+        $this->assertFalse($r['ok']);
+        $this->assertStringContainsString('limit of 1', $r['message']);
+        $this->assertCount(1, glob($this->spool . '/*.eml'));
+    }
+
+    public function test_an_old_retry_the_mail_server_refuses_gives_its_slot_back(): void
+    {
+        $pid = $this->stored();
+        $this->db->query('UPDATE messages SET created_at = ?', [gmdate('Y-m-d H:i:s', time() - 3 * 86400)]);
+        $this->assertFalse($this->retryer($this->failingSendmail())->retry($pid)['ok']);
+        $this->assertSame(0, WarmUp::sentToday($this->db, time()));
+    }
+
+    public function test_a_retry_of_todays_failed_message_is_counted_once(): void
+    {
+        $pid = $this->stored();
+        $this->db->query('UPDATE messages SET created_at = ?', [gmdate('Y-m-d H:i:s')]);
+        $this->assertTrue($this->retryer()->retry($pid)['ok']);
+        $this->assertSame(1, WarmUp::sentToday($this->db, time()));
     }
 
     // ---- failure paths ----
