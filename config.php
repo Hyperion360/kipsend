@@ -4,6 +4,8 @@
 // artifact (kip build), and convenient under containers. Unset, everything
 // stays in app/ beside this file.
 $dataDir = getenv('KIP_DATA_DIR') ?: __DIR__ . '/app';
+// An on/off switch: 1, true, yes or on, in any case. Anything else is off.
+$isOn = static fn (string|false $value): bool => in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'on'], true);
 return [
     'env'     => getenv('KIP_ENV') ?: 'prod', // prod default, D4 info-disclosure rule
     'db'      => ['dsn' => 'sqlite:' . $dataDir . '/data.sqlite'],
@@ -37,9 +39,9 @@ return [
         'content_scorer' => getenv('KIPSEND_CONTENT_SCORER') ?: null,
         'spam_phrases_file' => getenv('KIPSEND_SPAM_PHRASES_FILE') ?: null,
         // Lets the send API accept 'attachments'. Off unless set to 1, true, yes or on.
-        'attachments' => in_array(strtolower(trim((string) getenv('KIPSEND_ATTACHMENTS'))), ['1', 'true', 'yes', 'on'], true),
+        'attachments' => $isOn(getenv('KIPSEND_ATTACHMENTS')),
         // Optional MTA-STS records and checks. The mode is testing, enforce or none; anything else is testing.
-        'mta_sts' => in_array(strtolower(trim((string) getenv('KIPSEND_MTA_STS'))), ['1', 'true', 'yes', 'on'], true),
+        'mta_sts' => $isOn(getenv('KIPSEND_MTA_STS')),
         'mta_sts_mode' => getenv('KIPSEND_MTA_STS_MODE') ?: 'testing',
         'recipient_hourly_cap' => 5, // messages to one address per rolling hour, all keys together
         // DNS and server health checks. server_ip is the public address mail leaves from;
