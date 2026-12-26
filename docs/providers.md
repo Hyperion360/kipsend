@@ -52,9 +52,8 @@ check in SES that the destination (`kipsend-sns` if `ses:setup` created it) is e
 points at the printed topic. After a run with another `--topic` it still points at the old
 one, and bounces and complaints stop reaching Kipsend until you edit it.
 
-Add the printed lines to `deploy/env` and run `deploy/install.sh` again. It rewrites
-`/etc/postfix/main.cf`, so then (re)apply the [Postfix relay settings](#postfix-settings).
-After that, run the same
+Add the printed lines to `deploy/env`, run `deploy/install.sh` again, then add the
+[Postfix relay settings](#postfix-settings). Later runs keep them. After that, run the same
 command with `ses:subscribe` in place of `ses:setup us-east-1`. That subscribes
 `<KIP_BASE_URL>/events/ses` to the topic; read the web server notes under
 [Subscribing the Events Endpoint](#subscribing-the-events-endpoint) first.
@@ -231,9 +230,11 @@ page), the events secret you set, and a staging copy of Kipsend on a public HTTP
 
 ## Postfix Settings
 
-`deploy/install.sh` writes `/etc/postfix/main.cf` from its own template, without these
-lines. (Re)apply them after every run of it, upgrades included. Until you do, Postfix
-delivers mail directly instead of relaying, even with `KIPSEND_PROVIDER=ses`.
+`deploy/install.sh` writes `/etc/postfix/main.cf` from its own template, which does not have
+these lines, so add them yourself once. Until you do, Postfix delivers mail directly instead
+of relaying, even with `KIPSEND_PROVIDER=ses`. Later runs keep the six lines as you left them
+for as long as `KIPSEND_PROVIDER` is `ses` and `relayhost` is set. Anything else you add to
+`main.cf` is replaced by the template.
 
 Add these lines to `/etc/postfix/main.cf`. Change the region in the hostname if you send
 from somewhere other than `us-east-1`.
@@ -264,8 +265,7 @@ systemctl reload postfix
 ## Environment Variables
 
 Set these in `deploy/env`, then run `deploy/install.sh` again. It rewrites
-`/etc/postfix/main.cf`, so with Amazon SES (re)apply the
-[Postfix relay settings](#postfix-settings) afterwards.
+`/etc/postfix/main.cf` and keeps the Amazon SES [relay settings](#postfix-settings) you added.
 
 | Variable | What it does |
 | --- | --- |

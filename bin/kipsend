@@ -149,9 +149,9 @@ switch ($cmd) {
         echo App\Provider\Ses\Setup::summary($out, $options['config-set']), "\n\n";
         echo "Add these lines to deploy/env in your checkout, then run deploy/install.sh again:\n\n";
         echo "KIPSEND_PROVIDER=ses\nKIPSEND_SES_REGION=$region\nKIPSEND_SES_TOPIC_ARN={$out['topic_arn']}\nKIPSEND_SES_CONFIG_SET={$options['config-set']}\n\n";
-        echo "deploy/install.sh rewrites /etc/postfix/main.cf. After every run of it, add the relayhost and\n";
-        echo "smtp_sasl_* lines again (Postfix Settings in docs/providers.md) and reload Postfix,\n";
-        echo "or Postfix delivers mail directly instead of through SES.\n\n";
+        echo "After that run, add the relayhost and smtp_sasl_* lines to /etc/postfix/main.cf (Postfix\n";
+        echo "Settings in docs/providers.md) and reload Postfix. Until you do, Postfix delivers mail\n";
+        echo "directly instead of through SES. Later installer runs keep those lines.\n\n";
         echo "After that, run: kipsend ses:subscribe\n\n";
         if ($domains === []) echo "No domain is active yet, so none was added to SES. Activate one and run this again.\n";
         foreach ($out['domains'] as $domain => $records) {

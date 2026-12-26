@@ -170,18 +170,35 @@ note "mail name $HELO_NAME, panel $PUBLIC_HOST, send API body limit $API_BODY_MB
 
 # Copies a template to its place with placeholders filled in. Keeps a backup of a changed file,
 # named .bak: logrotate reads every other file in /etc/logrotate.d as configuration.
-render() { # src dst mode owner:group
-    local src=$1 dst=$2 mode=$3 owner=$4 tmp
+render() { # src dst mode owner:group [settings to keep, one "name = value" line each]
+    local src=$1 dst=$2 mode=$3 owner=$4 keep=${5:-} tmp names
     tmp=$(mktemp)
     sed -e "s|@HELO_NAME@|$HELO_NAME|g" -e "s|@PUBLIC_HOST@|$PUBLIC_HOST|g" -e "s|@BIND_ADDRESS@|$BIND_ADDRESS|g" \
         -e "s|@API_BODY_MB@|$API_BODY_MB|g" -e "s|@MTA_STS_MODE@|$MTA_STS_MODE|g" \
         -e "s|@MTA_STS_MAX_AGE@|$MTA_STS_MAX_AGE|g" "$src" >"$tmp"
     if grep -q '@[A-Z_]*@' "$tmp"; then rm -f "$tmp"; die "unfilled placeholder left in $src"; fi
+    if [[ -n $keep ]]; then
+        # A kept line takes the template's place, so Postfix sees one value for each setting.
+        names=$(sed 's/[[:space:]]*=.*//' <<<"$keep" | paste -sd'|' -)
+        { grep -Ev "^($names)[[:space:]]*=" "$tmp" || true; printf '%s\n' "$keep"; } >"$tmp.kept"
+        mv "$tmp.kept" "$tmp"
+    fi
     mkdir -p "$(dirname "$dst")"
     if [[ -f $dst ]] && ! cmp -s "$tmp" "$dst"; then cp -p "$dst" "$dst.kipsend-bak-$STAMP.bak"; note "backed up $dst"; fi
     install -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$tmp" "$dst"
     rm -f "$tmp"
     note "wrote $dst"
+}
+
+# SES mode needs lines in main.cf that the template does not have, which the admin adds by
+# hand (docs/providers.md). This prints the ones in place now, so the rewrite keeps them and
+# Postfix is not left delivering on its own. With any other provider it prints nothing, which
+# is how a server goes back to delivering its own mail.
+relay_lines() {
+    [[ $(env_as_app KIPSEND_PROVIDER | tr '[:upper:]' '[:lower:]') == ses ]] || return 0
+    [[ -n $(postconf -h relayhost 2>/dev/null || true) ]] || return 0
+    postconf -n relayhost smtp_sasl_auth_enable smtp_sasl_password_maps smtp_sasl_security_options \
+        smtp_tls_security_level smtp_tls_note_starttls_offer 2>/dev/null || true
 }
 
 # Installers before this one kept copies without .bak, and logrotate reads those too: the
@@ -402,7 +419,9 @@ runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && p
 
 # --- 6. Postfix ----------------------------------------------------------------------
 step "Configuring Postfix"
-render "$DEPLOY/postfix/main.cf" /etc/postfix/main.cf 0644 root:root
+RELAY_LINES=$(relay_lines)
+[[ -z $RELAY_LINES ]] || note "keeping the SES relay settings already in main.cf"
+render "$DEPLOY/postfix/main.cf" /etc/postfix/main.cf 0644 root:root "$RELAY_LINES"
 # The provider slow-down limits live in main.cf and were just overwritten. Forget that
 # they were applied, so the helper below adds them again.
 rm -f /var/lib/kipsend-apply/postfix.sha

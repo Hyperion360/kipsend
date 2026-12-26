@@ -83,7 +83,7 @@ Limits for one request:
 
 The 8 MB request limit counts the base64 text, which is a third larger than the files, together with `text`, `html` and the rest of the JSON. The largest files and the largest `text` and `html` do not fit in one request. A relay provider can also set its own, smaller message limit.
 
-**For operators:** to turn attachments on, set `KIPSEND_ATTACHMENTS=1` in `deploy/env` (or the file `KIPSEND_ENV_FILE` points to) and run the installer again. The installer copies that file over `/etc/kipsend/env` and sets the request limit of the web server and PHP to match, so editing `/etc/kipsend/env` by hand is not enough. On a server that relays through a provider, every installer run replaces `/etc/postfix/main.cf`: add the `relayhost` and `smtp_sasl_*` lines again afterwards (see [providers.md](providers.md)).
+**For operators:** to turn attachments on, set `KIPSEND_ATTACHMENTS=1` in `deploy/env` (or the file `KIPSEND_ENV_FILE` points to) and run the installer again. The installer copies that file over `/etc/kipsend/env` and sets the request limit of the web server and PHP to match, so editing `/etc/kipsend/env` by hand is not enough.
 
 ### Response
 

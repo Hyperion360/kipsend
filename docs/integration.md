@@ -128,8 +128,7 @@ smtp_send('ana@example.net', 'Your order has shipped', 'Your order is on its way
 Base64 for the body sidesteps line-length limits and the "a line that starts with a dot"
 rule. If you later need HTML or attachments, use the API or build a multipart body. The API
 takes attachments only when the operator has turned them on (`KIPSEND_ATTACHMENTS` in
-`deploy/env` or `KIPSEND_ENV_FILE`, then the installer again, and on a server that relays
-through a provider the Postfix relay lines have to be added again afterwards); the limits are in
+`deploy/env` or `KIPSEND_ENV_FILE`, then the installer again); the limits are in
 [api.md](api.md#attachments).
 
 Three things to know about port 587:

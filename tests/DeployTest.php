@@ -289,6 +289,66 @@ final class DeployTest extends TestCase
         );
     }
 
+    /** main.cf as a re-run writes it, given the env line, the live relayhost and the live relay lines. */
+    private function mainCfAfterRerun(string $envText, string $relayhost, string $live): string
+    {
+        $dir = sys_get_temp_dir() . '/ks-relay-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        file_put_contents("$dir/env", $envText);
+        file_put_contents("$dir/template", "myhostname = @HELO_NAME@\nsmtp_tls_security_level = may\nsmtp_tls_loglevel = 1\n");
+        $out = $this->bash('set -euo pipefail; ENV_SRC=' . escapeshellarg("$dir/env") . '; STAMP=1; HELO_NAME=mail.example.com; '
+            . 'PUBLIC_HOST=x; BIND_ADDRESS=x; API_BODY_MB=2; MTA_STS_MODE=testing; MTA_STS_MAX_AGE=1; note() { :; }' . "\n"
+            . 'install() { cp "${@: -2:1}" "${@: -1}"; }' . "\n"
+            . 'postconf() { if [[ $1 == -h ]]; then printf %s ' . escapeshellarg($relayhost) . '; else printf %s ' . escapeshellarg($live) . '; fi; }' . "\n"
+            . $this->shellFunction('env_as_app') . $this->shellFunction('relay_lines') . $this->shellFunction('render')
+            . 'render ' . escapeshellarg("$dir/template") . ' ' . escapeshellarg("$dir/main.cf") . ' 0644 root:root "$(relay_lines)"');
+        $written = (string) @file_get_contents("$dir/main.cf");
+        array_map('unlink', glob("$dir/*"));
+        rmdir($dir);
+        $this->assertNotSame('', $written, $out);
+        return $written;
+    }
+
+    /** A re-run on an SES server must not leave Postfix delivering on its own (docs/providers.md). */
+    public function testRewritingMainCfKeepsTheSesRelayLines(): void
+    {
+        $live = "relayhost = [email-smtp.eu-west-1.amazonaws.com]:587\nsmtp_sasl_auth_enable = yes\nsmtp_tls_security_level = encrypt";
+        foreach (["KIPSEND_PROVIDER=ses\n", "KIPSEND_PROVIDER=\"SES\"\n"] as $env) {
+            $this->assertSame(
+                "myhostname = mail.example.com\nsmtp_tls_loglevel = 1\n$live\n",
+                $this->mainCfAfterRerun($env, '[email-smtp.eu-west-1.amazonaws.com]:587', $live),
+                $env,
+            );
+        }
+    }
+
+    /** Removing KIPSEND_PROVIDER is how a server goes back to delivering its own mail. */
+    public function testRewritingMainCfKeepsNoRelayLinesWithoutSesOrARelayhost(): void
+    {
+        $template = "myhostname = mail.example.com\nsmtp_tls_security_level = may\nsmtp_tls_loglevel = 1\n";
+        $live = "relayhost = [smtp.example.net]:587\nsmtp_tls_security_level = encrypt";
+        foreach (['', "KIPSEND_PROVIDER=postfix\n", "KIPSEND_PROVIDER=acs\n"] as $env) {
+            $this->assertSame($template, $this->mainCfAfterRerun($env, '[smtp.example.net]:587', $live), $env);
+        }
+        // A first install, or SES before the lines were added: nothing to keep.
+        $this->assertSame($template, $this->mainCfAfterRerun("KIPSEND_PROVIDER=ses\n", '', 'smtp_tls_security_level = may'));
+    }
+
+    public function testTheInstallerHandsTheRelayLinesToTheMainCfItWrites(): void
+    {
+        $install = $this->read('deploy/install.sh');
+        $this->assertMatchesRegularExpression(
+            '~^RELAY_LINES=\$\(relay_lines\)\n(?:.*\n)*?render "\$DEPLOY/postfix/main\.cf" /etc/postfix/main\.cf 0644 root:root "\$RELAY_LINES"$~m',
+            $install,
+        );
+        // The documented lines are the ones read back.
+        $this->assertSame(1, preg_match('/^relay_lines\(\) \{.*?^\}/ms', $install, $f));
+        $this->assertSame(1, preg_match('/^## Postfix Settings\n.*?^```\n(.*?)^```/ms', $this->read('docs/providers.md'), $d));
+        preg_match_all('/^(\w+) =/m', $d[1], $names);
+        $this->assertNotEmpty($names[1]);
+        foreach ($names[1] as $name) $this->assertMatchesRegularExpression('/\b' . $name . '\b/', $f[0], $name);
+    }
+
     public function testSmtpUserNamesAreMatchedLiterallyNotAsARegex(): void
     {
         if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
