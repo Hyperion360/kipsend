@@ -904,6 +904,16 @@ final class DeployTest extends TestCase
         }
     }
 
+    public function testTheDatabaseIsMigratedRightAfterTheNewCodeIsCopied(): void
+    {
+        // php-fpm serves the new files as soon as they land, and they need the new tables.
+        $install = $this->read('deploy/install.sh');
+        $migrate = strpos($install, 'php bin/kipsend warmup:status');
+        $this->assertNotFalse($migrate);
+        $this->assertGreaterThan(strpos($install, '# --- 4. Environment file'), $migrate);
+        $this->assertLessThan(strpos($install, '# --- 6. Postfix'), $migrate);
+    }
+
     public function testTheGuideNeverRunsDkimActivateWithoutItsSelector(): void
     {
         foreach (['docs/deploy.md', 'README.md'] as $file) {

@@ -379,6 +379,12 @@ install -m 0755 "$DEPLOY/bin/kipsend" /usr/local/sbin/kipsend
 install -d /etc/letsencrypt/renewal-hooks/deploy
 install -m 0755 "$DEPLOY/bin/certbot-deploy-hook" /etc/letsencrypt/renewal-hooks/deploy/kipsend
 
+# --- 5b. Database ------------------------------------------------------------------------------
+# Ahead of the services: php-fpm already serves the new files, and they need the new tables.
+step "Creating the databases"
+runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && php bin/kipsend warmup:status >/dev/null"
+note "migrations ran"
+
 # --- 6. Postfix ----------------------------------------------------------------------
 step "Configuring Postfix"
 render "$DEPLOY/postfix/main.cf" /etc/postfix/main.cf 0644 root:root
@@ -464,11 +470,6 @@ done
 systemctl daemon-reload
 render "$DEPLOY/logrotate/kipsend" /etc/logrotate.d/kipsend 0644 root:root
 render "$DEPLOY/fail2ban/kipsend.local" /etc/fail2ban/jail.d/kipsend.local 0644 root:root
-
-# --- 12. Database ---------------------------------------------------------------------------------
-step "Creating the databases"
-runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && php bin/kipsend warmup:status >/dev/null"
-note "migrations ran"
 
 # --- 13. Stop here unless asked ---------------------------------------------------------------------
 if [[ $START != yes ]]; then
