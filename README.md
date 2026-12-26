@@ -59,7 +59,7 @@ php -d memory_limit=1G vendor/bin/phpunit
 
 ## Daily operator commands
 
-`php bin/kipsend` runs these: `domain:add`, `domain:activate`, `domain:check`, `key:create`, `dkim:generate`, `dkim:activate`, `server:check`, `suppress:sync`, `resume domain|key <name>`, `warmup:status`, and `blocklist:status`. Key names are unique among live keys, so `resume key <name>` always means one key.
+`php bin/kipsend` runs these: `domain:add`, `domain:activate`, `domain:check`, `key:create`, `dkim:generate`, `dkim:activate`, `dkim:write-config`, `server:check`, `suppress:sync`, `resume domain|key <name>`, `warmup:status`, and `blocklist:status`. Key names are unique among live keys, so `resume key <name>` always means one key.
 
 ## Documents
 

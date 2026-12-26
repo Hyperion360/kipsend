@@ -181,13 +181,18 @@ figures as hints.
    `kipsend key:create`, `kipsend dkim:generate`). Publish the DNS it prints. Run `kipsend`
    as root: it switches to the app's user and loads `/etc/kipsend/env`. Do not run
    `/opt/kipsend/bin/kipsend` by hand, which would start a second, empty set of databases.
-   Check the domain:
+   Check the domain, then switch the new key on. `ks202612` stands for the selector that
+   `dkim:generate` printed:
 
    ```
    kipsend domain:check example.com
-   kipsend dkim:activate example.com
+   kipsend dkim:activate example.com ks202612
+   kipsend dkim:write-config
    kipsend domain:activate example.com
    ```
+
+   `dkim:write-config` hands the key to the signer, which reloads by itself. Mail sent
+   before that leaves unsigned.
 7. Publish the bounce domain's MX and SPF records (see the table above). Nothing else is
    needed on the server: the app's hourly job lists every domain's bounce domain, and the
    root helper hands the list to Postfix. To do it right now instead of waiting for the

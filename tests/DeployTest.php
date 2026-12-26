@@ -832,6 +832,13 @@ final class DeployTest extends TestCase
         }
     }
 
+    public function testTheGuideActivatesADkimKeyTheWayTheCommandDoes(): void
+    {
+        $guide = $this->read('docs/deploy.md');
+        $this->assertMatchesRegularExpression('/kipsend dkim:activate example\.com ks\d{6}\n\s+kipsend dkim:write-config\n/', $guide,
+            'dkim:activate needs a selector, and only dkim:write-config hands the key to the signer');
+    }
+
     private function scratch(): string
     {
         $dir = sys_get_temp_dir() . '/ks-sh-' . bin2hex(random_bytes(4));
