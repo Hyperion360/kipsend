@@ -119,7 +119,7 @@ header nav form button:hover { border-color: var(--muted); }
 /* Narrow pages (log in, password reset, unsubscribe): one field per row, same controls as the dashboard. */
 main:not(.wide) form { display: grid; gap: 1rem; max-width: 24rem; margin: 0 0 1.5rem; }
 main:not(.wide) label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 600; }
-main:not(.wide) input:not([type=hidden]) { font: inherit; min-height: 2.75rem; padding: .5rem .7rem; color: var(--fg); background: var(--bg); border: 1px solid var(--muted); border-radius: 0; width: 100%; }
+main:not(.wide) input:not([type=hidden]) { font: inherit; font-size: 1rem; font-weight: 400; min-height: 2.75rem; padding: .5rem .7rem; color: var(--fg); background: var(--bg); border: 1px solid var(--muted); border-radius: 0; width: 100%; }
 main:not(.wide) button { justify-self: start; font: inherit; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.1rem; cursor: pointer; border: 1px solid var(--ks-accent); background: var(--ks-accent); color: var(--ks-on-accent); border-radius: 0; }
 main:not(.wide) :focus-visible { outline: 2px solid var(--ks-accent); outline-offset: 2px; }
 
@@ -206,7 +206,7 @@ main.wide .ks-form > button { justify-self: start; }
 .ks-filters { background: var(--ks-panel); border: 1px solid var(--border); padding: 1rem 1.25rem; }
 main.wide label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 600; }
 main.wide label small { font-weight: 400; color: var(--muted); }
-main.wide input:not([type=hidden], [type=checkbox], [type=radio]), main.wide select { font: inherit; min-height: 2.75rem; padding: .5rem .7rem; color: var(--fg); background: var(--bg); border: 1px solid var(--muted); border-radius: 0; width: 100%; }
+main.wide input:not([type=hidden], [type=checkbox], [type=radio]), main.wide select { font: inherit; font-size: 1rem; font-weight: 400; min-height: 2.75rem; padding: .5rem .7rem; color: var(--fg); background: var(--bg); border: 1px solid var(--muted); border-radius: 0; width: 100%; }
 main.wide input[type=file] { padding: .5rem; }
 /* A checkbox group: one row per choice, box beside its words, 44px rows to tap. */
 main.wide fieldset { margin: 0; padding: .75rem 1rem 1rem; border: 1px solid var(--border); display: grid; gap: 0 1.5rem; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
