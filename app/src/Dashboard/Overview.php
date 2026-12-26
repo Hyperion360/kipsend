@@ -13,7 +13,8 @@ final class Overview
 
     /**
      * @return array{today: array<string,int>, month: array<string,int>, days: list<array<string,int|string>>,
-     *               suppressions: int, pending: list<string>, nearLimit: list<array{name:string,used:int,limit:int}>}
+     *               suppressions: int, pending: list<string>, disabled: list<string>, paused: list<string>,
+     *               nearLimit: list<array{name:string,used:int,limit:int}>}
      */
     public function load(?int $now = null): array
     {
@@ -29,6 +30,12 @@ final class Overview
              UNION ALL
              SELECT 'pending', name, 0, 0, 0, 0, 0 FROM domains WHERE status = 'pending'
              UNION ALL
+             SELECT 'disabled', name, 0, 0, 0, 0, 0 FROM domains WHERE status = 'disabled'
+             UNION ALL
+             SELECT 'paused', 'Domain ' || name, 0, 0, 0, 0, 0 FROM domains WHERE paused_at IS NOT NULL
+             UNION ALL
+             SELECT 'paused', 'API key ' || name || ' (' || key_prefix || ')', 0, 0, 0, 0, 0 FROM api_keys WHERE paused_at IS NOT NULL AND revoked_at IS NULL
+             UNION ALL
              SELECT 'key', k.name || ' (' || k.key_prefix || ')', k.daily_limit,
                     (SELECT COUNT(*) FROM messages m WHERE m.api_key_id = k.id AND m.created_at >= ?
                         AND m.status != 'suppressed' AND COALESCE(m.detail, '') != 'recipient_domain_invalid'), 0, 0, 0
@@ -37,12 +44,12 @@ final class Overview
         );
 
         $byDay = [];
-        $out = ['suppressions' => 0, 'pending' => [], 'nearLimit' => []];
+        $out = ['suppressions' => 0, 'pending' => [], 'disabled' => [], 'paused' => [], 'nearLimit' => []];
         foreach ($rows as $r) {
             switch ($r['k']) {
                 case 'day': $byDay[$r['a']] = $r; break;
                 case 'supp': $out['suppressions'] = (int) $r['n1']; break;
-                case 'pending': $out['pending'][] = (string) $r['a']; break;
+                case 'pending': case 'disabled': case 'paused': $out[$r['k']][] = (string) $r['a']; break;
                 case 'key':
                     if ((int) $r['n2'] >= (int) $r['n1'] * self::NEAR_LIMIT) {
                         $out['nearLimit'][] = ['name' => (string) $r['a'], 'used' => (int) $r['n2'], 'limit' => (int) $r['n1']];

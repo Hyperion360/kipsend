@@ -51,12 +51,18 @@ $complaintHigh = $month['delivered'] > 0 && $month['complaints'] * 1000 > $month
 
 <section aria-labelledby="attn-h" class="ks-panel">
   <h2 id="attn-h">Needs Attention</h2>
-  <?php if ($pending === [] && $nearLimit === []): ?>
+  <?php if ($pending === [] && $disabled === [] && $paused === [] && $nearLimit === []): ?>
   <p class="ks-empty">Nothing needs attention. Every domain is switched on and no key is close to its daily limit.</p>
   <?php else: ?>
   <ul class="ks-list">
     <?php foreach ($pending as $name): ?>
     <li><span class="ks-badge ks-badge--warn">Pending</span> <strong><?= $this->e($name) ?></strong> cannot send yet. <a href="/domains">Open domains</a></li>
+    <?php endforeach; ?>
+    <?php foreach ($disabled as $name): ?>
+    <li><span class="ks-badge ks-badge--mute">Off</span> <strong><?= $this->e($name) ?></strong> is switched off and sends nothing. <a href="/domains">Open domains</a></li>
+    <?php endforeach; ?>
+    <?php foreach ($paused as $name): ?>
+    <li><span class="ks-badge ks-badge--bad">Paused</span> <strong><?= $this->e($name) ?></strong> is paused and sends nothing until you resume it. <a href="/settings">Open settings</a></li>
     <?php endforeach; ?>
     <?php foreach ($nearLimit as $k): ?>
     <li><span class="ks-badge ks-badge--warn"><?= $k['used'] >= $k['limit'] ? 'At limit' : 'Near limit' ?></span> <strong><?= $this->e($k['name']) ?></strong> has used <?= Fmt::num($k['used']) ?> of <?= Fmt::num($k['limit']) ?> messages today. <a href="/keys">Open API keys</a></li>

@@ -39,6 +39,21 @@ final class OverviewTest extends DashboardTestCase
         $this->assertMatchesRegularExpression('~Suppressed addresses.*?<a href="/suppressions">1</a>~s', $body, 'only the live suppression counts');
     }
 
+    public function test_a_switched_off_or_paused_domain_or_key_needs_attention(): void
+    {
+        $this->db->query("UPDATE domains SET status = 'active'");
+        foreach (['off' => "status = 'disabled'", 'held' => "paused_at = '2026-01-01 00:00:00'"] as $word => $change) {
+            $this->db->query("INSERT INTO domains (name, bounce_domain, status, created_at) VALUES ('$word.test', 'b.$word.test', 'active', '2026-01-01 00:00:00')");
+            $this->db->query("UPDATE domains SET $change WHERE name = '$word.test'");
+        }
+        $this->db->query("INSERT INTO api_keys (name, key_prefix, key_hash, daily_limit, created_at, paused_at) VALUES ('mailer','ks_abcdef','h',0,'2026-01-01 00:00:00','2026-01-01 00:00:00')");
+        $body = $this->ok($this->admin->get('/dashboard'));
+        $this->assertStringNotContainsString('Nothing needs attention', $body);
+        $this->assertStringContainsString('<strong>off.test</strong> is switched off', $body);
+        $this->assertStringContainsString('<strong>Domain held.test</strong> is paused', $body);
+        $this->assertStringContainsString('<strong>API key mailer (ks_abcdef)</strong> is paused', $body);
+    }
+
     public function test_a_calm_install_says_so(): void
     {
         $this->db->query("UPDATE domains SET status = 'active'");
