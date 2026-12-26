@@ -211,6 +211,7 @@ main.wide input.ks-narrow { width: 6rem; flex: none; }
 .ks-pager { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .ks-pager a, .ks-pager span[aria-disabled] { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--border); background: var(--ks-panel); }
 .ks-pager span[aria-disabled] { color: var(--muted); }
+.ks-panel .ks-pager { margin-top: 1rem; }
 
 .ks-timeline { list-style: none; margin: 0; padding: 0 0 0 1.25rem; border-left: 2px solid var(--border); display: grid; gap: 1.5rem; }
 .ks-timeline > li { position: relative; }
