@@ -122,7 +122,8 @@ apply_bounce_domains() {
     [[ -z $bad ]] || { log "refusing kipsend-bounce-domains, unexpected line: $(short "$bad")"; return 1; }
     {
         echo "# Written by kipsend-apply from kipsend-bounce-domains. Do not edit."
-        grep -Ev '^(#.*)?$' "$work/bounce" | LC_ALL=C sort -u | sed 's/$/ kipsend-bounce:/'
+        # grep exits 1 when the list is only comments, which is a normal empty list.
+        { grep -Ev '^(#.*)?$' "$work/bounce" || true; } | LC_ALL=C sort -u | sed 's/$/ kipsend-bounce:/'
     } >"$work/bounce.map"
     if [[ -f $dst ]] && cmp -s "$work/bounce.map" "$dst" && [[ -f $dst.db ]]; then return 0; fi
     install -m 0644 -o root -g root "$work/bounce.map" "$dst"

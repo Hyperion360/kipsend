@@ -735,6 +735,23 @@ final class DeployTest extends TestCase
         $this->assertStringContainsString('limit_req zone=kipsend_web', $loc[1]);
     }
 
+    public function testAnEmptyBounceListStillBuildsAnEmptyMap(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $dir = sys_get_temp_dir() . '/ks-bounce-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $function = str_replace('/etc/postfix/bounce_domains', "$dir/map", $this->shellFunction('apply_bounce_domains', 'deploy/bin/kipsend-apply'));
+        $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; postmap() { :; }; service_active() { return 1; }; '
+            . 'install() { cp "${@: -2:1}" "${@: -1}"; }; FRAG=' . $dir . '; work=' . $dir . "\n";
+        foreach (["# none yet\n" => '', "# one\nx.example.com\n" => "x.example.com kipsend-bounce:\n"] as $list => $rows) {
+            file_put_contents("$dir/kipsend-bounce-domains", $list);
+            $out = $this->bash($stubs . $function . 'apply_bounce_domains; echo "rc=$?"');
+            $this->assertStringContainsString('rc=0', $out, $list);
+            $this->assertStringEndsWith("Do not edit.\n$rows", (string) file_get_contents("$dir/map"));
+        }
+        $this->bash('rm -rf ' . escapeshellarg($dir));
+    }
+
     /** A Unix socket made under umask 007 is 0770. Either mode lets the owner and group connect and nobody else. */
     public function testVerifyAcceptsTheSignerSocketAsOpenDkimMakesIt(): void
     {
