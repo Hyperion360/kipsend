@@ -74,9 +74,9 @@ final class Retention
     /** Unsubscribe links have their own, longer life; the same chunked walk down the created_at index. */
     private function forgetUnsubscribeLinks(string $cutoff): void
     {
-        $doomed = 'SELECT public_id FROM unsubscribe_links WHERE created_at < ? ORDER BY created_at LIMIT ' . $this->chunk;
+        $doomed = 'SELECT rowid FROM unsubscribe_links WHERE created_at < ? ORDER BY created_at LIMIT ' . $this->chunk;
         do {
-            $n = Tx::run($this->db, fn() => $this->db->query("DELETE FROM unsubscribe_links WHERE public_id IN ($doomed)", [$cutoff])->rowCount());
+            $n = Tx::run($this->db, fn() => $this->db->query("DELETE FROM unsubscribe_links WHERE rowid IN ($doomed)", [$cutoff])->rowCount());
         } while ($n === $this->chunk);
     }
 
