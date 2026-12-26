@@ -720,6 +720,21 @@ final class DeployTest extends TestCase
         $this->assertSame([], (new \App\Mail\Bounce\LogParser(strtotime('2026-11-08 00:00:00 UTC')))->parse($line));
     }
 
+    /** nginx refuses a larger body before PHP sees it, so the upload form's own limit has to fit. */
+    public function testTheSuppressionUploadFitsThroughTheWebServer(): void
+    {
+        $conf = $this->read('deploy/nginx/kipsend.conf');
+        $this->assertSame(1, preg_match('#^    location = /suppressions/import \{\n(.*?)^    \}#ms', $conf, $loc), 'the upload needs its own location');
+        $this->assertSame(1, preg_match('/client_max_body_size (\d+)m;/', $loc[1], $m));
+        $limit = (int) $m[1] * 1024 * 1024;
+        // The file plus the multipart envelope and the token.
+        $this->assertGreaterThan(\App\Dashboard\SuppressionList::MAX_IMPORT_BYTES + 4096, $limit);
+        // post_max_size is never under 2 MB (api_body_mb), and PHP drops the whole form over it.
+        $this->assertLessThanOrEqual(2 * 1024 * 1024, $limit);
+        $this->assertStringContainsString('include snippets/kipsend-fastcgi.conf;', $loc[1]);
+        $this->assertStringContainsString('limit_req zone=kipsend_web', $loc[1]);
+    }
+
     /** A Unix socket made under umask 007 is 0770. Either mode lets the owner and group connect and nobody else. */
     public function testVerifyAcceptsTheSignerSocketAsOpenDkimMakesIt(): void
     {
