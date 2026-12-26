@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= $this->e($title ?? 'Kip') ?></title>
+  <title><?= $this->e($title ?? 'Kipsend') ?></title>
   <link rel="icon" href="data:,"><!-- empty data icon: without it browsers request /favicon.ico on every page and log a 404 -->
   <link rel="stylesheet" href="/style.css">
   <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
@@ -14,7 +14,7 @@
   <a class="ks-skip" href="#main">Skip to content</a>
   <header>
     <nav aria-label="Main">
-      <a href="/">Home</a>
+      <a href="/" class="ks-brand">Kipsend</a>
       <?php if ($isAdmin ?? false): ?>
       <?php foreach (['dashboard' => 'Overview', 'messages' => 'Messages', 'suppressions' => 'Suppressions', 'keys' => 'API Keys', 'domains' => 'Domains', 'webhooks' => 'Webhooks', 'provider' => 'Provider', 'settings' => 'Settings'] as $slug => $label): ?>
       <a href="/<?= $slug ?>"<?= ($current ?? '') === $slug ? ' aria-current="page"' : '' ?>><?= $label ?></a>

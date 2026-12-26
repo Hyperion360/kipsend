@@ -14,4 +14,11 @@ final class UiCopyTest extends DashboardTestCase
         $this->assertStringContainsString('href="/messages?status=queued"', $body);
         $this->assertStringNotContainsString('No mail in the last 30 days', $body);
     }
+
+    public function test_every_page_names_the_product_in_its_header(): void
+    {
+        foreach ([$this->admin->get('/dashboard'), $this->guest->get('/')] as $r) {
+            $this->assertStringContainsString('<a href="/" class="ks-brand">Kipsend</a>', $this->ok($r));
+        }
+    }
 }
