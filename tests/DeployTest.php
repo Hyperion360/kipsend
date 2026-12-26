@@ -138,12 +138,16 @@ final class DeployTest extends TestCase
     {
         $b = $this->read('deploy/bin/build-release');
         $this->assertStringContainsString('composer install --no-dev --optimize-autoloader', $b);
-        foreach (['.git/', 'research/', 'docs/superpowers/', 'tests/', '*.sqlite*', 'node_modules/', 'deploy/env'] as $x) {
+        // `.git` without a slash: in a git worktree it is a file that names the local checkout.
+        foreach (['.git', 'research/', 'docs/superpowers/', 'tests/', '*.sqlite*', 'node_modules/', 'deploy/env'] as $x) {
             $this->assertStringContainsString("--exclude '$x'", $b, "build-release does not exclude $x");
         }
+        // macOS attributes make tar on the server warn once per file.
+        $this->assertStringContainsString('tar --no-xattrs -czf', $b);
         $this->assertTrue(is_executable($this->root . '/deploy/bin/build-release'));
         $install = $this->read('deploy/install.sh');
         $this->assertStringContainsString('--release', $install);
+        $this->assertStringContainsString("--exclude '.git' ", $install);
         $this->assertStringNotContainsString('composer install', $install);
         $this->assertDoesNotMatchRegularExpression("/--exclude 'vendor\\/'/", $install);
     }
@@ -710,28 +714,6 @@ final class DeployTest extends TestCase
         $this->remove($dir);
     }
 
-    private function scratch(): string
-    {
-        $dir = sys_get_temp_dir() . '/ks-sh-' . bin2hex(random_bytes(4));
-        mkdir($dir);
-        return $dir;
-    }
-
-    private function stub(string $path, string $body): void
-    {
-        file_put_contents($path, "#!/bin/sh\n$body\n");
-        chmod($path, 0755);
-    }
-
-    private function remove(string $dir): void
-    {
-        foreach (scandir($dir) as $f) {
-            if ($f === '.' || $f === '..') continue;
-            is_dir("$dir/$f") && !is_link("$dir/$f") ? $this->remove("$dir/$f") : unlink("$dir/$f");
-        }
-        rmdir($dir);
-    }
-
     /** `install.sh --release` on a running server has no deploy/env: it keeps the installed settings. */
     public function testAnUpdateFromATarballKeepsTheInstalledSettings(): void
     {
@@ -773,6 +755,28 @@ final class DeployTest extends TestCase
         $this->assertSame("RUNUSER -u kipsend -- $dir/kipsend key:create legacy site\n", $run('root'));
         $this->assertSame("PHP $dir/app|/data with space\n[bin/kipsend][key:create][legacy site]", $run('kipsend'));
         $this->remove($dir);
+    }
+
+    private function scratch(): string
+    {
+        $dir = sys_get_temp_dir() . '/ks-sh-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        return $dir;
+    }
+
+    private function stub(string $path, string $body): void
+    {
+        file_put_contents($path, "#!/bin/sh\n$body\n");
+        chmod($path, 0755);
+    }
+
+    private function remove(string $dir): void
+    {
+        foreach (scandir($dir) as $f) {
+            if ($f === '.' || $f === '..') continue;
+            is_dir("$dir/$f") && !is_link("$dir/$f") ? $this->remove("$dir/$f") : unlink("$dir/$f");
+        }
+        rmdir($dir);
     }
 
     /** Pulls one column-0 shell function out of a deploy script. */

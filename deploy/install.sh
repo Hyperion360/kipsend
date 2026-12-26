@@ -331,7 +331,7 @@ install -d -m 0755 -o root -g root /var/www/certbot
 # --- 3. Application code ---------------------------------------------------------
 step "Copying the application and its libraries to $APP_DIR"
 rsync -a --delete \
-    --exclude '.git/' --exclude 'tests/' --exclude 'research/' \
+    --exclude '.git' --exclude 'tests/' --exclude 'research/' \
     --exclude 'docs/superpowers/' --exclude 'deploy/env' --exclude '*.sqlite*' \
     --exclude '.phpunit.result.cache' --exclude 'qa-full-reports/' --exclude 'daily-qa-reports/' \
     --exclude '.env' --exclude 'TODOS.md' --exclude 'handoff-*.md' --exclude 'node_modules/' \
