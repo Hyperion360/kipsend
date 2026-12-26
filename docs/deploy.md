@@ -214,6 +214,14 @@ figures as hints.
    so it goes to your alert address when one is set. The check reads the mail log to
    confirm the message was signed. With SES or ACS the provider does the signing, so an
    unsigned message is only a warning there. A line starting FAIL tells you what to fix.
+9. Make your login for the dashboard. It asks for a password without showing it:
+
+   ```
+   kipsend user:create you@example.com --admin
+   ```
+
+   The password needs 15 characters or more and must not be easy to guess. Then sign in at
+   `https://send.example.com`.
 
 ## MTA-STS (Optional)
 

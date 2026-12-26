@@ -9,4 +9,6 @@ set -a
 . /etc/kipsend/env
 set +a
 cd /opt/kipsend
-exec /usr/bin/php bin/kipsend "$@"
+script=bin/kipsend
+[[ ${1:-} == user:create ]] && script=bin/kip   # dashboard logins are made by the framework's command
+exec /usr/bin/php "$script" "$@"

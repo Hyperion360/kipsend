@@ -1061,6 +1061,26 @@ final class DeployTest extends TestCase
         $this->remove($dir);
     }
 
+    /** bin/kip makes the logins, and run by hand it would miss the server's settings too. */
+    public function testTheOperatorCommandMakesDashboardLoginsAndTheGuideSaysSo(): void
+    {
+        $dir = $this->scratch();
+        mkdir("$dir/app");
+        file_put_contents("$dir/env", "KIP_DATA_DIR=/data\n");
+        $this->stub("$dir/id", 'echo kipsend');
+        $this->stub("$dir/php", 'printf "[%s]" "$@"');
+        $this->stub("$dir/kipsend", '');
+        file_put_contents("$dir/kipsend", str_replace(['/etc/kipsend/env', '/opt/kipsend', '/usr/bin/php'], ["$dir/env", "$dir/app", "$dir/php"], $this->read('deploy/bin/kipsend')));
+        $run = fn (string $args): string => $this->bash('PATH=' . escapeshellarg($dir) . ':$PATH ' . escapeshellarg("$dir/kipsend") . " $args");
+
+        $this->assertSame('[bin/kip][user:create][you@example.com][--admin]', $run('user:create you@example.com --admin'));
+        // Only that one command: the rest of bin/kip is for development.
+        $this->assertSame('[bin/kipsend][migrate]', $run('migrate'));
+        $this->assertStringContainsString('kipsend user:create you@example.com --admin', $this->read('docs/deploy.md'));
+        $this->assertStringContainsString('kipsend user:create YOU@EXAMPLE.COM --admin', $this->read('deploy/install.sh'));
+        $this->remove($dir);
+    }
+
     public function testTheSystemResolvesThroughUnboundAndNotTheResolvedStub(): void
     {
         $dir = $this->scratch();

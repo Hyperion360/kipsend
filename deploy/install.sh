@@ -537,6 +537,7 @@ if [[ $START != yes ]]; then
       3. Open ports 22, 25, 80, 443 and 587 in ufw and nothing else (docs/deploy.md).
       4. Create the first domain and key (docs/deploy.md), then:
            sudo KIPSEND_CONFIRM=yes $DEPLOY/install.sh --start
+      5. Make your dashboard login:  kipsend user:create YOU@EXAMPLE.COM --admin
 NEXT
     exit 0
 fi
