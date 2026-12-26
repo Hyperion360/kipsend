@@ -133,6 +133,7 @@ final class LogProcessor
         $kind = $e['kind'];
         // Relay mode: Postfix's "sent" only means the provider took the message. The provider's own event decides delivery.
         if ($this->relayMode && $kind === 'sent' && !($e['provider'] ?? false)) $kind = 'accepted';
+        if (($kind === 'bounced' || $kind === 'expired') && $this->failureRecorded((int) $msg['id'], $e)) { $r['duplicates']++; return; }
         $v = Classifier::classify($kind, $e['dsn'] ?? null, $e['reply'] ?? null);
         $email = strtolower($msg['to_email']);
         $new = $this->db->query(
@@ -171,6 +172,22 @@ final class LogProcessor
             $this->events->emit('suppression.removed', null, null, ['email' => $email, 'reason' => 'soft_bounce', 'source' => 'delivery']);
         }
         if ($v->countsSoft) $soft[$email] = true;
+    }
+
+    /**
+     * Postfix logs a failed delivery and also mails a notice about it, so one
+     * attempt arrives twice. A retry's 'queued' row starts the next attempt.
+     * A log line older than that row belongs to the attempt before it.
+     */
+    private function failureRecorded(int $id, array $e): bool
+    {
+        $retry = $this->db->one("SELECT id, event_at FROM message_events WHERE message_id = ? AND kind = 'queued' ORDER BY id DESC LIMIT 1", [$id]);
+        // Times are compared for log lines only: a notice can carry a remote server's clock.
+        $older = $retry !== null && !($e['late'] ?? false) && $e['ts'] < $retry['event_at'];
+        return $this->db->one(
+            "SELECT 1 AS found FROM message_events WHERE message_id = ? AND kind IN ('bounced','expired') AND id " . ($older ? '<' : '>') . ' ? LIMIT 1',
+            [$id, $retry['id'] ?? 0]
+        ) !== null;
     }
 
     private function complaint(array $e, array $msg, array &$stats, array &$r): void
