@@ -70,4 +70,11 @@ final class UiCopyTest extends DashboardTestCase
         $this->assertStringNotContainsString('server:ptr', $body);
         $this->assertStringContainsString('<code>blocklist:zen.spamhaus.org</code>', $body, 'other alerts keep their key');
     }
+
+    public function test_the_overview_is_called_what_the_menu_calls_it(): void
+    {
+        $body = $this->ok($this->admin->get('/dashboard'));
+        $this->assertStringContainsString('<h1>Overview</h1>', $body);
+        $this->assertStringContainsString('<title>Overview</title>', $body);
+    }
 }

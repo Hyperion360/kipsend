@@ -12,6 +12,6 @@ final class DashboardController
     public function index(): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        return $this->page->render('dashboard/index', 'dashboard', 'Dashboard', $this->overview->load());
+        return $this->page->render('dashboard/index', 'dashboard', 'Overview', $this->overview->load());
     }
 }

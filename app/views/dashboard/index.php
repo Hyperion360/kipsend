@@ -9,7 +9,7 @@ $complaintRate = Fmt::pct($month['complaints'], $month['delivered']);
 $bounceHigh = $month['sent'] > 0 && $month['bounced'] * 100 > $month['sent'] * 5;       // over 5 percent
 $complaintHigh = $month['delivered'] > 0 && $month['complaints'] * 1000 > $month['delivered']; // over 0.1 percent
 ?>
-<h1>Dashboard</h1>
+<h1>Overview</h1>
 <p class="ks-lede">How your mail is doing. Counts follow UTC days, so &ldquo;today&rdquo; starts at midnight UTC.</p>
 
 <div class="ks-grid">
