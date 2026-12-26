@@ -13,6 +13,7 @@ use Kip\Http\{Request, Response};
  * webhooks table, which holds signing secrets. A delete the database refuses
  * (other rows still point at this one) is explained, where the row editor would say 500.
  * The users table stays editable, with the password rule the row editor lacks.
+ * No field under /admin takes a list, so a list there is refused.
  */
 final class AdminGuard
 {
@@ -22,6 +23,10 @@ final class AdminGuard
 
     public static function refuse(Request $request): ?Response
     {
+        // The row editor casts each value to text, and PHP warns when `?page[]=1` hands it a list.
+        if (preg_match('#^/admin(/|$)#', $request->path) === 1 && array_filter([...array_values($request->get), ...array_values($request->post)], 'is_array') !== []) {
+            return new Response('A field was sent as a list. Each field takes one value.', 400);
+        }
         $password = $request->postStr('password_hash');
         if ($password !== '' && strlen($password) < AuthController::MIN_PASSWORD && $request->method === 'POST' && preg_match('#^/admin/(store|update)/users(/|$)#', $request->path) === 1) {
             return new Response('Password must be at least ' . AuthController::MIN_PASSWORD . ' characters. Go back and choose a longer one.', 422);

@@ -64,6 +64,21 @@ final class AdminGuardTest extends TestCase
         }
     }
 
+    public function test_a_list_where_the_row_editor_expects_one_value_is_refused(): void
+    {
+        foreach ([['GET', '/admin/browse/users', ['page' => ['1']], []], ['GET', '/admin/data/users', ['col' => ['email']], []],
+                  ['GET', '/admin/logs', ['path' => ['/']], []], ['POST', '/admin/update/users/1', [], ['email' => ['a@b.test']]]] as [$method, $path, $get, $post]) {
+            $r = AdminGuard::refuse(new Request($method, $path, $get, $post, []));
+            $this->assertSame(400, $r?->status, $method . ' ' . $path);
+        }
+    }
+
+    public function test_lists_outside_the_row_editor_are_left_alone(): void
+    {
+        $this->assertNull(AdminGuard::refuse(new Request('POST', '/webhooks/create', [], ['events' => ['delivered']], [])));
+        $this->assertNull(AdminGuard::refuse(new Request('GET', '/administrator', ['q' => ['x']], [], [])));
+    }
+
     public function test_other_tables_and_other_admin_pages_pass(): void
     {
         foreach (['/admin/edit/users/1', '/admin/browse/domains', '/admin/schema/webhooks', '/admin/delete/suppressions/2', '/admin/store/api_keys', '/dashboard'] as $p) {
