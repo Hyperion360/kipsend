@@ -4,8 +4,8 @@ namespace App\Tests\Ops;
 use PHPUnit\Framework\TestCase;
 
 /**
- * bin/kipsend server:check run for real. deploy/verify.sh reads its exit status,
- * so a printed FAIL has to fail the command. DNS and the port 25 socket are
+ * bin/kipsend server:check and domain:check run for real. deploy/verify.sh reads the first one's
+ * exit status, and for both a printed FAIL has to fail the command. DNS and the port 25 socket are
  * replaced in the child process, so nothing leaves the machine.
  */
 final class ServerCheckCliTest extends TestCase
@@ -45,15 +45,30 @@ final class ServerCheckCliTest extends TestCase
     /** @return array{0:int,1:string} */
     private function serverCheck(string $dns, string $port25, string $provider = 'postfix'): array
     {
+        return $this->cli(['server:check'], $dns, $port25, $provider);
+    }
+
+    /** @param list<string> $args @return array{0:int,1:string} */
+    private function cli(array $args, string $dns, string $port25 = 'closed', string $provider = 'postfix'): array
+    {
         $p = proc_open(
             [PHP_BINARY, '-d', 'disable_functions=dns_get_record,stream_socket_client', '-d', 'auto_prepend_file=' . $this->dir . '/stubs.php',
-                dirname(__DIR__, 2) . '/bin/kipsend', 'server:check'],
+                dirname(__DIR__, 2) . '/bin/kipsend', ...$args],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null,
             ['KIP_DATA_DIR' => $this->dir, 'PATH' => (string) getenv('PATH'), 'KIPSEND_SERVER_IP' => '192.0.2.10',
                 'KIPSEND_HELO_NAME' => 'mail.sender.test', 'KIPSEND_PROVIDER' => $provider, 'STUB_DNS' => $dns, 'STUB_PORT25' => $port25],
         );
         $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
         return [proc_close($p), $out];
+    }
+
+    public function test_a_failing_domain_check_fails_the_command(): void
+    {
+        [$code, $out] = $this->cli(['domain:add', 'sender.test'], 'empty');
+        $this->assertSame(0, $code, $out);
+        [$code, $out] = $this->cli(['domain:check', 'sender.test'], 'empty');
+        $this->assertMatchesRegularExpression('/^FAIL\s/m', $out);
+        $this->assertSame(1, $code, $out);
     }
 
     public function test_a_printed_fail_fails_the_command(): void

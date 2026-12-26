@@ -88,7 +88,8 @@ switch ($cmd) {
         if ($out === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
         kipsendPrint($out['results']);
         if ($out['activated']) echo "\nDKIM, SPF, bounce SPF and the bounce MX all pass: $a is now active.\n";
-        break;
+        // A script that runs this has to see the FAIL it printed, as with server:check.
+        exit(in_array('fail', array_column($out['results'], 'status'), true) ? 1 : 0);
     case 'server:check':
         $k = $config['kipsend'];
         if (($k['server_ip'] ?? '') === '' || ($k['helo_name'] ?? '') === '') { fwrite(STDERR, "set KIPSEND_SERVER_IP and KIPSEND_HELO_NAME first\n"); exit(1); }
