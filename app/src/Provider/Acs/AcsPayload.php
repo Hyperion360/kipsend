@@ -17,7 +17,10 @@ final class AcsPayload
             if (!is_string($name) || str_starts_with($name, 'X-SES-')) continue;
             $extra[$name] = $value;
         }
-        $headers = is_array($m['headers'] ?? null) ? $m['headers'] : [];
+        $headers = [];
+        foreach (is_array($m['headers'] ?? null) ? $m['headers'] : [] as $name => $value) {
+            $headers[\App\Mail\MessageBuilder::canonical((string) $name)] = $value;
+        }
         foreach ($extra as $name => $value) {
             $headers[$name] = $value;
         }

@@ -167,7 +167,8 @@ final class MessageBuilder
         return implode("\r\n ", array_map(fn($w) => '=?UTF-8?B?' . base64_encode($w) . '?=', $words));
     }
 
-    private static function canonical(string $name): string
+    /** One spelling per header name, so a caller's casing never adds a second copy of a header. */
+    public static function canonical(string $name): string
     {
         return implode('-', array_map('ucfirst', explode('-', strtolower($name))));
     }

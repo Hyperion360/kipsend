@@ -32,4 +32,12 @@ final class AcsPayloadTest extends TestCase
         $this->assertArrayNotHasKey('replyTo', $b);
         $this->assertStringContainsString('"headers":{', json_encode($b));
     }
+
+    public function testACallersHeaderCasingCannotSitBesideOurUnsubscribeHeaders(): void
+    {
+        $b = AcsPayload::fromInput(['from_email' => 'hi@example.com', 'from_name' => null, 'to' => 'a@dest.test', 'subject' => 'S', 'text' => 'T', 'html' => null,
+            'reply_to' => null, 'headers' => ['list-unsubscribe' => '<mailto:other@example.org>', 'LIST-UNSUBSCRIBE-POST' => 'no', 'list-id' => 'news'], 'feedback_id' => 'f',
+            'unsubscribe' => ['url' => 'https://u.test/u/t', 'mailto' => null]]);
+        $this->assertSame(['List-Unsubscribe' => '<https://u.test/u/t>', 'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click', 'List-Id' => 'news', 'Feedback-ID' => 'f'], $b['headers']);
+    }
 }
