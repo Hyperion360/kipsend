@@ -26,6 +26,16 @@ final class DomainsTest extends DashboardTestCase
         $this->assertSame(3, (int) $this->db->one('SELECT COUNT(*) AS n FROM domains')['n']);
     }
 
+    public function test_activating_by_hand_switches_the_waiting_dkim_key_on(): void
+    {
+        (new \App\Dns\DkimKeys($this->db, $this->tmp . '/dkim'))->generate(2, 'example.test', 'ks202611');
+
+        $this->admin->postWithToken('/domains/activate/2');
+
+        $this->assertSame('active', $this->db->one('SELECT status FROM dkim_keys WHERE domain_id = 2')['status']);
+        $this->assertStringContainsString('ks202611._domainkey.', (string) file_get_contents($this->tmp . '/dkim/SigningTable'));
+    }
+
     public function test_activate_and_deactivate(): void
     {
         $this->admin->postWithToken('/domains/activate/2');

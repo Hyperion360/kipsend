@@ -70,6 +70,9 @@ final class DomainChecker
         return $out;
     }
 
+    /** False behind a relay, which signs with keys of its own. */
+    public function signsLocally(): bool { return !$this->provider->isRelay(); }
+
     /** @param array{selector: string, public_key: string} $key */
     private function dkim(string $check, string $domain, array $key): CheckResult
     {

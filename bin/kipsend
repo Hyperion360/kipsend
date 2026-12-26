@@ -37,7 +37,9 @@ switch ($cmd) {
         // DMARC, bounce MX) that will activate a domain once they pass.
         if ($a === null) { fwrite(STDERR, "usage: kipsend domain:activate <domain>\n"); exit(2); }
         $name = strtolower($a);
-        if ($db->one('SELECT id FROM domains WHERE name = ?', [$name]) === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
+        $d = $db->one('SELECT id FROM domains WHERE name = ?', [$name]);
+        if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
+        kipsendRunner($db, $config)->startSigning((int) $d['id']); // a domain that may send has to sign
         $db->query("UPDATE domains SET status = 'active' WHERE name = ?", [$name]);
         echo "activated $name\n";
         break;
@@ -60,7 +62,8 @@ switch ($cmd) {
         if ($d === null) { fwrite(STDERR, "no such domain: $a\n"); exit(1); }
         try { $k = kipsendDkim($db, $config)->generate((int) $d['id'], $d['name'], $b); }
         catch (Throwable $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
-        echo "Publish this TXT record (new key, pending until you run dkim:activate):\n\n";
+        echo "Publish this TXT record (new key, pending: a domain's first key starts signing when domain:check passes it,\n"
+            . "a later one when you run dkim:activate):\n\n";
         echo "  Name:  {$k['host']}\n  Value: \"" . implode('" "', App\Dns\DkimKeys::chunks($k['txt'])) . "\"\n\n";
         echo "Private key: {$k['path']}\n";
         echo "Then run: kipsend domain:check {$d['name']}, kipsend dkim:activate {$d['name']} {$k['selector']}, kipsend dkim:write-config\n";

@@ -107,6 +107,7 @@ final class Services
                 $this->db,
                 new DomainChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->provider(), $this->mtaStsMode()),
                 new ServerChecker($dns, $this->k['server_ip'], $this->k['helo_name'], $this->k['probe_hosts'] ?? ServerChecker::DEFAULT_PROBES, $this->deps['probe'] ?? null, $this->provider()),
+                $this->dkim(),
             );
         });
     }

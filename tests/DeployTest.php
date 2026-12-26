@@ -832,11 +832,11 @@ final class DeployTest extends TestCase
         }
     }
 
-    public function testTheGuideActivatesADkimKeyTheWayTheCommandDoes(): void
+    public function testTheGuideNeverRunsDkimActivateWithoutItsSelector(): void
     {
-        $guide = $this->read('docs/deploy.md');
-        $this->assertMatchesRegularExpression('/kipsend dkim:activate example\.com ks\d{6}\n\s+kipsend dkim:write-config\n/', $guide,
-            'dkim:activate needs a selector, and only dkim:write-config hands the key to the signer');
+        foreach (['docs/deploy.md', 'README.md'] as $file) {
+            $this->assertDoesNotMatchRegularExpression('/^\s*kipsend dkim:activate \S+[ \t]*$/m', $this->read($file), "$file: the command exits 2 without a selector");
+        }
     }
 
     private function scratch(): string

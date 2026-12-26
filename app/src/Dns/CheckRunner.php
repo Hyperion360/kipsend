@@ -5,7 +5,8 @@ use Kip\Database;
 
 /**
  * Runs the checks, stores the latest verdicts, and activates a pending domain
- * once DKIM, SPF, bounce SPF and the bounce MX all pass. The reverse never happens here:
+ * once DKIM, SPF, bounce SPF and the bounce MX all pass, switching its DKIM key on
+ * so that it sends signed. The reverse never happens here:
  * a failure on an active domain is recorded but does not deactivate it, since
  * pausing a live sender is a decision for the alerting layer, not a DNS blip.
  */
@@ -13,7 +14,7 @@ final class CheckRunner
 {
     private const GATE = ['dkim', 'spf', 'spf_bounce', 'bounce_mx'];
 
-    public function __construct(private Database $db, private DomainChecker $domains, private ServerChecker $server) {}
+    public function __construct(private Database $db, private DomainChecker $domains, private ServerChecker $server, private DkimKeys $keys) {}
 
     /** @return array{results: list<CheckResult>, activated: bool}|null null when the domain is unknown */
     public function runDomain(string $name): ?array
@@ -24,15 +25,18 @@ final class CheckRunner
         $results = $this->domains->check($domain, $keys);
         $this->store((int) $domain['id'], $results);
 
-        $activated = false;
-        if ($domain['status'] === 'pending') {
-            $passed = array_column(array_filter($results, fn($r) => $r->status === CheckResult::PASS), 'name');
-            if (array_diff(self::GATE, $passed) === []) {
-                $this->db->query("UPDATE domains SET status = 'active' WHERE id = ? AND status = 'pending'", [$domain['id']]);
-                $activated = true;
-            }
-        }
-        return ['results' => $results, 'activated' => $activated];
+        $passed = array_column(array_filter($results, fn($r) => $r->status === CheckResult::PASS), 'name');
+        $activates = $domain['status'] === 'pending' && array_diff(self::GATE, $passed) === [];
+        // The key goes on before the domain does, so a failed table write leaves the domain unable to send.
+        if (($activates || $domain['status'] === 'active') && in_array('dkim', $passed, true)) $this->startSigning((int) $domain['id']);
+        if ($activates) $this->db->query("UPDATE domains SET status = 'active' WHERE id = ? AND status = 'pending'", [$domain['id']]);
+        return ['results' => $results, 'activated' => $activates];
+    }
+
+    /** A relay signs with its own keys, so only a server that delivers its own mail has one to switch on. */
+    public function startSigning(int $domainId): void
+    {
+        if ($this->domains->signsLocally()) $this->keys->startSigning($domainId);
     }
 
     /** @return list<CheckResult> */

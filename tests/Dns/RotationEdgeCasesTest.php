@@ -38,7 +38,7 @@ final class RotationEdgeCasesTest extends TestCase
         $runner = null;
         if ($zone !== null) {
             $dns = (new FakeZone($zone))->resolver();
-            $runner = new CheckRunner($this->db, new DomainChecker($dns, '192.0.2.10', 'mail.sender.test'), new ServerChecker($dns, '192.0.2.10', 'mail.sender.test', ['p:25'], fn() => true));
+            $runner = new CheckRunner($this->db, new DomainChecker($dns, '192.0.2.10', 'mail.sender.test'), new ServerChecker($dns, '192.0.2.10', 'mail.sender.test', ['p:25'], fn() => true), $this->keys);
         }
         return new Rotation($this->db, $this->keys, $runner);
     }

@@ -101,6 +101,22 @@ final class DkimKeys
         });
     }
 
+    /**
+     * For a domain that may send and has no key signing: switches its newest pending key on. A
+     * domain left without one sends unsigned. The signer tables are written every time, so tables
+     * missed by an earlier run or a bare dkim:activate are filled in too.
+     */
+    public function startSigning(int $domainId): void
+    {
+        $this->db->query(
+            "UPDATE dkim_keys SET status = 'active', activated_at = ? WHERE id =
+                 (SELECT id FROM dkim_keys WHERE domain_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1)
+             AND NOT EXISTS (SELECT 1 FROM dkim_keys WHERE domain_id = ? AND status = 'active')",
+            [gmdate('Y-m-d H:i:s'), $domainId, $domainId]
+        );
+        $this->writeConfig();
+    }
+
     /** @return list<array<string, mixed>> */
     public function forDomain(int $domainId): array
     {

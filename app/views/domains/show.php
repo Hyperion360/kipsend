@@ -79,5 +79,5 @@ $verdict = fn (string $check) => $check === '' ? null : ($checks[$check] ?? $ser
       <button<?= $hasPending ? '' : ' disabled' ?>>Activate New Key</button>
     </form>
   </div>
-  <?php if ($hasPending): ?><p class="muted">A new key is waiting. Publish its record above, press Check Now, then activate it.</p><?php endif; ?>
+  <?php if ($hasPending): ?><p class="muted">A new key is waiting. Publish its record above, then press Check Now<?= $hasActive ? ' and activate it.' : '. It starts signing when the domain passes.' ?></p><?php endif; ?>
 </section>

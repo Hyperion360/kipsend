@@ -134,14 +134,111 @@ final class DkimAndRunnerTest extends TestCase
         $this->keys()->activate($this->domainId, 'nope');
     }
 
-    private function runner(array $zone): CheckRunner
+    private function runner(array $zone, string $provider = 'postfix', ?DkimKeys $keys = null): CheckRunner
     {
         $dns = (new FakeZone($zone))->resolver();
+        $config = new \App\Provider\ProviderConfig($provider);
         return new CheckRunner(
             $this->db,
-            new DomainChecker($dns, '192.0.2.10', 'mail.sender.test'),
-            new ServerChecker($dns, '192.0.2.10', 'mail.sender.test', ['p:25'], fn() => true),
+            new DomainChecker($dns, '192.0.2.10', 'mail.sender.test', $config),
+            new ServerChecker($dns, '192.0.2.10', 'mail.sender.test', ['p:25'], fn() => true, $config),
+            $keys ?? $this->keys(),
         );
+    }
+
+    private function keyStatus(string $selector = 'ks202611'): string
+    {
+        return $this->db->one('SELECT status FROM dkim_keys WHERE selector = ?', [$selector])['status'];
+    }
+
+    private function signerTable(): string { return (string) @file_get_contents($this->dir . '/SigningTable'); }
+
+    /** @return string the public key body of a new pending key */
+    private function pendingKey(string $selector = 'ks202611'): string
+    {
+        return substr($this->keys()->generate($this->domainId, 'example.test', $selector)['txt'], strlen('v=DKIM1; k=rsa; p='));
+    }
+
+    public function test_a_domain_that_turns_active_starts_signing_with_the_key_that_passed(): void
+    {
+        $out = $this->runner($this->goodZone($this->pendingKey()))->runDomain('example.test');
+
+        $this->assertTrue($out['activated']);
+        $this->assertSame('active', $this->keyStatus());
+        $this->assertSame("*@example.test ks202611._domainkey.example.test\n", $this->signerTable());
+    }
+
+    public function test_an_active_domain_that_was_never_signing_starts_once_the_record_is_live(): void
+    {
+        $key = $this->pendingKey();
+        $this->db->query("UPDATE domains SET status = 'active'");
+
+        $this->runner([])->runDomain('example.test');
+        $this->assertSame('pending', $this->keyStatus());
+
+        $this->runner($this->goodZone($key))->runDomain('example.test');
+        $this->assertSame('active', $this->keyStatus());
+        $this->assertStringContainsString('ks202611._domainkey.example.test', $this->signerTable());
+    }
+
+    public function test_a_check_leaves_a_rotation_key_waiting_while_another_signs(): void
+    {
+        $old = $this->pendingKey();
+        $this->keys()->activate($this->domainId, 'ks202611');
+        $new = $this->pendingKey('ks202612');
+        $zone = $this->goodZone($old);
+        $zone['ks202612._domainkey.example.test'] = ['TXT' => ['v=DKIM1; k=rsa; p=' . $new]];
+
+        $this->runner($zone)->runDomain('example.test');
+
+        $this->assertSame('active', $this->keyStatus());
+        $this->assertSame('pending', $this->keyStatus('ks202612'));
+    }
+
+    public function test_a_disabled_domain_keeps_its_key_waiting(): void
+    {
+        $key = $this->pendingKey();
+        $this->db->query("UPDATE domains SET status = 'disabled'");
+
+        $this->runner($this->goodZone($key))->runDomain('example.test');
+
+        $this->assertSame('pending', $this->keyStatus());
+    }
+
+    public function test_a_relay_server_switches_no_local_key_on(): void
+    {
+        $this->pendingKey();
+        $runner = $this->runner(['example.test' => ['TXT' => ['v=spf1 include:amazonses.com ~all']]], 'ses');
+
+        $this->assertTrue($runner->runDomain('example.test')['activated']);
+        $runner->startSigning($this->domainId);
+
+        $this->assertSame('pending', $this->keyStatus());
+        $this->assertFileDoesNotExist($this->dir . '/SigningTable');
+    }
+
+    public function test_a_domain_stays_pending_when_the_signer_tables_cannot_be_written(): void
+    {
+        $zone = $this->goodZone($this->pendingKey());
+        $blocked = new DkimKeys($this->db, __FILE__ . '/not-a-folder');
+
+        try {
+            $this->runner($zone, keys: $blocked)->runDomain('example.test');
+            $this->fail('the table write should have thrown');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('DKIM directory', $e->getMessage());
+        }
+        $this->assertSame('pending', $this->db->one('SELECT status FROM domains')['status']);
+    }
+
+    public function test_starting_to_sign_writes_the_tables_a_bare_dkim_activate_left_out(): void
+    {
+        $this->pendingKey();
+        $this->keys()->activate($this->domainId, 'ks202611');
+
+        $this->keys()->startSigning($this->domainId);
+
+        $this->assertStringContainsString('ks202611._domainkey.example.test', $this->signerTable());
     }
 
     /** @return array<string, array<string, list<string>>> a zone where DKIM, SPF and bounce MX all pass */
@@ -160,7 +257,7 @@ final class DkimAndRunnerTest extends TestCase
         $this->keys()->generate($this->domainId, 'example.test', 'ks202611');
         $dns = (new FakeZone(['example.test' => ['TXT' => ['v=spf1 include:amazonses.com ~all']]]))->resolver();
         $ses = new \App\Provider\ProviderConfig('ses');
-        $runner = new CheckRunner($this->db, new DomainChecker($dns, '192.0.2.10', 'mail.sender.test', $ses), new ServerChecker($dns, '192.0.2.10', 'mail.sender.test', ['p:25'], fn() => true, $ses));
+        $runner = new CheckRunner($this->db, new DomainChecker($dns, '192.0.2.10', 'mail.sender.test', $ses), new ServerChecker($dns, '192.0.2.10', 'mail.sender.test', ['p:25'], fn() => true, $ses), $this->keys());
         $out = $runner->runDomain('example.test');
         $this->assertTrue($out['activated']);
         $this->assertSame('active', $this->db->one('SELECT status FROM domains')['status']);
