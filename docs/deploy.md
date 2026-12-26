@@ -178,7 +178,10 @@ figures as hints.
    kipsend-smtp-user add legacy-site
    ```
 6. Create your first domain and key, following the app's own help (`kipsend domain:add`,
-   `kipsend key:create`, `kipsend dkim:generate`). Publish the DNS it prints. Check it:
+   `kipsend key:create`, `kipsend dkim:generate`). Publish the DNS it prints. Run `kipsend`
+   as root: it switches to the app's user and loads `/etc/kipsend/env`. Do not run
+   `/opt/kipsend/bin/kipsend` by hand, which would start a second, empty set of databases.
+   Check the domain:
 
    ```
    kipsend domain:check example.com

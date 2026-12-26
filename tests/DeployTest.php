@@ -755,6 +755,26 @@ final class DeployTest extends TestCase
         $this->remove($dir);
     }
 
+    /** Without the server's settings bin/kipsend builds a second, empty set of databases in /opt/kipsend. */
+    public function testTheOperatorCommandRunsAsTheAppUserWithTheServerSettings(): void
+    {
+        $this->assertStringContainsString('install -m 0755 "$DEPLOY/bin/kipsend" /usr/local/sbin/kipsend' . "\n", $this->read('deploy/install.sh'));
+        $this->assertTrue(is_executable($this->root . '/deploy/bin/kipsend'));
+        $dir = $this->scratch();
+        mkdir("$dir/app");
+        file_put_contents("$dir/env", "KIP_DATA_DIR='/data with space'\n");
+        $this->stub("$dir/id", 'echo "$WHO"');
+        $this->stub("$dir/runuser", 'echo "RUNUSER $*"');
+        $this->stub("$dir/php", 'echo "PHP $PWD|$KIP_DATA_DIR"; printf "[%s]" "$@"');
+        $this->stub("$dir/kipsend", '');
+        file_put_contents("$dir/kipsend", str_replace(['/etc/kipsend/env', '/opt/kipsend', '/usr/bin/php'], ["$dir/env", "$dir/app", "$dir/php"], $this->read('deploy/bin/kipsend')));
+        $run = fn (string $who): string => $this->bash('PATH=' . escapeshellarg($dir) . ':$PATH WHO=' . $who . ' ' . escapeshellarg("$dir/kipsend") . ' key:create "legacy site"');
+
+        $this->assertSame("RUNUSER -u kipsend -- $dir/kipsend key:create legacy site\n", $run('root'));
+        $this->assertSame("PHP $dir/app|/data with space\n[bin/kipsend][key:create][legacy site]", $run('kipsend'));
+        $this->remove($dir);
+    }
+
     /** Pulls one column-0 shell function out of a deploy script. */
     private function shellFunction(string $name, string $file = 'deploy/install.sh'): string
     {

@@ -150,7 +150,7 @@ final class Blocklists
             . "3. Make sure no API key is sending something it should not. Pause it if so.\n"
             . "4. Only then ask for removal. A request without a fix gets listed again.\n"
             . "5. Sending to the big mailbox providers may be slowed or paused until this clears.\n\n"
-            . 'Full walkthrough: ' . self::RUNBOOK . '. Check the current state any time with: bin/kipsend blocklist:status';
+            . 'Full walkthrough: ' . self::RUNBOOK . '. Check the current state any time with: kipsend blocklist:status';
     }
 
     public static function reason(string $zone, string $code): string

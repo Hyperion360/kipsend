@@ -30,7 +30,7 @@ nothing until you pass `--start`.
 | Databases, DKIM keys (folder 0700, keys 0600, owner `kipsend`), generated Postfix files | `/var/lib/kipsend` |
 | Signer socket (owner `kipsend`, group `postfix`, mode 0660) | `/run/opendkim/opendkim.sock` |
 | App logs | `/var/log/kipsend` |
-| Helpers | `/usr/local/libexec/kipsend`, `/usr/local/sbin/kipsend-smtp-user` |
+| Helpers | `/usr/local/libexec/kipsend`, `/usr/local/sbin/kipsend`, `/usr/local/sbin/kipsend-smtp-user` |
 | Certificates | `/etc/letsencrypt/live/kipsend/`, plus `kipsend-mta-sts/` when MTA-STS is on |
 
 ## How the App Talks to Postfix and OpenDKIM

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The operator's command, installed as /usr/local/sbin/kipsend. It runs bin/kipsend as the
+# app's user with the server's settings. Without them bin/kipsend builds a second, empty set
+# of databases inside /opt/kipsend and reports success.
+set -euo pipefail
+[[ $(id -un) == kipsend ]] || exec runuser -u kipsend -- "$0" "$@"
+set -a
+# shellcheck disable=SC1091
+. /etc/kipsend/env
+set +a
+cd /opt/kipsend
+exec /usr/bin/php bin/kipsend "$@"

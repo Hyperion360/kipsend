@@ -12,8 +12,8 @@ Being listed does not always mean we did something wrong. It does mean some rece
 
 Do not trust one tool. Check from outside Kipsend first.
 
-1. Read what Kipsend last saw: `bin/kipsend blocklist:status`
-2. Ask every list again right now and record the answers: `bin/kipsend blocklist:check` (exit code 1 means at least one list still lists us)
+1. Read what Kipsend last saw: `kipsend blocklist:status`
+2. Ask every list again right now and record the answers: `kipsend blocklist:check` (exit code 1 means at least one list still lists us)
 3. Look the address up on the list operator's own lookup page (the link in the alert). Their page is the authority.
 4. A list that answers "unknown" or "refused the query" is not a listing. Spamhaus refuses queries from public resolvers; that needs the DQS key or your own resolver, not a removal request.
 
@@ -27,8 +27,8 @@ Work through these before any removal request. Write the findings in the log (te
 - **Bounce and complaint rates.** The daily summary and the Domains screen show them. A hard bounce rate above 5 percent, or complaints above 0.1 percent, points at a bad list or a missing opt-in.
 - **Spam traps.** Mail to addresses that never signed up is how traps get hit. Ask where the recipient list for the suspect key came from.
 - **A compromised key.** Look for a key with a sudden jump in volume, new recipient domains, or content you did not expect. If in doubt, ask the owner to revoke that key and issue a new one.
-- **Reverse DNS and HELO.** Run `bin/kipsend server:check`. The reverse name of the server address must match the HELO name, and forward DNS must point back at the address.
-- **SPF, DKIM, DMARC.** Run `bin/kipsend domain:check <domain>` for each sending domain.
+- **Reverse DNS and HELO.** Run `kipsend server:check`. The reverse name of the server address must match the HELO name, and forward DNS must point back at the address.
+- **SPF, DKIM, DMARC.** Run `kipsend domain:check <domain>` for each sending domain.
 - **Open relay.** Postfix must refuse to relay for strangers. From a machine outside the server, try to send through it to an outside address with no login; it must be refused.
 - **The list's own reason code.** Kipsend prints the reason the list gave. Spamhaus codes separate spam sources (SBL), infected machines (XBL) and ranges that should not send directly (PBL). Each needs a different fix.
 - **Other signals.** Check Gmail and Microsoft readings in the daily summary under Reputation signals. A listing plus a LOW Gmail reputation or a RED Microsoft verdict means the cause is real and recent.
@@ -72,7 +72,7 @@ If a list is not above, decide which of the three kinds it is: **wait for expiry
 
 A coding-agent session may:
 
-- Run read-only diagnosis: `bin/kipsend blocklist:status`, `blocklist:check`, `server:check`, `domain:check`, read the Messages and Domains screens, read the daily summary, read logs.
+- Run read-only diagnosis: `kipsend blocklist:status`, `blocklist:check`, `server:check`, `domain:check`, read the Messages and Domains screens, read the daily summary, read logs.
 - Draft the plain-language explanation for a removal form from the diagnosis.
 - Fill in a free, self-service removal form with the owner's contact details that the owner has given in this session.
 - Re-run the check later and update the log.
@@ -94,7 +94,7 @@ Also stop if the diagnosis found no cause. Say so plainly; do not invent one for
 
 After a request goes in, wait for the list's stated time, then run:
 
-    bin/kipsend blocklist:check
+    kipsend blocklist:check
 
 Kipsend also re-checks listed zones every hour and emails when a list clears. Mark the case closed only after the check shows `clear` for the zone, and keep watching for a day: a relisting means the cause is still there.
 

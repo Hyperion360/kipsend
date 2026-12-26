@@ -353,6 +353,7 @@ step "Installing helper programs"
 install -m 0755 "$DEPLOY/bin/ingest-bounce" "$LIBEXEC/ingest-bounce"
 install -m 0755 "$DEPLOY/bin/kipsend-apply" "$LIBEXEC/apply"
 install -m 0755 "$DEPLOY/dovecot/kipsend-smtp-user" /usr/local/sbin/kipsend-smtp-user
+install -m 0755 "$DEPLOY/bin/kipsend" /usr/local/sbin/kipsend
 install -d /etc/letsencrypt/renewal-hooks/deploy
 install -m 0755 "$DEPLOY/bin/certbot-deploy-hook" /etc/letsencrypt/renewal-hooks/deploy/kipsend
 

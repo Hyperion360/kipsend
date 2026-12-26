@@ -5,7 +5,7 @@ Kipsend has two endpoints. Both speak JSON and both need an API key.
 - `POST /v1/send` queues one message for each recipient.
 - `GET /v1/messages/{id}` shows what happened to one message.
 
-An operator creates keys in the dashboard (**API Keys**) or with `bin/kipsend key:create`. A key is shown once, so store it when you get it. Keys look like `ks_` followed by 40 characters from 0 to 9 and a to f.
+An operator creates keys in the dashboard (**API Keys**) or with `kipsend key:create`. A key is shown once, so store it when you get it. Keys look like `ks_` followed by 40 characters from 0 to 9 and a to f.
 
 ## Sign In With a Key
 
@@ -211,7 +211,7 @@ Branch on `code`. The `message` is for people and may change. The code `content_
 | 429 | `warmup_limit` | The server is still warming up its sending reputation and hit today's cap. Try tomorrow. |
 | 429 | `recipient_rate` | Too many messages to one address in the last hour (default 5, set by the operator). |
 | 500 | `unsubscribe_unavailable` | `unsubscribe: true` was asked for, but the server has no `KIPSEND_SECRET`. Tell the operator. |
-| 503 | `sending_paused` | An operator, or the automatic safety stop, paused this key or domain. The message says why. An operator resumes it in **Settings** or with `bin/kipsend resume`. The response carries `Retry-After: 900`; retry after that many seconds. Nothing is queued while paused. |
+| 503 | `sending_paused` | An operator, or the automatic safety stop, paused this key or domain. The message says why. An operator resumes it in **Settings** or with `kipsend resume`. The response carries `Retry-After: 900`; retry after that many seconds. Nothing is queued while paused. |
 
 A request refused for any reason except `recipient_suppressed` and `recipient_domain_invalid` records nothing and sends nothing, so it is safe to fix and resend. Those two are the exception: the skipped message is recorded (and visible in the dashboard) before the error comes back.
 
