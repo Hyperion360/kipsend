@@ -39,15 +39,7 @@ $d = $domain;
   <?php else: ?>
   <p class="ks-empty">No reports yet. They usually arrive within a day or two of publishing the record, and only if this domain has its own <code>_dmarc</code> record naming the dmarc@ address:</p>
   <?php foreach ($records as $r): ?>
-  <div class="ks-record">
-    <h3><?= $this->e($r['title']) ?></h3>
-    <dl class="ks-facts">
-      <div><dt>Type</dt><dd><?= $this->e($r['type']) ?></dd></div>
-      <div class="ks-fact-wide"><dt>Name</dt><dd><code class="ks-keytext"><?= $this->e($r['host']) ?></code></dd></div>
-      <div class="ks-fact-wide"><dt>Value</dt><dd><code class="ks-keytext"><?= $this->e($r['value']) ?></code></dd></div>
-    </dl>
-    <p class="muted"><?= $this->e($r['note']) ?></p>
-  </div>
+  <?= $this->render('domains/_record', ['r' => $r, 'badge' => null, 'pieces' => []]) ?>
   <?php endforeach; ?>
   <?php endif; ?>
 </section>

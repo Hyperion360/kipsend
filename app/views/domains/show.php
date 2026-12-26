@@ -25,20 +25,7 @@ $verdict = fn (string $check) => $check === '' ? null : ($checks[$check] ?? $ser
   <h2 id="rec-h">DNS Records to Publish</h2>
   <p class="muted">Add each record at your DNS host. Select a value to copy it.</p>
   <?php foreach ($records as $r): $v = $verdict($r['check']); [$word, $tone] = Fmt::check($v['status'] ?? null); ?>
-  <div class="ks-record">
-    <h3><?= $this->e($r['title']) ?>
-      <?php if ($r['check'] !== ''): ?><span class="ks-badge ks-badge--<?= $tone ?>"><?= $this->e($word) ?></span><?php endif; ?></h3>
-    <dl class="ks-facts">
-      <div><dt>Type</dt><dd><?= $this->e($r['type']) ?></dd></div>
-      <div class="ks-fact-wide"><dt>Name</dt><dd><code class="ks-keytext"><?= $this->e($r['host']) ?></code></dd></div>
-      <div class="ks-fact-wide"><dt>Value</dt><dd><code class="ks-keytext"><?= $this->e($r['value']) ?></code></dd></div>
-      <?php if ($r['chunks'] !== []): ?>
-      <div class="ks-fact-wide"><dt>Value in pieces, for DNS hosts that cap each string at 255 characters</dt>
-        <dd><code class="ks-keytext"><?= $this->e('"' . implode('" "', $r['chunks']) . '"') ?></code></dd></div>
-      <?php endif; ?>
-    </dl>
-    <p class="muted"><?= $this->e($r['note']) ?></p>
-  </div>
+  <?= $this->render('domains/_record', ['r' => $r, 'badge' => $r['check'] !== '' ? [$word, $tone] : null, 'pieces' => $r['chunks']]) ?>
   <?php endforeach; ?>
 </section>
 
