@@ -200,6 +200,9 @@ fi
 
 echo "== DNS and blocklist lookups"
 grep -q . <<<"$(dig +short +time=3 +tries=1 @127.0.0.1 example.com A)" && pass "local resolver answers" || fail "local resolver gave no answer"
+# systemd-resolved's stub answers for this server's own name from the hostname, so
+# server:check would believe records that are not published.
+if grep -qx 'nameserver 127.0.0.1' /etc/resolv.conf; then pass "the system resolves through Unbound"; else fail "/etc/resolv.conf does not point at 127.0.0.1; run install.sh --start"; fi
 # 127.0.0.2 is the list's own test entry. If this fails, the lists refuse our resolver
 # and every blocklist check would silently read "clear".
 if grep -q '^127\.' <<<"$(dig +short +time=3 +tries=1 @127.0.0.1 2.0.0.127.bl.spamcop.net A)"; then pass "SpamCop test entry resolves (blocklist lookups work)"; else warn "SpamCop test entry did not resolve; blocklist checks may be unreliable"; fi

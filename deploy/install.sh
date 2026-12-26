@@ -259,6 +259,24 @@ apply_to_live() {
     [[ -z $applied ]] || note "reloaded or restarted:$applied"
 }
 
+# Points the system at Unbound. libc and PHP read /etc/resolv.conf, which Ubuntu links to
+# systemd-resolved's stub, and the stub answers lookups of this server's own name and address
+# from the hostname. server:check would read that and pass with no DNS records at all.
+use_local_resolver() { # use_local_resolver ETC_DIR
+    local etc=$1
+    if systemctl is-active --quiet systemd-resolved; then
+        install -d "$etc/systemd/resolved.conf.d"
+        printf '[Resolve]\nDNS=127.0.0.1\nDomains=~.\nDNSSEC=no\n' >"$etc/systemd/resolved.conf.d/kipsend.conf"
+        systemctl restart systemd-resolved
+    fi
+    if [[ -L $etc/resolv.conf ]]; then rm -f "$etc/resolv.conf"; fi
+    printf 'nameserver 127.0.0.1\noptions edns0\n' >"$etc/resolv.conf"
+    if [[ -f $etc/dhcp/dhclient.conf ]] && ! grep -q 'kipsend' "$etc/dhcp/dhclient.conf"; then
+        printf '\n# kipsend: keep using the local resolver\nsupersede domain-name-servers 127.0.0.1;\n' >>"$etc/dhcp/dhclient.conf"
+    fi
+    note "/etc/resolv.conf now points at Unbound"
+}
+
 # --- 1. Packages ---------------------------------------------------------------
 step "Installing packages (no service is started)"
 OS_UNITS="postfix opendkim dovecot unbound nginx php$PHP_VER-fpm fail2ban"
@@ -450,6 +468,10 @@ note "migrations ran"
 
 # --- 13. Stop here unless asked ---------------------------------------------------------------------
 if [[ $START != yes ]]; then
+    # A server started by an earlier release still resolves through systemd-resolved's stub.
+    if [[ -f /etc/systemd/resolved.conf.d/kipsend.conf && -L /etc/resolv.conf ]] && systemctl is-active --quiet unbound; then
+        use_local_resolver /etc
+    fi
     apply_to_live
     # Postfix enabled or running means --start has happened: no first-install checklist.
     if [[ " $KEEP " == *" postfix "* ]]; then
@@ -487,19 +509,7 @@ nginx -t
 systemctl enable --now unbound
 for _ in 1 2 3 4 5; do grep -q . <<<"$(dig +short +time=2 +tries=1 @127.0.0.1 example.com A)" && break; sleep 1; done
 grep -q . <<<"$(dig +short +time=2 +tries=1 @127.0.0.1 example.com A)" || die "the local resolver does not answer; not switching the system to it"
-if systemctl is-active --quiet systemd-resolved; then
-    install -d /etc/systemd/resolved.conf.d
-    printf '[Resolve]\nDNS=127.0.0.1\nDomains=~.\nDNSSEC=no\n' >/etc/systemd/resolved.conf.d/kipsend.conf
-    systemctl restart systemd-resolved
-    note "systemd-resolved now forwards to Unbound"
-else
-    if [[ -L /etc/resolv.conf ]]; then rm -f /etc/resolv.conf; fi
-    printf 'nameserver 127.0.0.1\noptions edns0\n' >/etc/resolv.conf
-    if [[ -f /etc/dhcp/dhclient.conf ]] && ! grep -q 'kipsend' /etc/dhcp/dhclient.conf; then
-        printf '\n# kipsend: keep using the local resolver\nsupersede domain-name-servers 127.0.0.1;\n' >>/etc/dhcp/dhclient.conf
-    fi
-    note "/etc/resolv.conf now points at Unbound"
-fi
+use_local_resolver /etc
 
 systemctl enable --now opendkim
 systemctl enable --now dovecot

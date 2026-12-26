@@ -793,6 +793,28 @@ final class DeployTest extends TestCase
         $this->remove($dir);
     }
 
+    public function testTheSystemResolvesThroughUnboundAndNotTheResolvedStub(): void
+    {
+        $dir = $this->scratch();
+        try {
+            mkdir("$dir/systemd");
+            symlink('../run/systemd/resolve/stub-resolv.conf', "$dir/resolv.conf");
+            $out = $this->bash('set -euo pipefail; note() { :; }; systemctl() { :; }; ' . $this->shellFunction('use_local_resolver')
+                . 'use_local_resolver ' . escapeshellarg($dir) . '; echo DONE');
+            $this->assertStringContainsString('DONE', $out);
+            $this->assertFalse(is_link("$dir/resolv.conf"), 'the stub answers for our own name from the hostname');
+            $this->assertStringContainsString("nameserver 127.0.0.1\n", file_get_contents("$dir/resolv.conf"));
+            $this->assertStringContainsString('DNS=127.0.0.1', file_get_contents("$dir/systemd/resolved.conf.d/kipsend.conf"));
+        } finally {
+            $this->remove($dir);
+        }
+
+        [$update, $start] = explode('# --- 14. Start', $this->read('deploy/install.sh'), 2);
+        $this->assertStringContainsString('use_local_resolver /etc', $start);
+        $this->assertStringContainsString('use_local_resolver /etc', explode('# --- 13.', $update, 2)[1], 'a server started by an earlier release is switched on update');
+        $this->assertStringContainsString('/etc/resolv.conf', $this->read('deploy/verify.sh'));
+    }
+
     private function scratch(): string
     {
         $dir = sys_get_temp_dir() . '/ks-sh-' . bin2hex(random_bytes(4));

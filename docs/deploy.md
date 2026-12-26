@@ -378,6 +378,9 @@ enabled stay enabled. If they were running, it then checks the nginx config, rel
 and Postfix, and restarts PHP-FPM, `kipsend-logd` and `kipsend-webhooks`, so there is
 nothing to restart by hand for those. It starts nothing that was stopped.
 
+If an earlier release left `/etc/resolv.conf` on the `systemd-resolved` stub, the update
+points it at Unbound, so `server:check` reads published DNS and not the server's own name.
+
 It does not restart OpenDKIM, Dovecot, Unbound or fail2ban, although it rewrites their
 config files. After a release that changes their settings, restart those by hand:
 
