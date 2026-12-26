@@ -4,6 +4,8 @@ vendor/
 *.sqlite-shm
 .env
 *.log
+# A test fixture, not a log of ours: the bounce tests read it.
+!tests/fixtures/postfix-mail.log
 public/uploads/
 app/backups/
 /build/
