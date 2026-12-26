@@ -242,7 +242,8 @@ final class DeployTest extends TestCase
     {
         $this->assertStringContainsString("\nSTATE=/var/lib/kipsend-apply\n", $this->read('deploy/bin/kipsend-apply'));
         $this->assertMatchesRegularExpression(
-            '~^render "\$DEPLOY/postfix/main\.cf" .*\n(?:#.*\n)*rm -f /var/lib/kipsend-apply/postfix\.sha$~m',
+            // Cleared right after main.cf is rewritten, and the helper runs later in the script.
+            '~^render "\$DEPLOY/postfix/main\.cf" .*\n(?:#.*\n)*rm -f /var/lib/kipsend-apply/postfix\.sha\n(?s:.*?)^"\$LIBEXEC/apply" ~m',
             $this->read('deploy/install.sh'),
         );
     }

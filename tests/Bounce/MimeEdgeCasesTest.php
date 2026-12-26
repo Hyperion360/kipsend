@@ -25,7 +25,20 @@ final class MimeEdgeCasesTest extends TestCase
         $cmd = [PHP_BINARY, '-d', 'memory_limit=128M', '-r', $code, '--', dirname(__DIR__, 2) . '/vendor/autoload.php'];
         $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
-        $this->assertSame([0, 'parsed'], [proc_close($p), $out]);
+        $code = proc_close($p);
+        $this->assertSame(0, $code, $out);
+        $this->assertStringEndsWith('parsed', $out); // a startup notice may come first
+    }
+
+    public function test_a_very_long_boundary_costs_no_more_per_line(): void
+    {
+        $b = str_repeat('b', 250_000);
+        $raw = "Content-Type: multipart/mixed; boundary=$b\n\n--$b\n\nx\n" . str_repeat("\n", 2_000_000) . "--$b--\n";
+        $start = hrtime(true);
+        $leaves = Mime::leaves(Mime::parse($raw));
+        // Under half a second; building the delimiter anew on every line took about twenty.
+        $this->assertLessThan(6.0, (hrtime(true) - $start) / 1e9);
+        $this->assertStringStartsWith('x', $leaves[0]['body']);
     }
 
     // ---- parse ----

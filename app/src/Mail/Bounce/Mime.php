@@ -12,16 +12,20 @@ final class Mime
     private const MAX_DEPTH = 6;
     /** Parts read per message, all levels together; a real report has a handful. Stops boundary-line bombs. */
     private const MAX_PARTS = 100;
-    /** Header block bytes read. Past this, millions of made-up names or parameters exhaust the pipe script's memory. */
+    /** Header bytes read per block, and from all parts together. Past this, millions of made-up names or parameters exhaust the pipe script's memory. */
     private const MAX_HEADER_BYTES = 262_144;
 
-    /** @return array{headers: array<string,list<string>>, body: string} header names lowercased */
-    public static function parse(string $raw): array
+    /**
+     * @param int $allowance header bytes still readable; leaves() shares one across all the parts of a message
+     * @return array{headers: array<string,list<string>>, body: string} header names lowercased
+     */
+    public static function parse(string $raw, int &$allowance = self::MAX_HEADER_BYTES): array
     {
         $raw = str_replace(["\r\n", "\r"], "\n", $raw);
         if (str_starts_with($raw, "\n")) return ['headers' => [], 'body' => substr($raw, 1)];
         $cut = strpos($raw, "\n\n");
-        $head = $cut === false ? $raw : substr($raw, 0, $cut);
+        $head = substr($raw, 0, min($cut === false ? strlen($raw) : $cut, $allowance));
+        $allowance -= strlen($head);
         $body = $cut === false ? '' : substr($raw, $cut + 2);
         return ['headers' => self::headers($head), 'body' => $body];
     }
@@ -69,18 +73,19 @@ final class Mime
     public static function leaves(array $msg, int $depth = 0): array
     {
         $budget = self::MAX_PARTS;
-        return self::walk($msg, $depth, $budget);
+        $headerBytes = self::MAX_HEADER_BYTES;
+        return self::walk($msg, $depth, $budget, $headerBytes);
     }
 
     /** @return list<array{type:string, params:array<string,string>, headers:array<string,list<string>>, body:string}> */
-    private static function walk(array $msg, int $depth, int &$budget): array
+    private static function walk(array $msg, int $depth, int &$budget, int &$headerBytes): array
     {
         $ct = self::contentType(self::first($msg['headers'], 'content-type'));
         if (str_starts_with($ct['type'], 'multipart/') && isset($ct['params']['boundary']) && $depth < self::MAX_DEPTH) {
             $out = [];
             foreach (self::split($msg['body'], $ct['params']['boundary'], $budget) as $part) {
                 $budget--;
-                array_push($out, ...self::walk(self::parse($part), $depth + 1, $budget));
+                array_push($out, ...self::walk(self::parse($part, $headerBytes), $depth + 1, $budget, $headerBytes));
             }
             return $out;
         }
@@ -92,17 +97,20 @@ final class Mime
     {
         $parts = [];
         $current = null;
+        // Built once: a boundary can be as long as a header block, and a message millions of lines.
+        $open = '--' . $boundary;
+        $close = $open . '--';
         // Walked in place: explode() costs 16 bytes a line, and a message can be millions of empty lines.
         for ($at = 0, $end = strlen($body); $at <= $end; $at = $next + 1) {
             $next = strpos($body, "\n", $at);
             if ($next === false) $next = $end;
             $line = substr($body, $at, $next - $at);
             $l = rtrim($line);
-            if ($l === '--' . $boundary) {
+            if ($l === $open) {
                 if ($current !== null) $parts[] = $current;
                 if (count($parts) >= $limit) { $current = null; break; }
                 $current = '';
-            } elseif ($l === '--' . $boundary . '--') {
+            } elseif ($l === $close) {
                 if ($current !== null) $parts[] = $current;
                 $current = null;
                 break;

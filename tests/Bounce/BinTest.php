@@ -144,6 +144,17 @@ final class BinTest extends TestCase
         $this->assertStringNotContainsString('memory', $out);
     }
 
+    public function test_made_up_names_spread_over_many_parts_are_survived_too(): void
+    {
+        $block = '';
+        for ($i = 0; strlen($block) < 260_000; $i++) $block .= base_convert((string) $i, 10, 36) . ":\n";
+        $mail = "Content-Type: multipart/report; boundary=b\n\n" . str_repeat("--b\n{$block}\nx\n", 18) . "--b--\n";
+        foreach (['bounce+msg_000000000000000000000001@bounces.example.com', 'dmarc@bounces.example.com'] as $to) {
+            [$code, $out] = $this->exec('ingest-bounce', [$to], $mail);
+            $this->assertSame(0, $code, "$to: $out");
+        }
+    }
+
     /** Anyone can mail these addresses, and a script that dies is retried for days while the bounce goes unrecorded. */
     public function test_a_header_block_of_made_up_names_is_survived_inside_the_memory_limit(): void
     {
