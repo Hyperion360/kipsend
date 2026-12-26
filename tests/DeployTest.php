@@ -894,13 +894,18 @@ final class DeployTest extends TestCase
         preg_match_all('/^.*(?:pc myhostname|^host=|\|\| host=).*$/m', $verify, $lines);
         $this->assertCount(3, $lines[0]);
         $script = 'set -uo pipefail; pass() { echo PASS; }; fail() { echo "FAIL $*"; }; pc() { echo mail.example.com; }; ENV_FILE=' . escapeshellarg($env) . "\n"
-            . str_replace('/etc/kipsend/env', '"$ENV_FILE"', implode("\n", $lines[0])) . "\n" . 'echo "host=$host"';
+            . $this->shellFunction('envval', 'deploy/verify.sh') . implode("\n", $lines[0]) . "\n" . 'echo "host=$host"';
         foreach (['', "'", '"'] as $q) {
             file_put_contents($env, "KIPSEND_HELO_NAME={$q}mail.example.com{$q}\nKIPSEND_PUBLIC_HOST={$q}send.example.com{$q}\nKIP_BASE_URL={$q}https://base.example.com{$q}\n");
             $this->assertSame("PASS\nhost=send.example.com\n", $this->bash($script), "quote $q");
             file_put_contents($env, "KIPSEND_HELO_NAME=mail.example.com\nKIP_BASE_URL={$q}https://base.example.com/{$q}\n");
             $this->assertSame("PASS\nhost=base.example.com\n", $this->bash($script), "quote $q, no public host");
         }
+        // A key set twice: systemd takes the later line, and so must the check.
+        file_put_contents($env, "KIPSEND_HELO_NAME=old.example.com\nKIPSEND_PUBLIC_HOST=old.example.com\nKIPSEND_HELO_NAME=mail.example.com\nKIPSEND_PUBLIC_HOST=send.example.com\n");
+        $this->assertSame("PASS\nhost=send.example.com\n", $this->bash($script));
+        // No script line reads a setting on its own, where a second line would slip through.
+        $this->assertDoesNotMatchRegularExpression('/grep -E \'\^KIP/', $verify);
         unlink($env);
     }
 

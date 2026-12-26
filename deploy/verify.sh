@@ -21,6 +21,11 @@ BOUNCE_LIST=/var/lib/kipsend/postfix/kipsend-bounce-domains
 MTA_STS_PHP='require "vendor/autoload.php"; $k = (require "config.php")["kipsend"]; if ($k["mta_sts"] && !App\Provider\ProviderConfig::fromConfig($k)->isRelay()) { $m = App\Mail\MtaSts::mode($k["mta_sts_mode"]); echo $m, " ", App\Mail\MtaSts::maxAge($m), " ", $k["helo_name"]; }'
 fails=0
 
+# One setting from the env file, unquoted. A later line wins, as it does for systemd.
+envval() {
+    grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d "'\""
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --send-test) SEND_FROM=${2:-}; [[ -n $SEND_FROM ]] || { echo "--send-test needs a from address" >&2; exit 2; }; shift 2 ;;
@@ -177,7 +182,7 @@ check_postfix
 [[ $(pc maximal_queue_lifetime) == 12h ]] && pass "queue lifetime 12h" || fail "maximal_queue_lifetime is not 12h"
 [[ $(pc mynetworks) =~ ^127\.0\.0\.0/8(,?\ ?\[::1\]/128)?$ ]] && pass "mynetworks is loopback only" || fail "mynetworks is not loopback only: $(pc mynetworks)"
 case "$(pc smtpd_banner)" in *[0-9]*.[0-9]*|*Postfix*) fail "banner shows a version or product: $(pc smtpd_banner)" ;; *) pass "banner has no version" ;; esac
-[[ $(pc myhostname) == "$(grep -E '^KIPSEND_HELO_NAME=' "$ENV_FILE" | cut -d= -f2- | tr -d "'\"")" ]] && pass "myhostname matches KIPSEND_HELO_NAME" || fail "myhostname differs from KIPSEND_HELO_NAME"
+[[ $(pc myhostname) == "$(envval KIPSEND_HELO_NAME)" ]] && pass "myhostname matches KIPSEND_HELO_NAME" || fail "myhostname differs from KIPSEND_HELO_NAME"
 [[ -f /etc/postfix/kipsend-suppressed.db ]] && pass "suppression map built" || fail "no /etc/postfix/kipsend-suppressed.db"
 [[ -f /etc/postfix/bounce_domains.db ]] && pass "bounce domain map built" || fail "no /etc/postfix/bounce_domains.db (run /usr/local/libexec/kipsend/apply)"
 read_bounce_list
@@ -213,8 +218,8 @@ q=$(mailq 2>/dev/null | tail -n1)
 [[ $q == *"queue is empty"* ]] && pass "mail queue is empty" || warn "mail queue: $q"
 
 echo "== Web"
-host=$(grep -E '^KIPSEND_PUBLIC_HOST=' /etc/kipsend/env 2>/dev/null | cut -d= -f2- | tr -d "'\"")
-[[ -n $host ]] || host=$(grep -E '^KIP_BASE_URL=' "$ENV_FILE" | tr -d "'\"" | sed 's|.*://||; s|/.*||')
+host=$(envval KIPSEND_PUBLIC_HOST)
+[[ -n $host ]] || host=$(envval KIP_BASE_URL | sed 's|.*://||; s|/.*||')
 code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/" || true)
 [[ $code =~ ^(200|302|303)$ ]] && pass "https://$host/ answers $code" || fail "https://$host/ answered '$code'"
 code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$host:443:127.0.0.1" "https://$host/.env" || true)
@@ -266,7 +271,7 @@ if [[ -n $SEND_FROM ]]; then
     '"; then
         pass "app handed the message to Postfix"
         sleep 6
-        provider=$(grep -E '^KIPSEND_PROVIDER=' "$ENV_FILE" | cut -d= -f2- | tr -d "'\"" | tr '[:upper:]' '[:lower:]')
+        provider=$(envval KIPSEND_PROVIDER | tr '[:upper:]' '[:lower:]')
         check_test_signature "$stamp" /var/log/mail.log "$provider"
     else
         fail "the app could not send the test message (see /var/log/mail.log)"
