@@ -17,7 +17,7 @@ final class KeyRevokeConfirmTest extends DashboardTestCase
         $this->assertFalse($details->hasAttribute('open'));
         // The key's name is part of both controls for screen readers, so two rows never sound alike.
         $this->assertSame('Revoke Website', $text('summary'));
-        $this->assertSame('The app using this key stops sending at once. This cannot be undone.', $text('p'));
+        $this->assertSame('The app using Website stops sending at once. This cannot be undone.', $text('p'));
         $this->assertSame('Yes, Revoke Website', $text('form/button'));
     }
 }

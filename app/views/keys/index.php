@@ -23,7 +23,7 @@ $this->layout('layout');
           <?php if (!$revoked): // No JavaScript here (CSP), so the second click is a disclosure. ?>
           <details class="ks-details ks-details--danger">
             <summary>Revoke<span class="ks-sr"> <?= $this->e($k['n']) ?></span></summary>
-            <p>The app using this key stops sending at once. This cannot be undone.</p>
+            <p>The app using <strong><?= $this->e($k['n']) ?></strong> stops sending at once. This cannot be undone.</p>
             <form method="post" action="/keys/revoke/<?= (int) $k['id'] ?>">
               <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
               <button class="ks-link-danger">Yes, Revoke<span class="ks-sr"> <?= $this->e($k['n']) ?></span></button>

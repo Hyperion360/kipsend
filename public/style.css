@@ -190,7 +190,7 @@ main.wide .ks-panel p, main.wide > .ks-details p { max-width: 42rem; }
 .ks-details summary { cursor: pointer; padding: .625rem 0; color: var(--ks-accent); font-weight: 600; }
 .ks-tablewrap .ks-details summary { white-space: nowrap; }
 .ks-details--danger summary { color: var(--ks-danger); }
-.ks-tablewrap .ks-details p { width: 9rem; margin: 0 0 .5rem; }
+.ks-tablewrap .ks-details p { width: 9rem; margin: 0 0 .5rem; overflow-wrap: anywhere; }
 
 /* position: relative keeps the hidden .ks-sr labels inside this scroll box. Without it they
    are placed against the page and make a phone screen scroll sideways into blank space. */
