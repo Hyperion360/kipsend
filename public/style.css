@@ -27,6 +27,8 @@ body {
   background: var(--bg);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   line-height: 1.6;
+  /* A long address or domain name wraps instead of pushing the page sideways on a phone. */
+  overflow-wrap: break-word;
 }
 
 header {
