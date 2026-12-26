@@ -34,10 +34,15 @@ final class MimeEdgeCasesTest extends TestCase
     {
         $b = str_repeat('b', 250_000);
         $raw = "Content-Type: multipart/mixed; boundary=$b\n\n--$b\n\nx\n" . str_repeat("\n", 2_000_000) . "--$b--\n";
-        $start = hrtime(true);
+        // This process's own CPU time: waiting for a busy machine is not the parser's cost.
+        $cpu = static function (): float {
+            $used = getrusage();
+            return $used['ru_utime.tv_sec'] + $used['ru_utime.tv_usec'] / 1e6;
+        };
+        $start = $cpu();
         $leaves = Mime::leaves(Mime::parse($raw));
-        // Under half a second; building the delimiter anew on every line took about twenty.
-        $this->assertLessThan(6.0, (hrtime(true) - $start) / 1e9);
+        // About a second at most; building the delimiter anew on every line took about twenty.
+        $this->assertLessThan(6.0, $cpu() - $start);
         $this->assertStringStartsWith('x', $leaves[0]['body']);
     }
 
