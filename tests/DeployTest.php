@@ -106,6 +106,34 @@ final class DeployTest extends TestCase
         foreach ([22, 25, 80, 443, 587] as $port) $this->assertStringContainsString("ufw allow $port/tcp", $doc);
     }
 
+    /** Both folders belong to the app, so rotating them needs no root. */
+    public function testLogrotateRotatesTheAppOwnedLogsAsTheApp(): void
+    {
+        $this->assertSame(2, preg_match_all('/^(\S+) \{\n(.*?)\n\}$/ms', $this->read('deploy/logrotate/kipsend'), $m));
+        foreach ($m[2] as $i => $body) {
+            $this->assertMatchesRegularExpression('/^ +su kipsend kipsend$/m', $body, $m[1][$i]);
+        }
+    }
+
+    /** A bare line feed inside a message is how a second message gets smuggled past a server. ETRN has no use here. */
+    public function testPostfixNormalizesBareNewlinesAndRefusesEtrn(): void
+    {
+        $main = $this->read('deploy/postfix/main.cf');
+        $this->assertMatchesRegularExpression('/^smtpd_forbid_bare_newline = normalize$/m', $main);
+        $this->assertMatchesRegularExpression('/^smtpd_etrn_restrictions = reject$/m', $main);
+    }
+
+    /** Scheduled tasks send alert mail through sendmail, which needs its setgid bit. */
+    public function testTheCronUnitIsBoxedInWithoutStoppingAlertMail(): void
+    {
+        $unit = $this->read('deploy/systemd/kipsend-cron@.service');
+        foreach (['ProtectSystem=full', 'ProtectHome=yes', 'PrivateTmp=yes'] as $line) {
+            $this->assertMatchesRegularExpression('/^' . $line . '$/m', $unit);
+        }
+        // Each of these turns on NoNewPrivileges for a unit with User=, and that drops the setgid bit.
+        $this->assertDoesNotMatchRegularExpression('/^(NoNewPrivileges|SystemCall|Restrict|PrivateDevices|ProtectKernel|ProtectClock|LockPersonality|MemoryDenyWriteExecute|DynamicUser|ProtectHostname)/m', $unit);
+    }
+
     public function testBounceDomainsComeFromTheAppNotTheEnvFile(): void
     {
         $example = $this->read('deploy/env.example');

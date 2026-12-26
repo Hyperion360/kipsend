@@ -13,3 +13,8 @@ ExecStart=/usr/bin/php /opt/kipsend/bin/kipsend-cron %i
 # A stuck lookup must not pile up runs.
 TimeoutStartSec=15min
 Nice=10
+# These tasks send alert mail with sendmail, which needs its setgid bit: add nothing here that
+# turns on NoNewPrivileges.
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes

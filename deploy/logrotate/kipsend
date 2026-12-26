@@ -4,6 +4,8 @@
 # and keep "delaycompress" so ".1" is still plain text) and the databases (the app trims
 # its own rows, see retention_days).
 /var/log/kipsend/*.log {
+    # The app owns this folder, so nothing in it is rotated as root.
+    su kipsend kipsend
     weekly
     rotate 8
     missingok
@@ -17,6 +19,7 @@
 # The panel's own mail (password resets) goes to mail.log in the data directory while
 # config.php uses the "log" mail transport. Keep it from growing without bound.
 /var/lib/kipsend/mail.log {
+    su kipsend kipsend
     weekly
     rotate 4
     missingok
