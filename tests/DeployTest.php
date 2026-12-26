@@ -943,6 +943,24 @@ final class DeployTest extends TestCase
         rmdir($dir);
     }
 
+    /** logrotate reads every file in /etc/logrotate.d, so a kept copy needs a suffix it skips. */
+    public function testAKeptCopyOfAChangedConfigFileEndsInASuffixLogrotateSkips(): void
+    {
+        $dir = sys_get_temp_dir() . '/ks-render-' . bin2hex(random_bytes(4));
+        mkdir("$dir/logrotate.d", 0755, true);
+        file_put_contents("$dir/template", "new\n");
+        file_put_contents("$dir/logrotate.d/kipsend", "edited by hand\n");
+        $this->bash('set -euo pipefail; note() { :; }; die() { echo "$*"; exit 1; }; install() { cp "${@: -2}"; }' . "\n"
+            . 'HELO_NAME=a PUBLIC_HOST=b BIND_ADDRESS=c API_BODY_MB=2 MTA_STS_MODE=none MTA_STS_MAX_AGE=1 STAMP=20260101000000' . "\n"
+            . $this->shellFunction('render') . "render $dir/template $dir/logrotate.d/kipsend 0644 root:root");
+        $copies = glob("$dir/logrotate.d/kipsend.*");
+        $kept = $copies ? file_get_contents($copies[0]) : '';
+        $live = file_get_contents("$dir/logrotate.d/kipsend");
+        $this->bash('rm -rf ' . escapeshellarg($dir));
+        $this->assertSame(["$dir/logrotate.d/kipsend.kipsend-bak-20260101000000.bak"], $copies);
+        $this->assertSame(["edited by hand\n", "new\n"], [$kept, $live]);
+    }
+
     /** Pulls one column-0 shell function out of a deploy script. */
     private function shellFunction(string $name, string $file = 'deploy/install.sh'): string
     {

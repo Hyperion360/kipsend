@@ -10,7 +10,7 @@
 # the tarball and run this script from inside it, or pass its path with --release.
 #
 # Safe to run again: each step checks before it changes anything, and a config file that
-# differs from the template is copied to <file>.kipsend-bak-<time> first. Services already in
+# differs from the template is copied to <file>.kipsend-bak-<time>.bak first. Services already in
 # service stay enabled; running nginx, Postfix, PHP-FPM and Kipsend services are reloaded.
 # Costs: apt downloads (free). It never contacts a paid service and never runs certbot;
 # issuing the certificate is a step you run yourself.
@@ -168,7 +168,8 @@ grep -Eq '^KIPSEND_SKIP_RECIPIENT_DNS=.+' "$ENV_SRC" && die "KIPSEND_SKIP_RECIPI
 [[ $(envval KIP_BASE_URL) == https://* ]] || die "KIP_BASE_URL must start with https://"
 note "mail name $HELO_NAME, panel $PUBLIC_HOST, send API body limit $API_BODY_MB MB"
 
-# Copies a template to its place with placeholders filled in. Keeps a backup of a changed file.
+# Copies a template to its place with placeholders filled in. Keeps a backup of a changed file,
+# named .bak: logrotate reads every other file in /etc/logrotate.d as configuration.
 render() { # src dst mode owner:group
     local src=$1 dst=$2 mode=$3 owner=$4 tmp
     tmp=$(mktemp)
@@ -177,7 +178,7 @@ render() { # src dst mode owner:group
         -e "s|@MTA_STS_MAX_AGE@|$MTA_STS_MAX_AGE|g" "$src" >"$tmp"
     if grep -q '@[A-Z_]*@' "$tmp"; then rm -f "$tmp"; die "unfilled placeholder left in $src"; fi
     mkdir -p "$(dirname "$dst")"
-    if [[ -f $dst ]] && ! cmp -s "$tmp" "$dst"; then cp -p "$dst" "$dst.kipsend-bak-$STAMP"; note "backed up $dst"; fi
+    if [[ -f $dst ]] && ! cmp -s "$tmp" "$dst"; then cp -p "$dst" "$dst.kipsend-bak-$STAMP.bak"; note "backed up $dst"; fi
     install -m "$mode" -o "${owner%%:*}" -g "${owner##*:}" "$tmp" "$dst"
     rm -f "$tmp"
     note "wrote $dst"
