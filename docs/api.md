@@ -43,7 +43,7 @@ curl -sS https://mail.example.com/v1/send \
 
 | Field | Type | Required | What it does |
 | --- | --- | --- | --- |
-| `from` | string | yes | The sender: `orders@example.com` or `Name <orders@example.com>`. The domain must be set up, verified and active, and your key must be allowed to use it. |
+| `from` | string | yes | The sender: `orders@example.com` or `Name <orders@example.com>`. The domain must be set up, verified and active, and your key must be allowed to use it. The name is limited to 200 bytes. |
 | `to` | string or list of strings | yes | One address or up to 50. Duplicates are merged and addresses are lowercased. Each recipient becomes its own message with its own id. |
 | `subject` | string | yes | 1 to 900 characters. |
 | `text` | string | one of `text` or `html` | The plain-text body. |
@@ -181,7 +181,7 @@ Branch on `code`. The `message` is for people and may change. The code `content_
 | 409 | `idempotency_in_progress` | A request with the same `Idempotency-Key` is still running. The response carries `Retry-After: 2`. If the 409 does not clear, the first attempt may have sent before it failed, so check the Messages page in the dashboard before you try a new key. |
 | 422 | `idempotency_key_reused` | That `Idempotency-Key` was already used with a different body. |
 | 422 | `invalid_idempotency_key` | The key is not 1 to 128 characters from `A-Z a-z 0-9 . _ : -`. |
-| 422 | `invalid_from` | `from` is not a valid address. |
+| 422 | `invalid_from` | `from` is not a valid address, or its name is longer than 200 bytes. |
 | 422 | `invalid_to` | `to` is empty, not a string or list, or holds a bad address. |
 | 422 | `too_many_recipients` | More than 50 recipients. Split the request. |
 | 422 | `invalid_subject` | The subject is missing, blank or over 900 characters. |

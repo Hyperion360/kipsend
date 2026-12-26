@@ -19,6 +19,10 @@ final class SendService
     private const ROW_CEILING_FACTOR = 5;
     /** Bytes of text and html together. Every recipient's copy is built and held before the first handoff. */
     private const MAX_BODY_BYTES = 2 * 1024 * 1024;
+    /** Bytes of a sender name. Every copy carries it, and at this length the From line stays under 998 bytes. */
+    private const MAX_NAME_BYTES = 200;
+    /** A longer `from` string is never parsed: the pattern slows with the square of a long run of spaces. */
+    private const MAX_FROM_BYTES = 1000;
     private ContentScorer $scorer;
     /** The one way a finished message leaves: the relay transport when one is given, local sendmail otherwise. */
     private Transport $transport;
@@ -417,7 +421,7 @@ final class SendService
         if (is_array($from)) {
             $email = $from['email'] ?? null;
             $name = $from['name'] ?? null;
-        } elseif (is_string($from) && preg_match('/^\s*(.*?)\s*<([^<>]+)>\s*$/', $from, $m) === 1) {
+        } elseif (is_string($from) && strlen($from) <= self::MAX_FROM_BYTES && preg_match('/^\s*(.*?)\s*<([^<>]+)>\s*$/', $from, $m) === 1) {
             $email = $m[2];
             $name = trim($m[1], " \"") ?: null;
         } else {
@@ -426,6 +430,7 @@ final class SendService
         }
         if (!is_string($email) || !self::validEmail($email)) throw new ApiError(422, 'invalid_from', "'from' must be an email address, optionally with a name.");
         if ($name !== null && !is_string($name)) throw new ApiError(422, 'invalid_from', 'The sender name must be a string.');
+        if (strlen($name ?? '') > self::MAX_NAME_BYTES) throw new ApiError(422, 'invalid_from', 'The sender name is limited to ' . self::MAX_NAME_BYTES . ' bytes.');
         return [$name, strtolower($email)];
     }
 

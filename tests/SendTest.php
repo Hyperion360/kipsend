@@ -378,6 +378,25 @@ final class SendTest extends TestCase
         $this->assertSame(202, $this->send(['to' => 'first.last+tag@dest.test'])->status, 'ordinary plus-addresses still work');
     }
 
+    public function test_an_oversized_sender_is_refused_in_both_forms(): void
+    {
+        $name = str_repeat('n', 201);
+        foreach ([
+            "$name <hi@example.com>",
+            ['email' => 'hi@example.com', 'name' => $name],
+            'n' . str_repeat(' ', 1000) . '<hi@example.com>',
+        ] as $from) {
+            $res = $this->send(['from' => $from]);
+            $this->assertSame(422, $res->status);
+            $this->assertSame('invalid_from', $this->errorCode($res));
+        }
+        $this->assertSame([], $this->spooled());
+
+        $longest = str_repeat('n', 200);
+        $this->assertSame(202, $this->send(['from' => "$longest <hi@example.com>"])->status);
+        $this->assertSame(202, $this->send(['from' => ['email' => 'hi@example.com', 'name' => $longest]])->status);
+    }
+
     public function test_get_message_returns_status_events_with_reply_and_dsn_and_the_content_score(): void
     {
         $pid = json_decode($this->send()->body, true)['messages'][0]['id'];
