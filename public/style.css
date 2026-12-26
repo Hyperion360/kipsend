@@ -216,10 +216,10 @@ main.wide .ks-panel p, main.wide > .ks-details p { max-width: 42rem; }
 .ks-keys td > code { white-space: nowrap; }
 .ks-dim { color: var(--muted); }
 
-.ks-filters, .ks-form { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); align-items: end; }
+.ks-filters, .ks-form { display: grid; gap: 1rem; }
 .ks-form { grid-template-columns: 1fr; align-items: stretch; }
 main.wide .ks-form > button { justify-self: start; }
-.ks-filters { background: var(--ks-panel); border: 1px solid var(--border); padding: 1rem 1.25rem; }
+.ks-filters { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); align-items: end; background: var(--ks-panel); border: 1px solid var(--border); padding: 1rem 1.25rem; }
 main.wide label { display: grid; gap: .3rem; font-size: .9rem; font-weight: 600; }
 main.wide label small { font-weight: 400; color: var(--muted); }
 main.wide input:not([type=hidden], [type=checkbox], [type=radio]), main.wide select { font: inherit; font-size: 1rem; font-weight: 400; min-height: 2.75rem; padding: .5rem .7rem; color: var(--fg); background: var(--bg); border: 1px solid var(--muted); border-radius: 0; width: 100%; }
