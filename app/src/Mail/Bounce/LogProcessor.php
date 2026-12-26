@@ -195,6 +195,12 @@ final class LogProcessor
     private function complaint(array $e, array $msg, array &$stats, array &$r): void
     {
         $email = strtolower($msg['to_email']);
+        // One recipient, one complaint. A report replayed under a new Message-ID gets a new queue_id,
+        // so the unique index alone would count it every time.
+        if ($this->db->one("SELECT 1 FROM message_events WHERE message_id = ? AND kind = 'complaint'", [$msg['id']]) !== null) {
+            $r['duplicates']++;
+            return;
+        }
         $new = $this->db->query(
             'INSERT OR IGNORE INTO message_events (message_id, queue_id, recipient, kind, dsn, smtp_reply, relay, type, reputation, event_at, created_at)
              VALUES (?,?,?,?,?,?,?,?,?,?,?)',

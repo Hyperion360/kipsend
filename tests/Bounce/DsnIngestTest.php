@@ -147,6 +147,19 @@ final class DsnIngestTest extends BounceTestCase
         $this->assertSame('2026-11-07 09:00:00', $this->db->one('SELECT event_at FROM message_events')['event_at']);
     }
 
+    public function test_the_same_complaint_under_new_message_ids_counts_once(): void
+    {
+        $pid = $this->message(1, 'grumpy@yahoo.test', 'delivered');
+        $raw = $this->fixture('arf-abuse.eml', $pid, 'grumpy@yahoo.test');
+        foreach (range(1, 3) as $i) {
+            $copy = preg_replace('/^Message-ID:.*$/mi', "Message-ID: <replay$i@evil.test>", $raw, 1, $n);
+            if ($n === 0) $copy = "Message-ID: <replay$i@evil.test>\n" . $raw;
+            $this->assertSame('recorded', $this->ingest->handle($copy, 'x@y.test'));
+        }
+        $this->assertSame(1, (int) $this->db->one("SELECT COUNT(*) AS n FROM message_events WHERE kind = 'complaint'")['n']);
+        $this->assertSame(1, (int) $this->db->one('SELECT complaints FROM daily_stats')['complaints']);
+    }
+
     public function test_arf_replaces_an_earlier_hard_bounce_reason_and_is_idempotent(): void
     {
         $pid = $this->message(1, 'grumpy@yahoo.test');
