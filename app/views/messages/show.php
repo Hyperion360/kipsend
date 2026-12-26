@@ -33,7 +33,7 @@ $m = $message;
     <button>Retry Sending</button>
   </form>
   <?php else: ?>
-  <p class="muted">Not retryable: <?= $this->e($retryBlocker) ?></p>
+  <p class="muted">Not retryable. <?= $this->e($retryBlocker) ?></p>
   <?php endif; ?>
 </section>
 

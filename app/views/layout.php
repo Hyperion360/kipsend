@@ -26,10 +26,10 @@
       <?php if (($loggedIn ?? false) && isset($csrf)): ?>
       <form method="post" action="/auth/logout">
         <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-        <button>Log out</button>
+        <button>Log Out</button>
       </form>
       <?php elseif (!($noAccountLink ?? false)): ?>
-      <a href="/auth/login">Log in</a>
+      <a href="/auth/login">Log In</a>
       <?php endif; ?>
     </nav>
   </header>

@@ -47,7 +47,7 @@ final class NotFoundTest extends TestCase
         $this->assertSame(404, $status);
         $this->assertStringContainsString('<h1>Page Not Found</h1>', $body);
         $this->assertStringContainsString('href="/">Go to the start page</a>', $body);
-        $this->assertStringNotContainsString('>Log in</a>', $body);
+        $this->assertStringNotContainsString('>Log In</a>', $body);
     }
 
     public function test_a_dead_unsubscribe_link_says_how_to_stop_the_mail(): void

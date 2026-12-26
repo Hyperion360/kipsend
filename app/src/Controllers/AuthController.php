@@ -57,7 +57,7 @@ final class AuthController
     private function loginView(?string $error): string
     {
         return $this->view->render('auth/login', [
-            'title' => 'Log in',
+            'title' => 'Log In',
             'csrf' => $this->session->csrfToken(),
             'error' => $error,
             'providers' => $this->oauth->enabled(),
@@ -73,7 +73,7 @@ final class AuthController
 
     public function forgot(): string
     {
-        return $this->view->render('auth/forgot', ['title' => 'Reset password', 'sent' => false]);
+        return $this->view->render('auth/forgot', ['title' => 'Reset Password', 'sent' => false]);
     }
 
     #[Post]
@@ -91,7 +91,7 @@ final class AuthController
                 . "Reset link (valid 30 minutes):\n{$url}\n\nIf this wasn't you, ignore this email."));
         }
         // Same page whether the account exists or not, no enumeration.
-        return $this->view->render('auth/forgot', ['title' => 'Reset password', 'sent' => true]);
+        return $this->view->render('auth/forgot', ['title' => 'Reset Password', 'sent' => true]);
     }
 
     public function reset(string $token): string
@@ -118,6 +118,6 @@ final class AuthController
 
     private function resetView(string $token, ?string $error): string
     {
-        return $this->view->render('auth/reset', ['title' => 'Choose a new password', 'token' => $token, 'error' => $error, 'min' => self::MIN_PASSWORD]);
+        return $this->view->render('auth/reset', ['title' => 'Choose a New Password', 'token' => $token, 'error' => $error, 'min' => self::MIN_PASSWORD]);
     }
 }

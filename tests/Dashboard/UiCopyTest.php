@@ -15,6 +15,22 @@ final class UiCopyTest extends DashboardTestCase
         $this->assertStringNotContainsString('No mail in the last 30 days', $body);
     }
 
+    public function test_buttons_and_headings_share_one_style_of_capitals(): void
+    {
+        $minor = ['a', 'an', 'and', 'at', 'for', 'of', 'on', 'per', 'the', 'to'];
+        $wrong = [];
+        foreach (glob(dirname(__DIR__, 2) . '/app/views/{,*/}*.php', GLOB_BRACE) as $view) {
+            $markup = preg_replace('/<\?(?:php|=).*?\?>/s', '', (string) file_get_contents($view));
+            preg_match_all('#<(button|h1|h2)\b[^>]*>([^<]+)</\1>#', $markup, $found);
+            foreach ($found[2] as $text) {
+                foreach (preg_split('/\s+/', trim($text), -1, PREG_SPLIT_NO_EMPTY) as $i => $word) {
+                    if (ctype_lower($word[0]) && ($i === 0 || !in_array($word, $minor, true))) $wrong[] = basename($view) . ": $text";
+                }
+            }
+        }
+        $this->assertSame([], array_values(array_unique($wrong)));
+    }
+
     public function test_every_page_names_the_product_in_its_header(): void
     {
         foreach ([$this->admin->get('/dashboard'), $this->guest->get('/')] as $r) {

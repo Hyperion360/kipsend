@@ -1,5 +1,5 @@
 <?php $this->layout('layout'); ?>
-<h1>Log in</h1>
+<h1>Log In</h1>
 <?php if ($error): ?><p id="form-error" role="alert"><?= $this->e($error) ?></p><?php endif; ?>
 <?php if ($providers): ?>
 <nav aria-label="Sign in with a provider">
@@ -12,6 +12,6 @@
   <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
   <label>Email <input type="email" name="email" required autocomplete="email"<?= isset($error) ? ' aria-describedby="form-error"' : '' ?>></label>
   <label>Password <input type="password" name="password" required autocomplete="current-password"<?= isset($error) ? ' aria-describedby="form-error"' : '' ?>></label>
-  <button>Log in</button>
+  <button>Log In</button>
 </form>
 <p><a class="ks-standalone" href="/auth/forgot">Forgot your password?</a></p>

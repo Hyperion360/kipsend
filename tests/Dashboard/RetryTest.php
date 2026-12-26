@@ -27,7 +27,7 @@ final class RetryTest extends DashboardTestCase
             new \App\Provider\ProviderConfig('acs', null, null, 'kipsend', 'https://kip.communication.azure.com', 'a2V5', 'topsecret'));
         $id = $this->failed();
         $page = $this->ok($this->admin->get('/messages/show/pub-r'));
-        $this->assertStringContainsString('Not retryable: This install sends through Azure Communication Services', $page);
+        $this->assertStringContainsString('Not retryable. This install sends through Azure Communication Services', $page);
         $this->assertStringNotContainsString('Retry Sending', $page);
         $this->admin->postWithToken('/messages/retry/pub-r');
         $this->assertSame('failed', $this->db->one('SELECT status FROM messages WHERE id = ?', [$id])['status']);
