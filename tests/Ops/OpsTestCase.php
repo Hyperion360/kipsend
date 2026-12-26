@@ -53,7 +53,8 @@ abstract class OpsTestCase extends TestCase
     protected function emails(): array
     {
         $files = glob($this->spool . '/*.eml') ?: [];
-        sort($files);
+        // Names are "<second>-<pid>-<random>": compare the pid as a number, or 10000 sorts before 9999.
+        sort($files, SORT_NATURAL);
         // Bodies are quoted-printable; decode so tests can read the text.
         return array_map(fn(string $f) => quoted_printable_decode(preg_replace('/=\r*\n/', '', (string) file_get_contents($f))), $files);
     }
