@@ -55,4 +55,16 @@ final class DomainActivateCliTest extends TestCase
         $this->assertStringContainsString('kipsend dkim:generate example.test', $out);
         $this->assertStringNotContainsString('activated example.test', $out);
     }
+
+    public function test_a_trailing_dot_names_the_same_domain(): void
+    {
+        [, $added] = $this->kipsend('domain:add', 'example.test.');
+        $this->assertStringContainsString('added example.test (', $added);
+        $this->kipsend('dkim:generate', 'example.test', 'ks202611');
+
+        [$code, $out] = $this->kipsend('domain:activate', 'example.test.');
+
+        $this->assertSame(0, $code, $out);
+        $this->assertStringContainsString("activated example.test\n", $out);
+    }
 }

@@ -43,6 +43,13 @@ final class DomainList
         return preg_match(self::NAME, $name) === 1;
     }
 
+    /** A name as it is stored: lower case, without the dot DNS tools put on the end. */
+    public static function normalize(string $name): string
+    {
+        $name = strtolower(trim($name));
+        return str_ends_with($name, '.') ? substr($name, 0, -1) : $name;
+    }
+
     /**
      * The one way to add a domain, for the web screen and the command line: normalizes the
      * names, checks them, and inserts a pending row. Returns an error message, or null on success.
@@ -51,8 +58,8 @@ final class DomainList
      */
     public function register(string $name, ?string $bounceInput): ?string
     {
-        $name = strtolower(trim($name));
-        $bounce = strtolower(trim((string) $bounceInput));
+        $name = self::normalize($name);
+        $bounce = self::normalize((string) $bounceInput);
         if ($bounce === '') $bounce = "bounces.$name";
         if (!self::validName($name) || !self::validName($bounce)) {
             return 'Enter a domain name such as example.com. The bounce domain, if you set one, must be a domain name too.';

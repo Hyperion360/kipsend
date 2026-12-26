@@ -116,4 +116,17 @@ final class DomainsTest extends DashboardTestCase
         $this->assertStringContainsString('bounce domain', (string) $list->register('b.example.org', 'bounces.example.com'));
         $this->assertStringContainsString('already on the list', (string) $list->register('example.com', null));
     }
+
+    public function test_a_trailing_dot_typed_the_dns_way_is_dropped(): void
+    {
+        $list = new \App\Dashboard\DomainList($this->db);
+        $this->assertNull($list->register('Dotted.example.org. ', 'bounce.example.org.'));
+        $this->assertSame(
+            ['name' => 'dotted.example.org', 'bounce_domain' => 'bounce.example.org'],
+            $this->db->one("SELECT name, bounce_domain FROM domains WHERE name LIKE 'dotted%'"),
+        );
+        $this->assertStringContainsString('already on the list', (string) $list->register('dotted.example.org', 'bounce2.example.org'));
+        // One dot is the DNS root. Two is a typing mistake.
+        $this->assertStringContainsString('domain name', (string) $list->register('two.example.org..', null));
+    }
 }

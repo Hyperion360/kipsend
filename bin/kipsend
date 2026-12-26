@@ -25,8 +25,8 @@ require __DIR__ . '/../vendor/autoload.php';
 switch ($cmd) {
     case 'domain:add':
         if ($a === null) { fwrite(STDERR, "usage: kipsend domain:add <domain> [bounce-domain]\n"); exit(2); }
-        $name = strtolower($a);
-        $error = (new App\Dashboard\DomainList($db))->register($name, $b);
+        $name = App\Dashboard\DomainList::normalize($a);
+        $error = (new App\Dashboard\DomainList($db))->register($a, $b);
         if ($error !== null) { fwrite(STDERR, $error . "\n"); exit(1); }
         echo "added $name (pending: run domain:activate $name when DNS is ready)\n";
         break;
@@ -34,8 +34,8 @@ switch ($cmd) {
         // Manual for now. A later slice adds automatic DNS checks (SPF, DKIM,
         // DMARC, bounce MX) that will activate a domain once they pass.
         if ($a === null) { fwrite(STDERR, "usage: kipsend domain:activate <domain>\n"); exit(2); }
-        $name = strtolower($a);
-        $error = kipsendRunner($db, $config)->activate(kipsendDomain($db, $a)['id']);
+        ['id' => $id, 'name' => $name] = kipsendDomain($db, $a);
+        $error = kipsendRunner($db, $config)->activate($id);
         if ($error !== null) { fwrite(STDERR, "$error\nTo make one: kipsend dkim:generate $name\n"); exit(1); }
         echo "activated $name\n";
         break;
@@ -192,7 +192,7 @@ function kipsendSes(string $region): App\Provider\Ses\Setup
 /** @return array{id:int,name:string} the domain named on the command line; exits when there is none */
 function kipsendDomain(Kip\Database $db, string $name): array
 {
-    $d = $db->one('SELECT id, name FROM domains WHERE name = ?', [strtolower($name)]);
+    $d = $db->one('SELECT id, name FROM domains WHERE name = ?', [App\Dashboard\DomainList::normalize($name)]);
     if ($d === null) { fwrite(STDERR, "no such domain: $name\n"); exit(1); }
     return ['id' => (int) $d['id'], 'name' => (string) $d['name']];
 }
