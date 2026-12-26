@@ -25,6 +25,7 @@ final class Records
         $name = strtolower($domain['name']);
         $bounce = strtolower($domain['bounce_domain']);
         $ready = $serverIp !== '' && $heloName !== '';
+        $v6 = str_contains($serverIp, ':');
         $out = [];
         $row = fn(string $check, string $title, string $host, string $type, string $value, string $note = ''): array => [
             'check' => $check, 'title' => $title, 'host' => $host, 'type' => $type, 'value' => $value, 'note' => $note,
@@ -33,7 +34,6 @@ final class Records
         ];
 
         if ($ready) {
-            $v6 = str_contains($serverIp, ':');
             $out[] = $row('forward_dns', 'Server Address (A)', $heloName, $v6 ? 'AAAA' : 'A', $serverIp, 'The name this server announces must point at its own address.');
             $out[] = $relay
                 ? $row('ptr', 'Reverse DNS (PTR)', self::reverseName($serverIp), 'PTR', $acs ? 'Not needed with Azure' : 'Not needed with SES',
@@ -97,7 +97,7 @@ final class Records
             $out[] = $row('spf_bounce', 'Bounce SPF', $bounce, 'TXT', 'v=spf1 ' . (str_contains($serverIp, ':') ? 'ip6:' : 'ip4:') . $serverIp . ' -all', 'Receivers check SPF on the bounce address, so it needs its own record.');
             if (MtaSts::enabled($mtaStsMode, $p)) {
                 $out[] = $row('mta_sts', 'MTA-STS Record', '_mta-sts.' . $bounce, 'TXT', MtaSts::txtValue($mtaStsMode, $heloName), 'Tells senders that a TLS policy exists for bounce mail. The id changes when the policy does, so update this record when the check says so.');
-                $out[] = $row('mta_sts', 'MTA-STS Policy Host', 'mta-sts.' . $bounce, str_contains($serverIp, ':') ? 'AAAA' : 'A', $serverIp, 'Senders fetch the policy from this name over HTTPS, so it must point at this server.');
+                $out[] = $row('mta_sts', 'MTA-STS Policy Host', 'mta-sts.' . $bounce, $v6 ? 'AAAA' : 'A', $serverIp, 'Senders fetch the policy from this name over HTTPS, so it must point at this server.');
             }
         }
         return $out;
