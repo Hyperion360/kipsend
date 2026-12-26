@@ -99,4 +99,19 @@ final class UiCopyTest extends DashboardTestCase
             $this->assertStringNotContainsString('Choose a CSV file to import.', $body);
         }
     }
+
+    public function test_later_pages_of_sending_addresses_link_back_to_the_first(): void
+    {
+        $this->db->query("INSERT INTO dmarc_reports (domain_id, org_name, report_id, begin_at, end_at, policy, received_at) VALUES (1,'Receiver','r1','2026-11-05 00:00:00','2026-11-05 23:59:59','none','2026-11-06 00:00:00')");
+        $pk = (int) $this->db->lastInsertId();
+        for ($i = 1; $i <= 201; $i++) {
+            $this->db->query("INSERT INTO dmarc_rows (report_pk, domain_id, source_ip, count, disposition, dkim, spf, header_from) VALUES (?,1,?,1,'none','pass','pass','example.com')", [$pk, sprintf('10.0.%03d.1', $i)]);
+        }
+        $link = '<a href="/domains/dmarc/1">First page</a>';
+        $this->assertStringNotContainsString($link, $this->ok($this->admin->get('/domains/dmarc/1')));
+        $this->assertStringContainsString($link, $this->ok($this->admin->get('/domains/dmarc/1', ['after' => '10.0.200.1'])));
+        $past = $this->ok($this->admin->get('/domains/dmarc/1', ['after' => '255']));
+        $this->assertStringContainsString('No more sources.', $past);
+        $this->assertStringContainsString($link, $past);
+    }
 }

@@ -29,9 +29,6 @@ $d = $domain;
       </tbody>
     </table>
   </div>
-  <?php if ($next !== null): ?>
-  <nav class="ks-pager" aria-label="Pages"><a href="<?= $this->e('/domains/dmarc/' . (int) $d['id'] . '?after=' . urlencode($next)) ?>">Next page</a></nav>
-  <?php endif; ?>
   <?php elseif ($after !== ''): ?>
   <p class="ks-empty">No more sources.</p>
   <?php elseif ($relay): ?>
@@ -41,5 +38,11 @@ $d = $domain;
   <?php foreach ($records as $r): ?>
   <?= $this->render('domains/_record', ['r' => $r, 'badge' => null, 'pieces' => []]) ?>
   <?php endforeach; ?>
+  <?php endif; ?>
+  <?php if ($after !== '' || $next !== null): ?>
+  <nav class="ks-pager" aria-label="Pages">
+    <?php if ($after !== ''): ?><a href="/domains/dmarc/<?= (int) $d['id'] ?>">First page</a><?php endif; ?>
+    <?php if ($next !== null): ?><a href="<?= $this->e('/domains/dmarc/' . (int) $d['id'] . '?after=' . urlencode($next)) ?>">Next page</a><?php endif; ?>
+  </nav>
   <?php endif; ?>
 </section>
