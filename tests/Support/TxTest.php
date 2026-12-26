@@ -59,6 +59,22 @@ final class TxTest extends TestCase
         $this->assertSame(0, $a->transactionDepth());
     }
 
+    public function test_a_lock_that_never_frees_leaves_no_transaction_open(): void
+    {
+        [$a, $b] = [new Database('sqlite:' . $this->file), new Database('sqlite:' . $this->file)];
+        $a->exec('PRAGMA busy_timeout = 50');
+        $b->exec('BEGIN IMMEDIATE');
+        try {
+            Tx::run($a, fn () => null);
+            $this->fail('the lock is held, so taking it should fail');
+        } catch (\PDOException) {
+        }
+        $this->assertSame(0, $a->transactionDepth());
+        $b->exec('ROLLBACK');
+        Tx::run($a, fn () => $a->query("INSERT INTO t (v) VALUES ('after')"));
+        $this->assertSame(['after'], array_column($b->all('SELECT v FROM t'), 'v'), 'the next write is really committed');
+    }
+
     public function test_run_commits_and_returns_the_closure_result(): void
     {
         [$a, $b] = [new Database('sqlite:' . $this->file), new Database('sqlite:' . $this->file)];

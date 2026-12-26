@@ -15,7 +15,14 @@ final class Tx
     public static function beginWrite(Database $db): void
     {
         $db->begin();
-        if ($db->transactionDepth() === 1) $db->query('DELETE FROM settings WHERE 0');
+        if ($db->transactionDepth() !== 1) return;
+        try {
+            $db->query('DELETE FROM settings WHERE 0');
+        } catch (\Throwable $e) {
+            // Waited out the busy timeout. Left open, this transaction would swallow every later commit.
+            $db->rollBack();
+            throw $e;
+        }
     }
 
     /**
