@@ -1,7 +1,7 @@
 <?php // tests/Ops/AdminGuardTest.php
 namespace App\Tests\Ops;
 use App\Ops\AdminGuard;
-use Kip\Http\Request;
+use Kip\Http\{Request, Response};
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -24,6 +24,22 @@ final class AdminGuardTest extends TestCase
     {
         $r = AdminGuard::refuse(new Request($method, $path, [], [], []));
         $this->assertSame(403, $r?->status);
+    }
+
+    public function test_a_delete_the_database_refused_is_explained_instead_of_a_server_error(): void
+    {
+        $delete = new Request('POST', '/admin/delete/domains/1', [], [], []);
+        $r = AdminGuard::explain($delete, new Response('Server Error', 500));
+        $this->assertSame(409, $r->status);
+        $this->assertStringContainsString('other records still point to it', $r->body);
+    }
+
+    public function test_other_responses_are_left_alone(): void
+    {
+        foreach ([['POST', '/admin/delete/domains/1', 302], ['POST', '/admin/delete/domains/1', 403], ['POST', '/admin/update/users/1', 500], ['POST', '/v1/send', 500]] as [$method, $path, $status]) {
+            $sent = new Response('as it was', $status);
+            $this->assertSame($sent, AdminGuard::explain(new Request($method, $path, [], [], []), $sent), "$method $path $status");
+        }
     }
 
     public function test_other_tables_and_other_admin_pages_pass(): void

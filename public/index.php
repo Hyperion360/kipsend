@@ -33,7 +33,7 @@ $c->instance(App\Mail\Bounce\LogProcessor::class, new App\Mail\Bounce\LogProcess
 ));
 $c->instance(App\Provider\SnsVerifier::class, new App\Provider\SnsVerifier([$c->make(App\Provider\ProviderStore::class), 'cert']));
 $c->instance(App\Ops\Services::class, new App\Ops\Services($c->make(Kip\Database::class), $config));
-$app->handle($request, $session)->send();
+App\Ops\AdminGuard::explain($request, $app->handle($request, $session))->send();
 ob_end_flush();
 // Work queued with App::defer() runs after the response is out. Under PHP-FPM the
 // connection closes first, so the client never waits on it.

@@ -8,7 +8,8 @@ use Kip\Http\{Request, Response};
  * reads it) and a webhook's URL (the server calls it). The dashboard writes those through
  * its own checks (bounce-domain overlap, key path layout, UrlGuard); the row editor has
  * none of them, so its create and edit forms and their submits are refused for these tables.
- * Browsing, the SQL viewer and deleting rows stay available.
+ * Browsing, the SQL viewer and deleting rows stay available. A delete the database refuses
+ * (other rows still point at this one) is explained, where the row editor would say 500.
  */
 final class AdminGuard
 {
@@ -18,5 +19,11 @@ final class AdminGuard
     {
         if (preg_match(self::PATH, $request->path) !== 1) return null;
         return new Response('These tables are changed from the dashboard, which checks their values. The row editor is closed for them.', 403);
+    }
+
+    public static function explain(Request $request, Response $response): Response
+    {
+        if ($response->status !== 500 || $request->method !== 'POST' || !str_starts_with($request->path, '/admin/delete/')) return $response;
+        return new Response('That row was not deleted. Usually other records still point to it, such as a domain that still has messages or keys. The server log has the reason.', 409);
     }
 }
