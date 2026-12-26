@@ -44,6 +44,23 @@ final class ContentScoreTest extends DashboardTestCase
         $this->assertStringContainsString('<option value="block">', $body);
     }
 
+    public function test_create_form_starts_at_the_defaults(): void
+    {
+        $body = $this->ok($this->admin->get('/keys'));
+        $this->assertMatchesRegularExpression('~<option value="off" selected>Off</option>\s*<option value="warn">Warn</option>\s*<option value="block">Block</option>\s*</select>~', $body);
+        $this->assertStringContainsString('name="daily_limit" value="200"', $body);
+        $this->assertStringContainsString('name="spam_min_score" value="40"', $body);
+    }
+
+    public function test_both_policy_forms_explain_a_refusal_the_same_way(): void
+    {
+        $this->key('Busy');
+        foreach ([['/keys/create', ['name' => 'n', 'daily_limit' => '5', 'spam_policy' => 'shout']], ['/keys/spam/1', ['spam_policy' => 'shout', 'spam_min_score' => '5']]] as [$path, $data]) {
+            $this->admin->postWithToken($path, $data);
+            $this->assertStringContainsString('The content policy must be Off, Warn or Block, with a minimum score from 0 to 100.', $this->ok($this->admin->get('/keys')), $path);
+        }
+    }
+
     public function test_creating_a_key_with_a_policy_stores_it(): void
     {
         $r = $this->admin->postWithToken('/keys/create', ['name' => 'Mailer', 'daily_limit' => '50', 'spam_policy' => 'block', 'spam_min_score' => '70']);

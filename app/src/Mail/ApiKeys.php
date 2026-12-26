@@ -5,6 +5,11 @@ use Kip\Database;
 /** API keys. The database holds only a SHA-256 of each key. */
 final class ApiKeys
 {
+    public const DEFAULT_DAILY_LIMIT = 200;
+    public const DEFAULT_MIN_SCORE = 40;
+    /** What a key can do about wording that scores badly: value => label. */
+    public const POLICIES = ['off' => 'Off', 'warn' => 'Warn', 'block' => 'Block'];
+
     public function __construct(private Database $db) {}
 
     /**
@@ -12,7 +17,7 @@ final class ApiKeys
      *
      * @throws \InvalidArgumentException when a live key already has that name (case aside)
      */
-    public function create(string $name, ?int $domainId = null, int $dailyLimit = 200, string $spamPolicy = 'off', int $spamMinScore = 40): string
+    public function create(string $name, ?int $domainId = null, int $dailyLimit = self::DEFAULT_DAILY_LIMIT, string $spamPolicy = 'off', int $spamMinScore = self::DEFAULT_MIN_SCORE): string
     {
         $name = trim($name);
         if ($name === '') throw new \InvalidArgumentException('Give the key a name.');

@@ -1,5 +1,6 @@
 <?php
 use App\Dashboard\{Fmt, Overview};
+use App\Mail\ApiKeys;
 $this->layout('layout');
 ?>
 <h1>API Keys</h1>
@@ -39,7 +40,7 @@ $this->layout('layout');
             <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
             <label><span class="ks-sr">Content policy for <?= $this->e($k['n']) ?></span>
               <select name="spam_policy">
-                <?php foreach (['off' => 'Off', 'warn' => 'Warn', 'block' => 'Block'] as $v => $l): ?><option value="<?= $v ?>"<?= $k['spam_policy'] === $v ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?>
+                <?php foreach (ApiKeys::POLICIES as $v => $l): ?><option value="<?= $v ?>"<?= $k['spam_policy'] === $v ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?>
               </select></label>
             <label><span class="ks-sr">Minimum content score for <?= $this->e($k['n']) ?></span>
               <input type="number" name="spam_min_score" value="<?= (int) $k['spam_min'] ?>" min="0" max="100" required class="ks-narrow"></label>
@@ -83,12 +84,10 @@ $this->layout('layout');
       <input type="number" name="daily_limit" value="<?= (int) $defaultLimit ?>" min="1" max="1000000" required></label>
     <label>Content policy <small>(needs a content scorer; Off never acts, Warn reports the score, Block refuses wording under the minimum)</small>
       <select name="spam_policy">
-        <option value="off" selected>Off</option>
-        <option value="warn">Warn</option>
-        <option value="block">Block</option>
+        <?php foreach (ApiKeys::POLICIES as $v => $l): ?><option value="<?= $v ?>"<?= $v === 'off' ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?>
       </select></label>
     <label>Minimum content score <small>(0 to 100, used by Block)</small>
-      <input type="number" name="spam_min_score" value="40" min="0" max="100" required></label>
+      <input type="number" name="spam_min_score" value="<?= ApiKeys::DEFAULT_MIN_SCORE ?>" min="0" max="100" required></label>
     <button>Create Key</button>
   </form>
 </section>

@@ -47,7 +47,7 @@ switch ($cmd) {
             if ($d === null) { fwrite(STDERR, "no such domain: $b\n"); exit(1); }
             $domainId = (int) $d['id'];
         }
-        try { $plain = (new App\Mail\ApiKeys($db))->create($a, $domainId, $c !== null ? (int) $c : 200); }
+        try { $plain = (new App\Mail\ApiKeys($db))->create($a, $domainId, $c !== null ? (int) $c : App\Mail\ApiKeys::DEFAULT_DAILY_LIMIT); }
         catch (InvalidArgumentException $e) { fwrite(STDERR, $e->getMessage() . "\n"); exit(1); }
         echo $plain, "\n";
         echo "(shown once; only a hash is stored)\n";

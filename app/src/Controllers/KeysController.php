@@ -10,14 +10,13 @@ use Kip\Routing\{Auth, Post};
 final class KeysController
 {
     private const MAX_LIMIT = 1_000_000;
-    private const POLICIES = ['off', 'warn', 'block'];
 
     public function __construct(private Page $page, private KeyList $list, private ApiKeys $keys, private Database $db, private Request $request) {}
 
     public function index(): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        return $this->page->render('keys/index', 'keys', 'API Keys', $this->list->load() + ['defaultLimit' => 200]);
+        return $this->page->render('keys/index', 'keys', 'API Keys', $this->list->load() + ['defaultLimit' => ApiKeys::DEFAULT_DAILY_LIMIT]);
     }
 
     #[Post]
@@ -31,10 +30,8 @@ final class KeysController
             return $this->page->back('/keys', 'error', 'Give the key a name and a daily limit between 1 and ' . number_format(self::MAX_LIMIT) . '.');
         }
         $policy = $this->request->postStr('spam_policy') ?: 'off';
-        $minScore = $this->request->postStr('spam_min_score') === '' ? 40 : $this->minScoreValue($this->request->postStr('spam_min_score'));
-        if (!in_array($policy, self::POLICIES, true) || $minScore === null) {
-            return $this->page->back('/keys', 'error', 'The content policy must be Off, Warn or Block, with a minimum score from 0 to 100.');
-        }
+        $minScore = $this->request->postStr('spam_min_score') === '' ? ApiKeys::DEFAULT_MIN_SCORE : $this->minScoreValue($this->request->postStr('spam_min_score'));
+        if ($refused = $this->refusePolicy($policy, $minScore)) return $refused;
         $domain = null;
         if ($domainId !== '') {
             $domain = $this->db->one('SELECT id, name FROM domains WHERE id = ?', [(int) $domainId]);
@@ -80,11 +77,16 @@ final class KeysController
         if ($denied = $this->page->guard()) return $denied;
         $policy = $this->request->postStr('spam_policy');
         $min = $this->minScoreValue($this->request->postStr('spam_min_score'));
-        if (!in_array($policy, self::POLICIES, true) || $min === null) {
-            return $this->page->back('/keys', 'error', 'The content policy must be Off, Warn or Block, with a minimum score from 0 to 100.');
-        }
+        if ($refused = $this->refusePolicy($policy, $min)) return $refused;
         $this->db->query('UPDATE api_keys SET spam_policy = ?, spam_min_score = ? WHERE id = ? AND revoked_at IS NULL', [$policy, $min, (int) $id]);
         return $this->page->back('/keys', 'ok', 'The content policy is now ' . $policy . ($policy === 'block' ? ', minimum score ' . $min : '') . '.');
+    }
+
+    /** The redirect for a policy or score we do not take, or null when both are good. */
+    private function refusePolicy(string $policy, ?int $minScore): mixed
+    {
+        if (isset(ApiKeys::POLICIES[$policy]) && $minScore !== null) return null;
+        return $this->page->back('/keys', 'error', 'The content policy must be Off, Warn or Block, with a minimum score from 0 to 100.');
     }
 
     private function minScoreValue(string $s): ?int

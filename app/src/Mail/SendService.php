@@ -367,7 +367,7 @@ final class SendService
             ($this->warn)('Kipsend content scorer failed (' . get_class($e) . '); the message was sent unscored.');
             return null;
         }
-        if ($score !== null && ($key['spam_policy'] ?? 'off') === 'block' && $score->score < (int) ($key['spam_min_score'] ?? 40)) {
+        if ($score !== null && ($key['spam_policy'] ?? 'off') === 'block' && $score->score < (int) ($key['spam_min_score'] ?? ApiKeys::DEFAULT_MIN_SCORE)) {
             throw new ApiError(422, 'content_flagged', 'The wording scores ' . $score->score . ' (' . $score->rating . '), under this key\'s minimum of ' . (int) $key['spam_min_score'] . '. Soften the flagged wording and try again.', $score->toArray() + ['min_score' => (int) $key['spam_min_score']]);
         }
         return $score;
