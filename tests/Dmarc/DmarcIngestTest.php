@@ -345,4 +345,14 @@ final class DmarcIngestTest extends OpsTestCase
 
     /** @return array<string,array{int}> */
     public static function windows(): array { return ['30 days' => [30], '365 days' => [365]]; }
+
+    public function test_the_dmarc_tables_can_be_rolled_back_and_made_again(): void
+    {
+        $migration = require dirname(__DIR__, 2) . '/app/migrations/142_create_dmarc_tables.php';
+        $tables = fn(): array => array_column($this->db->all("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'dmarc%' ORDER BY name"), 'name');
+        $migration->down($this->db);
+        $this->assertSame([], $tables());
+        $migration->up($this->db);
+        $this->assertSame(['dmarc_reports', 'dmarc_rows'], $tables());
+    }
 }

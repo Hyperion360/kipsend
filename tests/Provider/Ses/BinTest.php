@@ -73,6 +73,20 @@ final class BinTest extends TestCase
         $this->assertStringContainsString('AWS_ACCESS_KEY_ID', $out);
     }
 
+    public function test_an_unreachable_amazon_ends_both_commands_with_a_message(): void
+    {
+        // A closed local proxy, so libcurl cannot connect and nothing leaves this machine.
+        $env = ['AWS_ACCESS_KEY_ID' => 'AKIAEXAMPLE', 'AWS_SECRET_ACCESS_KEY' => 'example-secret', 'https_proxy' => 'http://127.0.0.1:1',
+            'KIPSEND_SES_TOPIC_ARN' => self::ARN, 'KIPSEND_PROVIDER' => 'ses', 'KIP_BASE_URL' => 'https://mail.example.com'];
+        foreach ([['ses:setup', 'us-east-1'], ['ses:subscribe']] as $args) {
+            [$code, $out] = $this->kipsend($args, $env);
+            $this->assertSame(1, $code, $out);
+            $this->assertStringContainsString('Could not reach Amazon', $out);
+            $this->assertStringNotContainsString('Stack trace', $out);
+            $this->assertStringNotContainsString('example-secret', $out);
+        }
+    }
+
     public function test_the_command_list_names_both(): void
     {
         [$code, $out] = $this->kipsend(['nonsense']);

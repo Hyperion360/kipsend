@@ -298,6 +298,13 @@ final class SetupTest extends TestCase
         }
     }
 
+    public function test_a_create_topic_reply_without_an_arn_stops_before_anything_else(): void
+    {
+        $setup = $this->setupWith(['CreateTopic' => $this->ok('<CreateTopicResponse/>')]);
+        $this->assertStringContainsString('did not return the ARN', $this->failure(fn() => $setup->run('kipsend-events', 'kipsend', [])));
+        $this->assertSame(['CreateTopic'], $this->ops());
+    }
+
     public function test_subscribe_sends_https_and_the_endpoint(): void
     {
         $out = $this->setupWith()->subscribe(self::ARN, 'https://mail.example.com/events/ses');
