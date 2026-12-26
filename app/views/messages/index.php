@@ -30,7 +30,7 @@ $this->layout('layout');
 <?php if ($rows === []): ?>
 <p class="ks-empty"><?= $filtered ? 'No messages match these filters. Try widening the dates or clearing a filter.' : ($page > 1 ? 'No more messages.' : 'No messages yet. Send one with the API.') ?></p>
 <?php else: ?>
-<div class="ks-tablewrap">
+<div class="ks-tablewrap" tabindex="0" role="region" aria-label="Messages">
   <table>
     <caption class="ks-sr">Messages, newest first. Page <?= (int) $page ?>.</caption>
     <thead><tr><th scope="col">Status</th><th scope="col">Recipient</th><th scope="col">Subject</th><th scope="col">Domain</th><th scope="col">Content</th><th scope="col">Sent (UTC)</th></tr></thead>

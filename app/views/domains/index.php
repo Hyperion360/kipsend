@@ -8,7 +8,7 @@ $this->layout('layout');
 <?php if ($domains === []): ?>
 <p class="ks-empty">No domains yet. Add the first one below.</p>
 <?php else: ?>
-<div class="ks-tablewrap">
+<div class="ks-tablewrap" tabindex="0" role="region" aria-label="Domains">
   <table>
     <caption class="ks-sr">Sending domains</caption>
     <thead><tr><th scope="col">Domain</th><th scope="col">Status</th><th scope="col">DNS</th><th scope="col">Bounce domain</th><th scope="col" class="ks-num">Sent, 30 days</th><th scope="col">Added (UTC)</th><th scope="col"><span class="ks-sr">Action</span></th></tr></thead>

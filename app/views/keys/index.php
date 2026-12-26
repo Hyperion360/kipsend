@@ -9,7 +9,7 @@ $this->layout('layout');
 <?php if ($keys === []): ?>
 <p class="ks-empty">No API keys yet. Create one below, then send mail with it.</p>
 <?php else: ?>
-<div class="ks-tablewrap">
+<div class="ks-tablewrap" tabindex="0" role="region" aria-label="API keys">
   <table>
     <caption class="ks-sr">API keys. Active keys first.</caption>
     <thead><tr><th scope="col">Name</th><th scope="col">Key starts with</th><th scope="col">Domain</th><th scope="col" class="ks-num">Used today</th><th scope="col">Daily limit</th><th scope="col">Content policy</th><th scope="col">Last used (UTC)</th><th scope="col">State</th><th scope="col"><span class="ks-sr">Revoke</span></th></tr></thead>

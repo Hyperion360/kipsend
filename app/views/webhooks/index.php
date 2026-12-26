@@ -8,7 +8,7 @@ $this->layout('layout');
 <?php if ($hooks === []): ?>
 <p class="ks-empty">No webhooks yet. Add one below, then use Send Test Event on its page to check that your app answers.</p>
 <?php else: ?>
-<div class="ks-tablewrap">
+<div class="ks-tablewrap" tabindex="0" role="region" aria-label="Webhooks">
   <table>
     <caption class="ks-sr">Webhooks. Newest first.</caption>
     <thead><tr><th scope="col">URL</th><th scope="col">Events</th><th scope="col">Domain</th><th scope="col">Last delivery</th><th scope="col">State</th><th scope="col"><span class="ks-sr">Actions</span></th></tr></thead>

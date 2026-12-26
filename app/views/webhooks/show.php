@@ -46,9 +46,9 @@ $h = $hook;
   <?php if ($deliveries === []): ?>
   <p class="ks-empty">Nothing has been sent to this webhook yet. Send a test event to try it.</p>
   <?php else: ?>
-  <div class="ks-tablewrap">
+  <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="hist-c">
     <table>
-      <caption class="ks-sr">The last <?= count($deliveries) ?> delivery attempts, newest first.</caption>
+      <caption class="ks-sr" id="hist-c">The last <?= count($deliveries) ?> delivery attempts, newest first.</caption>
       <thead><tr><th scope="col">Event</th><th scope="col">Result</th><th scope="col">HTTP</th><th scope="col" class="ks-num">Time</th><th scope="col">What the endpoint said</th><th scope="col">Tried (UTC)</th><th scope="col"><span class="ks-sr">Redeliver</span></th></tr></thead>
       <tbody>
         <?php foreach ($deliveries as $d):

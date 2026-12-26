@@ -101,7 +101,7 @@ $complaintHigh = $month['delivered'] > 0 && $month['complaints'] * 1000 > $month
   <?php endif; ?>
   <details class="ks-details">
     <summary>Show the daily numbers as a table</summary>
-    <div class="ks-tablewrap">
+    <div class="ks-tablewrap" tabindex="0" role="region" aria-label="Daily numbers">
       <table>
         <caption class="ks-sr">Messages per day for the last 30 days, newest first</caption>
         <thead><tr><th scope="col">Day (UTC)</th><th scope="col" class="ks-num">Sent</th><th scope="col" class="ks-num">Delivered</th><th scope="col" class="ks-num">Bounced</th><th scope="col" class="ks-num">Deferred</th><th scope="col" class="ks-num">Complaints</th></tr></thead>

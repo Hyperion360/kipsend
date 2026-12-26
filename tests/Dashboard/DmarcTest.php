@@ -28,7 +28,7 @@ final class DmarcTest extends DashboardTestCase
         $this->assertStringContainsString('not verified', $body);
         $this->assertStringContainsString('change nothing', $body);
         // The table scrolls sideways on a phone, so keyboard users must be able to focus it.
-        $this->assertStringContainsString('<div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="src-h">', $body);
+        $this->assertStringContainsString('<div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="src-c">', $body);
     }
 
     public function test_access_and_unknown_domain(): void

@@ -17,7 +17,7 @@ $this->layout('layout');
 <?php if ($rows === []): ?>
 <p class="ks-empty"><?= $q !== '' ? 'No suppressed address starts with that. Try fewer letters.' : 'No suppressions yet. Hard bounces and complaints will be added here, or add one below.' ?></p>
 <?php else: ?>
-<div class="ks-tablewrap">
+<div class="ks-tablewrap" tabindex="0" role="region" aria-label="Suppressions">
   <table>
     <caption class="ks-sr">Suppressed addresses, alphabetical</caption>
     <thead><tr><th scope="col">Address</th><th scope="col">Reason</th><th scope="col">Source</th><th scope="col">DSN</th><th scope="col">Added (UTC)</th><th scope="col">Expires</th><th scope="col"><span class="ks-sr">Action</span></th></tr></thead>

@@ -34,9 +34,9 @@ $verdict = fn (string $check) => $check === '' ? null : ($checks[$check] ?? $ser
   <?php if ($checks === [] && $server === []): ?>
   <p class="ks-empty">Nothing has been checked yet. Press Check Now once the records are published.</p>
   <?php else: ?>
-  <div class="ks-tablewrap">
+  <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="chk-c">
     <table>
-      <caption class="ks-sr">Latest DNS check results for <?= $this->e($d['name']) ?></caption>
+      <caption class="ks-sr" id="chk-c">Latest DNS check results for <?= $this->e($d['name']) ?></caption>
       <thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">What was found</th><th scope="col">Checked (UTC)</th></tr></thead>
       <tbody>
         <?php foreach ($checks + $server as $name => $c): [$word, $tone] = Fmt::check($c['status']); ?>

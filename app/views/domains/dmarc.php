@@ -13,9 +13,9 @@ $d = $domain;
 <section aria-labelledby="src-h" class="ks-panel">
   <h2 id="src-h">Sending Addresses</h2>
   <?php if ($sources !== []): ?>
-  <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="src-h">
+  <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="src-c">
     <table>
-      <caption class="ks-sr">Messages per sending address for <?= $this->e($d['name']) ?></caption>
+      <caption class="ks-sr" id="src-c">Messages per sending address for <?= $this->e($d['name']) ?></caption>
       <thead><tr><th scope="col">Source address</th><th scope="col" class="ks-num">Messages</th><th scope="col" class="ks-num">Passed DKIM</th><th scope="col" class="ks-num">Passed SPF</th></tr></thead>
       <tbody>
         <?php foreach ($sources as $s): ?>

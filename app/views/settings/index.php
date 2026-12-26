@@ -40,9 +40,9 @@ $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3
 <section aria-labelledby="b-h" class="ks-panel">
   <h2 id="b-h">Paused Senders</h2>
   <p class="muted">Sending stops on its own when bounces or complaints get too high. It stays stopped until you resume it here.</p>
-  <div class="ks-tablewrap">
+  <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="b-c">
     <table>
-      <caption class="ks-sr">Domains and API keys with their pause state</caption>
+      <caption class="ks-sr" id="b-c">Domains and API keys with their pause state</caption>
       <thead><tr><th scope="col">Sender</th><th scope="col">State</th><th scope="col">Daily limit</th><th scope="col"><span class="ks-sr">Action</span></th></tr></thead>
       <tbody>
         <?php foreach ($domains as $d): ?>
@@ -103,9 +103,9 @@ $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3
   <?php if ($signals === []): ?>
   <p class="ks-empty">No Google Postmaster or Microsoft SNDS data in the last <?= (int) \App\Dashboard\SendingHealth::SIGNAL_DAYS ?> days. These switch on once their keys are set in the environment.</p>
   <?php else: ?>
-  <div class="ks-tablewrap">
+  <div class="ks-tablewrap" tabindex="0" role="region" aria-labelledby="p-c">
     <table>
-      <caption class="ks-sr">Latest reputation data from mailbox providers</caption>
+      <caption class="ks-sr" id="p-c">Latest reputation data from mailbox providers</caption>
       <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Source</th><th scope="col">Domain or address</th><th scope="col">Spam rate</th><th scope="col">Reputation</th></tr></thead>
       <tbody>
         <?php foreach ($signals as $s): ?>
