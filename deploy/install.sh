@@ -291,17 +291,33 @@ step "Creating the app user and folders"
 id kipsend >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --no-create-home --shell /usr/sbin/nologin --user-group kipsend
 install -d -m 0755 -o root -g root "$APP_DIR" "$LIBEXEC"
 install -d -m 0750 -o root -g kipsend /etc/kipsend
-install -d -m 0750 -o kipsend -g kipsend "$DATA_DIR" "$DATA_DIR/postfix" /var/log/kipsend
-# Keys: the signer runs as kipsend too, so this folder is private to that one user.
-install -d -m 0700 -o kipsend -g kipsend "$DATA_DIR/dkim"
+install -d -m 0750 -o kipsend -g kipsend "$DATA_DIR" /var/log/kipsend
+# The app owns the data folder, so a link planted there must never steer anything root does.
+# Root only hands back ownership, never following a link; the app's user does the rest.
 # The databases hold API key hashes, sessions and message content: owner-only. They are made
-# here, empty, so they never exist with the default umask; SQLite fills them in and gives
-# its -wal and -shm files the same mode. Existing installs are tightened on every run.
-for db in data logs cache; do
-    [[ -f $DATA_DIR/$db.sqlite ]] || install -m 0600 -o kipsend -g kipsend /dev/null "$DATA_DIR/$db.sqlite"
-done
-chown kipsend:kipsend "$DATA_DIR"/*.sqlite*
-chmod 0600 "$DATA_DIR"/*.sqlite*
+# empty, so they never exist with the default umask; SQLite fills them in and gives its -wal
+# and -shm files the same mode. The signer runs as kipsend too, so dkim/ is private to that
+# one user, and it will not start without both tables (the app replaces them).
+prepare_data_dir() {
+    local link
+    link=$(find "$DATA_DIR/" -mindepth 1 -type l -print -quit)
+    [[ -z $link ]] || die "$link is a symbolic link. Kipsend never makes one there: find out what did, then remove it."
+    # A restore, or a command run as root, can leave root-owned files behind.
+    find "$DATA_DIR/" -mindepth 1 -maxdepth 1 \( -name '*.sqlite*' -o -name postfix -o -name dkim \) -exec chown -h kipsend:kipsend {} +
+    runuser -u kipsend -- bash -c '
+        set -eu
+        umask 077
+        cd "$1"
+        mkdir -p postfix dkim
+        chmod 0750 postfix
+        chmod 0700 dkim
+        for f in data.sqlite logs.sqlite cache.sqlite dkim/KeyTable dkim/SigningTable; do
+            [ -e "$f" ] || : >"$f"
+        done
+        chmod 0600 ./*.sqlite*
+    ' _ "$DATA_DIR"
+}
+prepare_data_dir
 install -d -m 0700 -o root -g root /var/lib/kipsend-apply
 install -d -m 0755 -o root -g root /var/www/certbot
 
@@ -345,9 +361,7 @@ render "$DEPLOY/postfix/bounce_recipients" /etc/postfix/bounce_recipients 0644 r
 [[ -f /etc/postfix/bounce_domains ]] || echo "# (no bounce domains yet)" >/etc/postfix/bounce_domains
 if [[ -n $SEED_BOUNCE_DOMAINS && ! -f $DATA_DIR/postfix/kipsend-bounce-domains ]]; then
     read -ra seed <<<"$SEED_BOUNCE_DOMAINS"
-    printf '%s\n' "${seed[@]}" >"$DATA_DIR/postfix/kipsend-bounce-domains"
-    chown kipsend:kipsend "$DATA_DIR/postfix/kipsend-bounce-domains"
-    chmod 0644 "$DATA_DIR/postfix/kipsend-bounce-domains"
+    printf '%s\n' "${seed[@]}" | runuser -u kipsend -- sh -c 'umask 022; cat >"$1"' _ "$DATA_DIR/postfix/kipsend-bounce-domains"
     note "seeded the bounce domain list with: $SEED_BOUNCE_DOMAINS"
 fi
 postmap hash:/etc/postfix/bounce_domains
@@ -376,10 +390,6 @@ render "$DEPLOY/opendkim/TrustedHosts" /etc/opendkim/TrustedHosts 0644 root:root
 # Run the signer as kipsend, with its socket in a folder Postfix can reach.
 render "$DEPLOY/systemd/opendkim-kipsend.conf" /etc/systemd/system/opendkim.service.d/kipsend.conf 0644 root:root
 systemctl daemon-reload
-# The signer will not start without both tables, so create empty ones. The app replaces them.
-for t in KeyTable SigningTable; do
-    [[ -f $DATA_DIR/dkim/$t ]] || install -m 0600 -o kipsend -g kipsend /dev/null "$DATA_DIR/dkim/$t"
-done
 "$LIBEXEC/apply" || note "apply reported a problem (see above); fix before --start"
 
 # --- 8. Dovecot --------------------------------------------------------------------------

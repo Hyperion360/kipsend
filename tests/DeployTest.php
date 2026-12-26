@@ -85,7 +85,7 @@ final class DeployTest extends TestCase
         $this->assertMatchesRegularExpression('/^Group=postfix$/m', $drop);
         $this->assertStringContainsString('smtpd_milters = unix:/run/opendkim/opendkim.sock', $this->read('deploy/postfix/main.cf'));
         $this->assertStringContainsString('/etc/systemd/system/opendkim.service.d/kipsend.conf', $this->read('deploy/install.sh'));
-        $this->assertStringContainsString('install -d -m 0700 -o kipsend -g kipsend "$DATA_DIR/dkim"', $this->read('deploy/install.sh'));
+        $this->assertStringContainsString('chmod 0700 dkim', $this->shellFunction('prepare_data_dir'));
     }
 
     public function testNoAclStepRemains(): void
@@ -339,14 +339,6 @@ final class DeployTest extends TestCase
     public function testThePoolMemoryLimitIs256M(): void
     {
         $this->assertStringContainsString('php_admin_value[memory_limit] = 256M', $this->read('deploy/php-fpm/kipsend.conf'));
-    }
-
-    public function testTheInstallerKeepsEveryDatabaseFileOwnerOnly(): void
-    {
-        $install = $this->read('deploy/install.sh');
-        $this->assertStringContainsString('install -m 0600 -o kipsend -g kipsend /dev/null "$DATA_DIR/$db.sqlite"', $install);
-        $this->assertStringContainsString('chmod 0600 "$DATA_DIR"/*.sqlite*', $install);
-        $this->assertMatchesRegularExpression('/mode 0600 and owned by `kipsend`/', $this->read('docs/deploy.md'));
     }
 
     public function testApplyScriptLogsNoControlCharactersFromABadLine(): void
@@ -674,6 +666,70 @@ final class DeployTest extends TestCase
         foreach (['echo "postfix: fatal: chdir" >&2; return 1', 'echo "postfix: warning: x"', 'return 1'] as $bad) {
             $this->assertStringStartsWith('FAIL', $run($bad), $bad);
         }
+    }
+
+    /** The app owns the data folder. A link it plants must never steer what root creates or changes. */
+    public function testTheInstallerWorksInsideTheDataFolderAsTheAppUser(): void
+    {
+        $dir = $this->scratch();
+        $data = "$dir/data";
+        mkdir($data);
+        mkdir("$dir/outside", 0700);
+        $this->stub("$dir/chown", 'echo "$@" >>' . escapeshellarg("$dir/chown.log"));
+        $run = fn (): string => $this->bash('set -euo pipefail; die() { echo "DIE $*"; exit 1; }; runuser() { echo "AS $2"; shift 3; "$@"; }' . "\n"
+            . 'PATH=' . escapeshellarg($dir) . ':$PATH; DATA_DIR=' . escapeshellarg($data) . "\n"
+            . $this->shellFunction('prepare_data_dir') . 'prepare_data_dir');
+        $mode = function (string $path): int { clearstatcache(); return fileperms($path) & 0777; };
+
+        $this->assertSame("AS kipsend\n", $run());
+        foreach (['data.sqlite', 'logs.sqlite', 'cache.sqlite', 'dkim/KeyTable', 'dkim/SigningTable'] as $f) {
+            $this->assertSame(0600, $mode("$data/$f"), $f);
+        }
+        $this->assertSame(0700, $mode("$data/dkim"));
+        $this->assertSame(0750, $mode("$data/postfix"));
+
+        file_put_contents("$data/data.sqlite", 'rows');
+        chmod("$data/data.sqlite", 0644);
+        $run();
+        $this->assertSame('rows', file_get_contents("$data/data.sqlite"));
+        $this->assertSame(0600, $mode("$data/data.sqlite"));
+        foreach (file("$dir/chown.log") as $call) $this->assertStringStartsWith('-h kipsend:kipsend ', $call, 'root hands back ownership without following links');
+
+        array_map('unlink', glob("$data/dkim/*"));
+        rmdir("$data/dkim");
+        symlink("$dir/outside", "$data/dkim");
+        $out = $run();
+        $this->assertStringContainsString('dkim is a symbolic link', $out);
+        $this->assertStringNotContainsString('AS ', $out);
+        $this->assertSame([], glob("$dir/outside/*"));
+
+        $rest = str_replace($this->shellFunction('prepare_data_dir'), '', $this->read('deploy/install.sh'));
+        $this->assertDoesNotMatchRegularExpression('#\b(install|chown|chmod|mkdir|touch)\b[^\n]*\$\{?DATA_DIR\}?"?/#', $rest);
+        $this->assertDoesNotMatchRegularExpression('#>\s*"?\$\{?DATA_DIR#', $rest);
+        $this->assertMatchesRegularExpression('/mode 0600 and owned by `kipsend`/', $this->read('docs/deploy.md'));
+        $this->remove($dir);
+    }
+
+    private function scratch(): string
+    {
+        $dir = sys_get_temp_dir() . '/ks-sh-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        return $dir;
+    }
+
+    private function stub(string $path, string $body): void
+    {
+        file_put_contents($path, "#!/bin/sh\n$body\n");
+        chmod($path, 0755);
+    }
+
+    private function remove(string $dir): void
+    {
+        foreach (scandir($dir) as $f) {
+            if ($f === '.' || $f === '..') continue;
+            is_dir("$dir/$f") && !is_link("$dir/$f") ? $this->remove("$dir/$f") : unlink("$dir/$f");
+        }
+        rmdir($dir);
     }
 
     /** Pulls one column-0 shell function out of a deploy script. */
