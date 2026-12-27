@@ -90,6 +90,12 @@ final class DomainsAndSettingsEdgeCasesTest extends DashboardTestCase
         $this->assertSame([], glob($this->tmp . '/dkim/*'), 'no private key file was written');
     }
 
+    public function test_the_added_notice_names_the_domain_as_it_is_stored(): void
+    {
+        $this->admin->postWithToken('/domains/add', ['name' => 'Shop.Example.org.']);
+        $this->assertStringContainsString('shop.example.org was added as pending', $this->flash($this->admin)['text']);
+    }
+
     public function test_adding_normalises_the_name_and_a_repeat_submit_is_a_duplicate_notice(): void
     {
         $this->admin->postWithToken('/domains/add', ['name' => "  Shop.Example.ORG \n", 'bounce_domain' => 'bounces.shop.example.org']);

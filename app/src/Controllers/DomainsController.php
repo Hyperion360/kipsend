@@ -102,7 +102,7 @@ final class DomainsController
     public function add(): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        $name = strtolower(trim($this->request->postStr('name')));
+        $name = DomainList::normalize($this->request->postStr('name'));
         $error = $this->list->register($name, $this->request->postStr('bounce_domain'));
         if ($error !== null) return $this->page->back('/domains', 'error', $error);
         // Postfix refuses bounce reports for an address it has not heard of, so do not leave it to the hourly job.
