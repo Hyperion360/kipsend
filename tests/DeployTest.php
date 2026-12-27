@@ -178,7 +178,6 @@ final class DeployTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/^(NoNewPrivileges|SystemCall|Restrict|PrivateDevices|ProtectKernel|ProtectClock|LockPersonality|MemoryDenyWriteExecute|DynamicUser|ProtectHostname)/m', $unit);
     }
 
-    /** `expires` rather than add_header: a location with its own add_header loses the server's security headers. */
     /** Every /v1 error is JSON with a code, including the one nginx answers itself. */
     public function testNginxAnswersAnOversizedApiRequestInTheApisOwnErrorShape(): void
     {
@@ -207,6 +206,7 @@ final class DeployTest extends TestCase
         $this->assertStringNotContainsString('add_header', $m[1]);
     }
 
+    /** `expires` rather than add_header: a location with its own add_header loses the server's security headers. */
     public function testNginxCompressesAndCachesTheStylesheetAndKeepsItsSecurityHeaders(): void
     {
         $this->assertSame(1, preg_match('/^    location = \/style\.css \{\n(.*?)^    \}/ms', $this->read('deploy/nginx/kipsend.conf'), $m), 'the stylesheet has its own location');
