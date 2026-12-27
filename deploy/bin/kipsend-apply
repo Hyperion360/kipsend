@@ -37,9 +37,18 @@ safe_cat() { # safe_cat <file>
         exec 9<"$p" || return 1
         if [[ ! -f /dev/fd/9 ]]; then exec 9<&-; log "refusing $p: not a regular file" >&2; return 1; fi
         if [[ $(file_id -L /dev/fd/9) == "$(file_id "$p")" ]]; then
-            local rc=0
-            cat <&9 || rc=$?
+            local rc=0 copy
+            copy=$(mktemp) || { exec 9<&-; return 1; }
+            cat <&9 >"$copy" || rc=$?
             exec 9<&-
+            # One NUL or broken byte and grep calls a file binary and prints none of its lines, so a
+            # bad line would pass every check a caller makes. The app writes only ASCII to these.
+            if [[ $rc -eq 0 && $(LC_ALL=C tr -d '\t\n -~' <"$copy" | wc -c) -ne 0 ]]; then
+                log "refusing $p: it holds a byte that is not plain text" >&2
+                rc=1
+            fi
+            [[ $rc -ne 0 ]] || cat "$copy" || rc=$?
+            rm -f -- "$copy"
             return "$rc"
         fi
         exec 9<&-

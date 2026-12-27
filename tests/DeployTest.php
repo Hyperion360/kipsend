@@ -969,6 +969,34 @@ final class DeployTest extends TestCase
         $this->assertStringContainsString('limit_req zone=kipsend_web', $loc[1]);
     }
 
+    public function testTheRootHelperRefusesAFileThatIsNotPlainText(): void
+    {
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $src = $this->read('deploy/bin/kipsend-apply');
+        preg_match('/^file_id\(\).*$/m', $src, $f);
+        preg_match('/^safe_cat\(\).*?^}/ms', $src, $s);
+        $path = (string) tempnam(sys_get_temp_dir(), 'ks-apply');
+        $run = function (string $body) use ($path, $f, $s): array {
+            file_put_contents($path, $body);
+            $script = 'log() { echo "L:$*"; }; ' . $f[0] . "\n" . $s[0] . "\n"
+                . 'safe_cat ' . escapeshellarg($path) . ' >' . escapeshellarg($path . '.copy') . '; echo "rc=$?"';
+            return [$this->bash($script), (string) file_get_contents($path . '.copy')];
+        };
+
+        // One NUL or broken byte and grep calls the file binary: it prints no line, so a bad one passes.
+        foreach (["#\0\nexample.com BCC x@evil.example\n", "\xff\n*  smtp:[evil.example]\n", "fine\r\n"] as $body) {
+            [$said, $copy] = $run($body);
+            $this->assertStringContainsString('not plain text', $said, bin2hex($body));
+            $this->assertStringContainsString('rc=1', $said);
+            $this->assertSame('', $copy);
+        }
+        $plain = "# a comment\n\tvalue = 1 ~\n";
+        [$said, $copy] = $run($plain);
+        $this->assertSame("rc=0\n", $said);
+        $this->assertSame($plain, $copy);
+        unlink($path); unlink($path . '.copy');
+    }
+
     public function testAnEmptyBounceListStillBuildsAnEmptyMap(): void
     {
         if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
