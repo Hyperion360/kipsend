@@ -7,13 +7,13 @@ final class DomainList
 {
     public function __construct(private Database $db) {}
 
+    private const NAME = '/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/D';
+
     /** @return ?array{id:int,name:string} the domain a form named by number, or null when it is gone */
     public function byId(int $id): ?array
     {
         return $this->db->one('SELECT id, name FROM domains WHERE id = ?', [$id]);
     }
-
-    private const NAME = '/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/D';
 
     /** @return list<array<string,mixed>> */
     public function load(?int $now = null): array
@@ -35,7 +35,7 @@ final class DomainList
 
     public function nameOf(int $id): ?string
     {
-        return $this->db->one('SELECT name FROM domains WHERE id = ?', [$id])['name'] ?? null;
+        return $this->byId($id)['name'] ?? null;
     }
 
     public static function validName(string $name): bool
