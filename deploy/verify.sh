@@ -23,6 +23,7 @@ fails=0
 
 # One setting from the env file, read the way install.sh's env_as_app reads it: the app takes an
 # indented line and drops one pair of outer quotes. A later line wins, as it does for systemd.
+# The reader is repeated here because sourcing install.sh to share it would run the installation.
 envval() {
     local v
     v=$(grep -E "^[[:space:]]*$1=" "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2-)
