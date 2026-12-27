@@ -133,6 +133,15 @@ apply_dkim() {
     echo "$sum" >"$STATE/dkim.sha"
 }
 
+# The first lines of a domain list that are not blank, a comment or a host name of up to 253
+# characters. Root builds Postfix tables from both lists.
+not_hosts() { # not_hosts <list>
+    local bad
+    bad=$(LC_ALL=C grep -Ev '^(#.*)?$|^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' "$1" || true)
+    [[ -n $bad ]] || bad=$(awk '!/^#/ && length($0) > 253' "$1")
+    printf '%s' "$bad"
+}
+
 # The app lists one bounce domain per line (BounceDomains.php). Postfix has to accept mail
 # for each, and send it to the bounce pipe. Rebuild /etc/postfix/bounce_domains from the
 # list, but only after every line passes a strict host-name pattern.
@@ -141,7 +150,7 @@ apply_bounce_domains() {
     [[ -f $src ]] || return 0
     safe_cat "$src" >"$work/bounce"
     local bad
-    bad=$(grep -Pv '^(#.*)?$|^(?=.{4,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' "$work/bounce" || true)
+    bad=$(not_hosts "$work/bounce")
     [[ -z $bad ]] || { log "refusing kipsend-bounce-domains, unexpected line: $(short "$bad")"; return 1; }
     {
         echo "# Written by kipsend-apply from kipsend-bounce-domains. Do not edit."
@@ -162,8 +171,7 @@ apply_senders() {
     [[ -f $src ]] || return 0
     safe_cat "$src" >"$work/senders"
     local bad
-    bad=$(LC_ALL=C grep -Ev '^(#.*)?$|^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' "$work/senders" || true)
-    [[ -n $bad ]] || bad=$(awk '!/^#/ && length($0) > 253' "$work/senders")
+    bad=$(not_hosts "$work/senders")
     [[ -z $bad ]] || { log "refusing kipsend-sender-domains, unexpected line: $(short "$bad")"; return 1; }
     local doms
     doms=$({ grep -Ev '^(#.*)?$' "$work/senders" || true; } | LC_ALL=C sort -u | sed 's/\./\\./g' | paste -sd '|' -)

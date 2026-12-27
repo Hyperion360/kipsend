@@ -225,21 +225,35 @@ final class DeployTest extends TestCase
         $this->assertSame(\App\Mail\BounceDomains::FILE, 'kipsend-bounce-domains');
     }
 
-    public function testTheHelperRejectsBadBounceLinesAndBuildsTheMapFromGoodOnes(): void
+    /** Root turns both lists into Postfix tables, so each line must be a host name. */
+    public function testTheRootHelperTakesOnlyHostNamesInBothDomainLists(): void
     {
-        if (PHP_OS_FAMILY === 'Windows' || trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
-        // Run only the validation and map-building pipeline the helper uses, against sample input.
-        $src = $this->read('deploy/bin/kipsend-apply');
-        preg_match("/bad=\\$\\(grep -Pv '([^']+)' \"\\\$work\\/bounce\"/", $src, $m);
-        $this->assertNotEmpty($m, 'bounce validation line not found');
-        $regex = $m[1];
-        $accepts = fn(string $line): bool => preg_match('~' . str_replace('~', '\~', $regex) . '~D', $line) === 1;
-        $this->assertTrue($accepts('bounces.example.com'));
-        $this->assertTrue($accepts('a-b.example.co.uk'));
-        foreach (['', 'nodots', 'Upper.example.com', 'a b.com', '-x.example.com', 'x.example.com kipsend-bounce:', 'a..b.com', 'x.example.com;rm'] as $bad) {
-            if ($bad === '') { $this->assertTrue($accepts($bad)); continue; } // blank lines are allowed
-            $this->assertFalse($accepts($bad), "accepted: $bad");
+        if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
+        $longest = str_repeat('a', 63) . '.' . str_repeat('b', 63) . '.' . str_repeat('c', 63) . '.' . str_repeat('d', 61);
+        foreach (['apply_bounce_domains' => 'kipsend-bounce-domains', 'apply_senders' => 'kipsend-sender-domains'] as $function => $file) {
+            foreach (['bounces.example.com', 'a-b.example.co.uk', $longest, '', '# a note'] as $ok) {
+                $this->assertStringContainsString('rc=0', $this->runListCheck($function, $file, "$ok\n"), "$function refused: $ok");
+            }
+            foreach (['nodots', 'Upper.example.com', 'a b.com', '-x.example.com', 'x.example.com kipsend-bounce:', 'a..b.com', 'x.example.com;rm', 'x.example.com.', $longest . 'd'] as $bad) {
+                $out = $this->runListCheck($function, $file, "$bad\n");
+                $this->assertStringContainsString("refusing $file", $out, "$function accepted: $bad");
+                $this->assertStringNotContainsString('rc=0', $out, "$function accepted: $bad");
+            }
         }
+    }
+
+    /** One apply_* of the root helper, run on one list with everything it calls stubbed. */
+    private function runListCheck(string $function, string $file, string $list): string
+    {
+        $dir = $this->scratch();
+        file_put_contents("$dir/$file", $list);
+        $body = $this->shellFunction('not_hosts', 'deploy/bin/kipsend-apply')
+            . str_replace('/etc/postfix/', "$dir/", $this->shellFunction($function, 'deploy/bin/kipsend-apply'));
+        $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; postmap() { :; }; service_active() { return 1; }; '
+            . 'install() { cp "${@: -2:1}" "${@: -1}"; }; FRAG=' . $dir . '; work=' . $dir . "\n";
+        $out = $this->bash($stubs . $body . $function . '; echo "rc=$?"');
+        $this->remove($dir);
+        return $out;
     }
 
     public function testTheReleaseBuilderExcludesPrivateMaterialAndInstallsWithoutDevPackages(): void
@@ -1002,7 +1016,8 @@ final class DeployTest extends TestCase
         if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
         $dir = sys_get_temp_dir() . '/ks-bounce-' . bin2hex(random_bytes(4));
         mkdir($dir);
-        $function = str_replace('/etc/postfix/bounce_domains', "$dir/map", $this->shellFunction('apply_bounce_domains', 'deploy/bin/kipsend-apply'));
+        $function = $this->shellFunction('not_hosts', 'deploy/bin/kipsend-apply')
+            . str_replace('/etc/postfix/bounce_domains', "$dir/map", $this->shellFunction('apply_bounce_domains', 'deploy/bin/kipsend-apply'));
         $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; postmap() { :; }; service_active() { return 1; }; '
             . 'install() { cp "${@: -2:1}" "${@: -1}"; }; FRAG=' . $dir . '; work=' . $dir . "\n";
         foreach (["# none yet\n" => '', "# one\nx.example.com\n" => "x.example.com kipsend-bounce:\n"] as $list => $rows) {
@@ -1233,7 +1248,8 @@ final class DeployTest extends TestCase
         $dir = $this->scratch();
         if ($domainList !== null) file_put_contents("$dir/kipsend-sender-domains", $domainList);
         if ($tablesBefore !== '') foreach (['kipsend-senders', 'kipsend-from'] as $f) file_put_contents("$dir/$f", $tablesBefore);
-        $function = str_replace('/etc/postfix/', "$dir/", $this->shellFunction('apply_senders', 'deploy/bin/kipsend-apply'));
+        $function = $this->shellFunction('not_hosts', 'deploy/bin/kipsend-apply')
+            . str_replace('/etc/postfix/', "$dir/", $this->shellFunction('apply_senders', 'deploy/bin/kipsend-apply'));
         $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; service_active() { return 1; }; '
             . 'install() { cp "${@: -2:1}" "${@: -1}"; }; FRAG=' . $dir . '; work=' . $dir . "\n";
         $out = $this->bash($stubs . $function . 'apply_senders; echo "rc=$?"');
