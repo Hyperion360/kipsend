@@ -1,6 +1,6 @@
 <?php // app/src/Ops/AdminGuard.php
 namespace App\Ops;
-use App\Controllers\AuthController;
+use App\Support\PasswordRule;
 use Kip\Http\{Request, Response};
 
 /**
@@ -29,7 +29,7 @@ final class AdminGuard
         }
         $password = $request->postStr('password_hash');
         if ($password !== '' && $request->method === 'POST' && preg_match('#^/admin/(store|update)/users(/|$)#', $request->path) === 1
-            && ($problem = AuthController::passwordProblem($password, $request->postStr('email'))) !== null) {
+            && ($problem = PasswordRule::problem($password, $request->postStr('email'))) !== null) {
             return new Response($problem . ' Go back and choose another.', 422);
         }
         if (preg_match(self::SECRET_VIEWS, $request->path) === 1) {

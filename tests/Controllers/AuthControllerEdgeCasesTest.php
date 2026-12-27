@@ -254,6 +254,11 @@ final class AuthControllerEdgeCasesTest extends TestCase
         $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM password_resets')['n']);
     }
 
+    public function test_the_password_rule_is_not_a_web_address(): void
+    {
+        $this->assertSame(404, $this->fresh()->get('/auth/passwordproblem/a/b')->status);
+    }
+
     public function test_confirm_refuses_an_overlong_password_even_without_a_working_link(): void
     {
         $r = $this->fresh()->postWithToken('/auth/confirm', ['token' => 'guessed', 'password' => str_repeat('a', 20000) . 'bcde']);
