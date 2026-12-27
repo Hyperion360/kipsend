@@ -43,8 +43,8 @@ $this->layout('layout');
         <td><span class="ks-badge ks-badge--<?= $r['reason'] === 'complaint' ? 'bad' : 'mute' ?>"><?= $this->e(Fmt::label($r['reason'])) ?></span></td>
         <td><?= $this->e($r['source']) ?></td>
         <td><?= $r['dsn'] ? '<code>' . $this->e($r['dsn']) . '</code>' : '<span class="muted">None</span>' ?></td>
-        <td><?= $this->e($r['created_at']) ?></td>
-        <td><?php if ($r['expires_at'] === null): ?>Never<?php elseif ($lapsed): ?><span class="ks-badge ks-badge--mute">Lapsed</span> <?= $this->e($r['expires_at']) ?><?php else: ?><?= $this->e($r['expires_at']) ?><?php endif; ?></td>
+        <td><time><?= $this->e($r['created_at']) ?></time></td>
+        <td><?php if ($r['expires_at'] === null): ?>Never<?php elseif ($lapsed): ?><span class="ks-badge ks-badge--mute">Lapsed</span> <time><?= $this->e($r['expires_at']) ?></time><?php else: ?><time><?= $this->e($r['expires_at']) ?></time><?php endif; ?></td>
       </tr>
       <?php endforeach; ?>
     </tbody>

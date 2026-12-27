@@ -126,8 +126,33 @@ final class AccessTest extends DashboardTestCase
             '.ks-tablewrap td > form:first-child, .ks-tablewrap td > details:first-child { margin-top: -.625rem; }',
             '.ks-details .ks-tablewrap tbody th { white-space: nowrap; }',
             'main.wide input[type=date] { height: 2.75rem; }',
+            '.ks-tablewrap time { white-space: nowrap; }',
         ] as $rule) {
             $this->assertStringContainsString($rule, $css);
+        }
+    }
+
+    /** In a narrow column a browser breaks "2026-11-01 00:00:00" at its hyphens; the stylesheet holds a <time> together. */
+    public function test_every_date_in_a_table_is_marked_as_a_time(): void
+    {
+        $at = '2026-11-01 00:00:00';
+        $this->seedMessage('pub-a', 'a@dest.test');
+        $this->key('app');
+        $this->db->query('UPDATE api_keys SET last_used_at = ?, revoked_at = ?', [$at, $at]);
+        $this->db->query("INSERT INTO suppressions (email, reason, source, created_at, expires_at) VALUES ('s@x.test','manual','test',?,?)", [$at, $at]);
+        $this->db->query("INSERT INTO dns_checks (domain_id, \"check\", status, message, expected, checked_at) VALUES (1,'spf','pass','ok','',?)", [$at]);
+        $this->db->query("INSERT INTO webhooks (url, secret, events, active, since_event_id, created_at) VALUES ('https://hooks.example.net/x','whsec_x','message.bounced',1,0,?)", [$at]);
+        $this->db->query("INSERT INTO webhook_events (public_id, event, payload, created_at) VALUES ('evt_a','message.bounced','{}',?)", [$at]);
+        $this->db->query("INSERT INTO postmaster_stats (source, domain, day, raw, fetched_at) VALUES ('google','example.com',?,'{}',?)", [gmdate('Y-m-d'), $at]);
+        foreach (['failed', 'pending'] as $state) {
+            $this->db->query('INSERT INTO webhook_deliveries (webhook_id, event_id, next_attempt_at, state, attempted_at, created_at) VALUES (1,1,?,?,?,?)',
+                [$at, $state, $state === 'failed' ? $at : null, $at]);
+        }
+        foreach (['/messages', '/suppressions', '/keys', '/domains', '/domains/show/1', '/webhooks', '/webhooks/show/1', '/settings'] as $path) {
+            preg_match_all('~<table.*?</table>~s', $this->ok($this->admin->get($path)), $found);
+            $tables = implode('', $found[0]);
+            $this->assertStringContainsString('<time', $tables, $path);
+            $this->assertDoesNotMatchRegularExpression('~\d{4}-\d\d-\d\d~', preg_replace('~<time[^>]*>[^<]*</time>~', '', $tables), $path);
         }
     }
 

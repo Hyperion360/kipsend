@@ -47,7 +47,7 @@ $verdict = fn (string $check) => $check === '' ? null : ($checks[$check] ?? $ser
           <th scope="row"><?= $this->e(Fmt::label($name)) ?></th>
           <td><span class="ks-badge ks-badge--<?= $tone ?>"><?= $this->e($word) ?></span></td>
           <td class="ks-wrap"><?= $this->e($c['message']) ?></td>
-          <td><?= $this->e($c['checked_at']) ?></td>
+          <td><time><?= $this->e($c['checked_at']) ?></time></td>
         </tr>
         <?php endforeach; ?>
       </tbody>

@@ -60,8 +60,8 @@ $this->layout('layout');
           </form>
           <?php endif; ?>
         </td>
-        <td><?= $k['last_used_at'] === null ? '<span class="muted">Never</span>' : $this->e($k['last_used_at']) ?></td>
-        <td><?php if ($revoked): ?><span class="ks-badge ks-badge--bad">Revoked</span> <small class="muted"><?= $this->e($k['revoked_at']) ?></small><?php else: ?><span class="ks-badge ks-badge--ok">Active</span><?php endif; ?></td>
+        <td><?= $k['last_used_at'] === null ? '<span class="muted">Never</span>' : '<time>' . $this->e($k['last_used_at']) . '</time>' ?></td>
+        <td><?php if ($revoked): ?><span class="ks-badge ks-badge--bad">Revoked</span> <small class="muted"><time><?= $this->e($k['revoked_at']) ?></time></small><?php else: ?><span class="ks-badge ks-badge--ok">Active</span><?php endif; ?></td>
       </tr>
       <?php endforeach; ?>
     </tbody>

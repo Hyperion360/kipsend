@@ -27,7 +27,7 @@ $this->layout('layout');
         <td><a href="/domains/show/<?= (int) $d['id'] ?>"><span class="ks-badge ks-badge--<?= $dnsTone ?>"><?= $this->e($dnsWord) ?></span><span class="ks-sr"> DNS checks for <?= $this->e($d['name']) ?></span></a></td>
         <td><code><?= $this->e($d['bounce_domain']) ?></code></td>
         <td class="ks-num"><?= Fmt::num($d['sent30']) ?></td>
-        <td><?= $this->e($d['created_at']) ?></td>
+        <td><time><?= $this->e($d['created_at']) ?></time></td>
       </tr>
       <?php endforeach; ?>
     </tbody>

@@ -112,7 +112,7 @@ $levelWords = [0 => 'Full speed', 1 => 'Slowed a little', 2 => 'Slowed a lot', 3
       <tbody>
         <?php foreach ($signals as $s): ?>
         <tr>
-          <th scope="row"><?= $this->e($s['day']) ?></th>
+          <th scope="row"><time><?= $this->e($s['day']) ?></time></th>
           <td><?= $this->e($s['source'] === 'google' ? 'Google Postmaster' : ($s['source'] === 'snds' ? 'Microsoft SNDS' : $s['source'])) ?></td>
           <td class="ks-wrap"><?= $this->e($s['domain']) ?></td>
           <td><?= $s['spam_rate'] === null ? 'n/a' : $this->e(rtrim(rtrim(number_format((float) $s['spam_rate'] * 100, 2), '0'), '.')) . '%' ?></td>

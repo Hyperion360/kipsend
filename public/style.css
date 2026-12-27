@@ -206,6 +206,7 @@ main.wide .ks-panel p, main.wide > .ks-details p { max-width: 42rem; }
 /* A button or a summary centres its words in a 44px box. Pulled up, they sit level with the row's text. */
 .ks-tablewrap td > form:first-child, .ks-tablewrap td > details:first-child { margin-top: -.625rem; }
 .ks-details .ks-tablewrap tbody th { white-space: nowrap; }
+.ks-tablewrap time { white-space: nowrap; }
 .ks-tablewrap tbody th > a { display: block; padding: .6rem 0; margin: -.6rem 0; }
 .ks-tablewrap td > a { display: inline-block; padding: .65rem 0; margin: -.65rem 0; }
 .ks-tablewrap tbody tr:last-child > * { border-bottom: 0; }
