@@ -28,4 +28,13 @@ final class DigestTest extends OpsTestCase
         $this->assertStringContainsString('bl.spamcop.net', $d['body']);
         $this->assertStringNotContainsString('Spamhaus was skipped', $d['body']);
     }
+
+    public function test_a_blocklist_that_gave_no_answer_is_not_reported_as_clear(): void
+    {
+        $this->db->query("INSERT INTO blocklist_checks (zone, listed, error, checked_at) VALUES ('bl.spamcop.net',0,'lookup timed out','x')");
+        $this->db->query("INSERT INTO blocklist_checks (zone, listed, checked_at) VALUES ('psbl.surriel.com',0,'x')");
+        $body = (new Digest($this->db, $this->alerts, new WarmUp($this->db, 50, 20000, fn() => $this->now), true, fn() => $this->now))->build()['body'];
+        $this->assertStringContainsString('- bl.spamcop.net: no answer (lookup timed out)', $body);
+        $this->assertStringContainsString('- psbl.surriel.com: clear', $body);
+    }
 }
