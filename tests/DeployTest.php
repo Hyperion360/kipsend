@@ -252,7 +252,7 @@ final class DeployTest extends TestCase
         }
         $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; service_active() { return 1; }; sha256sum() { echo x; }; '
             . 'postconf() { echo CHANGED; }; postmap() { echo CHANGED; }; systemctl() { echo CHANGED; }; install() { echo CHANGED; }; grep() { return 2; }; '
-            . "FRAG=$dir; DKIM=$dir; STATE=$dir; work=$dir; GROUPS_RE=x\n" . $this->shellFunction('stray_lines', 'deploy/bin/kipsend-apply') . $this->shellFunction('not_hosts', 'deploy/bin/kipsend-apply');
+            . "FRAG=$dir; DKIM=$dir; STATE=$dir; work=$dir; GROUPS_RE=x\n" . $this->applyHelpers();
         foreach (['apply_postfix', 'apply_dkim', 'apply_bounce_domains', 'apply_senders', 'apply_suppress'] as $function) {
             $body = str_replace('/etc/postfix/', "$dir/", $this->shellFunction($function, 'deploy/bin/kipsend-apply'));
             $out = $this->bash($stubs . $body . $function . '; echo "rc=$?"');
@@ -262,12 +262,18 @@ final class DeployTest extends TestCase
         $this->remove($dir);
     }
 
+    /** The root helper's own functions that the apply_* steps call. */
+    private function applyHelpers(): string
+    {
+        return implode("\n", array_map(fn (string $f) => $this->shellFunction($f, 'deploy/bin/kipsend-apply'), ['stray_lines', 'not_hosts', 'reload_postfix'])) . "\n";
+    }
+
     /** One apply_* of the root helper, run on one list with everything it calls stubbed. */
     private function runListCheck(string $function, string $file, string $list): string
     {
         $dir = $this->scratch();
         file_put_contents("$dir/$file", $list);
-        $body = $this->shellFunction('stray_lines', 'deploy/bin/kipsend-apply') . $this->shellFunction('not_hosts', 'deploy/bin/kipsend-apply')
+        $body = $this->applyHelpers()
             . str_replace('/etc/postfix/', "$dir/", $this->shellFunction($function, 'deploy/bin/kipsend-apply'));
         $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; postmap() { :; }; service_active() { return 1; }; '
             . 'install() { cp "${@: -2:1}" "${@: -1}"; }; FRAG=' . $dir . '; work=' . $dir . "\n";
@@ -1036,7 +1042,7 @@ final class DeployTest extends TestCase
         if (trim((string) shell_exec('command -v bash')) === '') $this->markTestSkipped('needs bash');
         $dir = sys_get_temp_dir() . '/ks-bounce-' . bin2hex(random_bytes(4));
         mkdir($dir);
-        $function = $this->shellFunction('stray_lines', 'deploy/bin/kipsend-apply') . $this->shellFunction('not_hosts', 'deploy/bin/kipsend-apply')
+        $function = $this->applyHelpers()
             . str_replace('/etc/postfix/bounce_domains', "$dir/map", $this->shellFunction('apply_bounce_domains', 'deploy/bin/kipsend-apply'));
         $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; postmap() { :; }; service_active() { return 1; }; '
             . 'install() { cp "${@: -2:1}" "${@: -1}"; }; FRAG=' . $dir . '; work=' . $dir . "\n";
@@ -1268,7 +1274,7 @@ final class DeployTest extends TestCase
         $dir = $this->scratch();
         if ($domainList !== null) file_put_contents("$dir/kipsend-sender-domains", $domainList);
         if ($tablesBefore !== '') foreach (['kipsend-senders', 'kipsend-from'] as $f) file_put_contents("$dir/$f", $tablesBefore);
-        $function = $this->shellFunction('stray_lines', 'deploy/bin/kipsend-apply') . $this->shellFunction('not_hosts', 'deploy/bin/kipsend-apply')
+        $function = $this->applyHelpers()
             . str_replace('/etc/postfix/', "$dir/", $this->shellFunction('apply_senders', 'deploy/bin/kipsend-apply'));
         $stubs = 'set -euo pipefail; safe_cat() { cat "$1"; }; short() { echo "$1"; }; log() { echo "L:$*"; }; service_active() { return 1; }; '
             . 'install() { cp "${@: -2:1}" "${@: -1}"; }; FRAG=' . $dir . '; work=' . $dir . "\n";

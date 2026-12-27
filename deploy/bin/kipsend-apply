@@ -69,6 +69,9 @@ work=$(mktemp -d "$STATE/work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 service_active() { systemctl is-active --quiet "$1"; }
+reload_postfix() { # reload_postfix <said once reloaded> <said when Postfix is stopped>
+    if service_active postfix; then postfix reload >/dev/null; log "$1"; else log "$2"; fi
+}
 
 apply_postfix() {
     local conf=$FRAG/kipsend-throttle.cf map=$FRAG/kipsend-transport
@@ -109,7 +112,7 @@ apply_postfix() {
 
     install -m 0644 -o root -g root "$work/map" /etc/postfix/kipsend-transport
     postmap hash:/etc/postfix/kipsend-transport
-    if service_active postfix; then postfix reload >/dev/null; log "postfix reloaded"; else log "postfix not running; settings saved"; fi
+    reload_postfix "postfix reloaded" "postfix not running; settings saved"
     echo "$sum" >"$STATE/postfix.sha"
 }
 
@@ -169,7 +172,7 @@ apply_bounce_domains() {
     if [[ -f $dst ]] && cmp -s "$work/bounce.map" "$dst" && [[ -f $dst.db ]]; then return 0; fi
     install -m 0644 -o root -g root "$work/bounce.map" "$dst"
     postmap "hash:$dst"
-    if service_active postfix; then postfix reload >/dev/null; log "bounce domains updated, postfix reloaded"; else log "bounce domains updated; postfix not running"; fi
+    reload_postfix "bounce domains updated, postfix reloaded" "bounce domains updated; postfix not running"
 }
 
 # A login on port 587 sends only as the domains added in Kipsend. Build the two tables that say
@@ -206,7 +209,7 @@ apply_senders() {
     if cmp -s "$work/senders.map" "$senders" && cmp -s "$work/from.map" "$from"; then return 0; fi
     install -m 0644 -o root -g root "$work/senders.map" "$senders"
     install -m 0644 -o root -g root "$work/from.map" "$from"
-    if service_active postfix; then postfix reload >/dev/null; log "sender domains updated, postfix reloaded"; else log "sender domains updated; postfix not running"; fi
+    reload_postfix "sender domains updated, postfix reloaded" "sender domains updated; postfix not running"
 }
 
 apply_suppress() {
