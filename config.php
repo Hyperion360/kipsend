@@ -70,7 +70,7 @@ return [
         'log_batch_pause_ms' => getenv('KIPSEND_LOG_BATCH_PAUSE_MS') !== false ? max(0, (int) getenv('KIPSEND_LOG_BATCH_PAUSE_MS')) : 50,
         'retention_days' => 30, // messages and delivery events; suppressions and daily_stats are kept
         // Days an unsubscribe link keeps working after the send. Less than retention_days has no effect.
-        'unsubscribe_days' => (int) (getenv('KIPSEND_UNSUBSCRIBE_DAYS') ?: 30),
+        'unsubscribe_days' => (int) (getenv('KIPSEND_UNSUBSCRIBE_DAYS') ?: App\Mail\UnsubscribeLinks::DAYS),
         'warmup_start' => 50,    // first daily cap; doubles after each healthy day that used 80 percent of it
         'warmup_max' => 20000,
         // Circuit breaker overrides (defaults in App\Ops\CircuitBreaker::DEFAULTS).
