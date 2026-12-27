@@ -153,7 +153,7 @@ final class Services
         if (($this->k['postfix_dir'] ?? '') === '') return 'skipped, postfix_dir not set';
         $settings = new Settings($this->db);
         $w = $this->suppressMap()->write();
-        $msg = "{$w['count']} addresses" . ($w['skipped'] > 0 ? ", {$w['skipped']} skipped as unsafe" : '') . ($w['changed'] ? ', file rewritten' : ', file unchanged');
+        $msg = $this->written($w, 'addresses');
         $bin = (string) ($this->k['postmap_bin'] ?? '');
         if ($bin === '') {
             $settings->delete(SuppressMap::DIRTY_KEY);
@@ -172,20 +172,20 @@ final class Services
     public function bounceDomainsSync(): string
     {
         if (($this->k['postfix_dir'] ?? '') === '') return 'skipped, postfix_dir not set';
-        return $this->domainsWritten((new BounceDomains($this->db, (string) $this->k['postfix_dir']))->write());
+        return $this->written((new BounceDomains($this->db, (string) $this->k['postfix_dir']))->write(), 'domains');
     }
 
     /** Rewrites the list of domains port 587 accepts, for the root helper. Run after any change to it. */
     public function senderDomainsSync(): string
     {
         if (($this->k['postfix_dir'] ?? '') === '') return 'skipped, postfix_dir not set';
-        return $this->domainsWritten((new SenderDomains($this->db, (string) $this->k['postfix_dir'], !$this->provider()->isRelay()))->write());
+        return $this->written((new SenderDomains($this->db, (string) $this->k['postfix_dir'], !$this->provider()->isRelay()))->write(), 'domains');
     }
 
     /** @param array{count:int,skipped:int,changed:bool} $w */
-    private function domainsWritten(array $w): string
+    private function written(array $w, string $noun): string
     {
-        return "{$w['count']} domains" . ($w['skipped'] > 0 ? ", {$w['skipped']} skipped as unsafe" : '') . ($w['changed'] ? ', file rewritten' : ', file unchanged');
+        return "{$w['count']} $noun" . ($w['skipped'] > 0 ? ", {$w['skipped']} skipped as unsafe" : '') . ($w['changed'] ? ', file rewritten' : ', file unchanged');
     }
 
     /** @return array<string, array<string, callable(): ?string>> */
