@@ -1236,7 +1236,7 @@ final class DeployTest extends TestCase
     {
         // php-fpm serves the new files as soon as they land, and they need the new tables.
         $install = $this->read('deploy/install.sh');
-        $migrate = strpos($install, 'php bin/kipsend warmup:status');
+        $migrate = strpos($install, "\napp_command warmup:status\n");
         $this->assertNotFalse($migrate);
         $this->assertGreaterThan(strpos($install, '# --- 4. Environment file'), $migrate);
         $this->assertLessThan(strpos($install, '# --- 6. Postfix'), $migrate);
