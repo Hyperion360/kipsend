@@ -15,6 +15,9 @@ $https = Kip\Http\Request::secureFromServer(trustedProxy: $config['trusted_proxy
 $_SERVER['REQUEST_URI'] = App\Mail\UnsubscribeTokens::routeUri($_SERVER['REQUEST_URI'] ?? '/');
 
 $request = Kip\Http\Request::fromGlobals(trustedProxy: $config['trusted_proxy']);
+// The router studly-cases a path segment, so /v-1 and /v_1 would reach the API too, past everything
+// written for /v1: the body guard, the cookie-less session and the nginx limits.
+if (preg_match('#^/v[-_]1(/|$)#', $request->path)) { (new Kip\Http\Response('Page not found', 404))->send(); ob_end_flush(); exit; }
 $session = App\Mail\ApiSession::for($request, Kip\Session::lazy(new Kip\SessionStarter($https, $config['session_cookie_samesite'] ?? 'Lax')));
 // The /admin row editor has none of the dashboard's checks, so it is closed for the tables that need them.
 if (($refused = App\Ops\AdminGuard::refuse($request)) !== null) { $refused->send(); ob_end_flush(); exit; }

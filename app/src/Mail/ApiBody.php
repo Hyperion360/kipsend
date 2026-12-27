@@ -11,7 +11,7 @@ final class ApiBody
 {
     public static function forCaller(Request $request, ApiKeys $keys): Request
     {
-        // The router takes one lowercase spelling of a path, so this covers every route to the API.
+        // The front controller turns away the API's other spellings, so /v1/ covers every route to it.
         if ($request->body === '' || !str_starts_with($request->path, '/v1/')) return $request;
         if ($keys->authenticate($request->header('authorization')) !== null) return $request;
         return new Request($request->method, $request->path, $request->get, $request->post, $request->cookies, $request->ip, $request->headers, $request->files, '', $request->secure);

@@ -41,10 +41,10 @@ final class ApiBodyTest extends TestCase
     }
 
     /** @return array{int,string} status and body */
-    private function post(string $body, ?string $key): array
+    private function post(string $body, ?string $key, string $path = '/v1/send'): array
     {
         $headers = "Content-Type: application/json\r\n" . ($key === null ? '' : "Authorization: Bearer $key\r\n");
-        $out = (string) file_get_contents("http://127.0.0.1:{$this->port}/v1/send", false,
+        $out = (string) file_get_contents("http://127.0.0.1:{$this->port}$path", false,
             stream_context_create(['http' => ['method' => 'POST', 'header' => $headers, 'content' => $body, 'ignore_errors' => true]]));
         preg_match('#^HTTP/\S+ (\d{3})#', $http_response_header[0] ?? '', $m);
         return [(int) ($m[1] ?? 0), $out];
@@ -57,6 +57,15 @@ final class ApiBodyTest extends TestCase
             [$status, $out] = $this->post('{"to": ', $key);
             $this->assertSame(401, $status, $out);
             $this->assertStringContainsString('"unauthorized"', $out);
+        }
+    }
+
+    public function test_the_api_answers_at_one_spelling_of_its_address(): void
+    {
+        // The router reads /v-1 and /v_1 as the same controller, past every rule written for /v1.
+        foreach (['/v-1/send', '/v_1/send', '/v-1/messages/1'] as $path) {
+            [$status, $out] = $this->post('{"to": ', $this->key, $path);
+            $this->assertSame(404, $status, "$path $out");
         }
     }
 
