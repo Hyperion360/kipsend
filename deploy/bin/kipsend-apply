@@ -78,9 +78,9 @@ apply_postfix() {
     safe_cat "$map" >"$work/map"
 
     local bad
-    bad=$(grep -Ev "^(#.*)?$|^slow${GROUPS_RE} unix - - n - - smtp$|^slow${GROUPS_RE}_destination_(concurrency_limit = [0-9]{1,2}|rate_delay = [0-9]{1,4}s)$" "$work/conf" || true)
+    bad=$(stray_lines -Ev "^(#.*)?$|^slow${GROUPS_RE} unix - - n - - smtp$|^slow${GROUPS_RE}_destination_(concurrency_limit = [0-9]{1,2}|rate_delay = [0-9]{1,4}s)$" "$work/conf")
     [[ -z $bad ]] || { log "refusing kipsend-throttle.cf, unexpected line: $(short "$bad")"; return 1; }
-    bad=$(grep -Ev "^(#.*)?$|^[a-z0-9.-]+ slow${GROUPS_RE}:$" "$work/map" || true)
+    bad=$(stray_lines -Ev "^(#.*)?$|^[a-z0-9.-]+ slow${GROUPS_RE}:$" "$work/map")
     [[ -z $bad ]] || { log "refusing kipsend-transport, unexpected line: $(short "$bad")"; return 1; }
 
     local sum
@@ -121,9 +121,9 @@ apply_dkim() {
     safe_cat "$DKIM/KeyTable" >"$work/keytable"
     safe_cat "$DKIM/SigningTable" >"$work/signingtable"
     local bad
-    bad=$(grep -Pv '^(#.*)?$|^[a-z0-9._-]+ [a-z0-9.-]+:[a-z0-9-]+:/[\x21-\x7e]+$' "$work/keytable" || true)
+    bad=$(stray_lines -Pv '^(#.*)?$|^[a-z0-9._-]+ [a-z0-9.-]+:[a-z0-9-]+:/[\x21-\x7e]+$' "$work/keytable")
     [[ -z $bad ]] || { log "refusing KeyTable, unexpected line: $(short "$bad")"; return 1; }
-    bad=$(grep -Pv '^(#.*)?$|^\*@[a-z0-9.-]+ [a-z0-9._-]+$' "$work/signingtable" || true)
+    bad=$(stray_lines -Pv '^(#.*)?$|^\*@[a-z0-9.-]+ [a-z0-9._-]+$' "$work/signingtable")
     [[ -z $bad ]] || { log "refusing SigningTable, unexpected line: $(short "$bad")"; return 1; }
     sum=$(cat "$work/keytable" "$work/signingtable" | sha256sum | cut -d' ' -f1)
     if [[ -f $STATE/dkim.sha && $(cat "$STATE/dkim.sha") == "$sum" ]]; then
@@ -133,12 +133,21 @@ apply_dkim() {
     echo "$sum" >"$STATE/dkim.sha"
 }
 
+# The lines of a file that a check does not allow, as grep -v finds them. grep's exit 1 only says
+# there are none; anything higher says it could not look, and such a file must not pass.
+stray_lines() { # stray_lines <grep options> <pattern> <file>
+    local rc=0
+    LC_ALL=C grep "$@" || rc=$?
+    [[ $rc -le 1 ]] || { log "could not check ${*: -1} (grep exit $rc)" >&2; return 1; }
+}
+
 # The first lines of a domain list that are not blank, a comment or a host name of up to 253
-# characters. Root builds Postfix tables from both lists.
+# characters. Root builds Postfix tables from both lists. This runs inside $(...), where bash
+# drops set -e, so each failure is passed on by hand.
 not_hosts() { # not_hosts <list>
     local bad
-    bad=$(LC_ALL=C grep -Ev '^(#.*)?$|^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' "$1" || true)
-    [[ -n $bad ]] || bad=$(awk '!/^#/ && length($0) > 253' "$1")
+    bad=$(stray_lines -Ev '^(#.*)?$|^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$' "$1") || return 1
+    [[ -n $bad ]] || bad=$(awk '!/^#/ && length($0) > 253' "$1") || return 1
     printf '%s' "$bad"
 }
 
@@ -206,7 +215,7 @@ apply_suppress() {
     safe_cat "$src" >"$work/supp"
     # Each line is "address REJECT 5.7.1 Recipient suppressed by policy" (see SuppressMap.php).
     local bad
-    bad=$(grep -Pv '^(#.*)?$|^[\x21-\x7e]+@[\x21-\x7e]+ REJECT 5\.7\.1 Recipient suppressed by policy$' "$work/supp" || true)
+    bad=$(stray_lines -Pv '^(#.*)?$|^[\x21-\x7e]+@[\x21-\x7e]+ REJECT 5\.7\.1 Recipient suppressed by policy$' "$work/supp")
     [[ -z $bad ]] || { log "refusing kipsend-suppressed, unexpected line: $(short "$bad")"; return 1; }
     if [[ -f $dst ]] && cmp -s "$work/supp" "$dst" && [[ -f $dst.db ]]; then return 0; fi
     install -m 0644 -o root -g root "$work/supp" "$dst"
