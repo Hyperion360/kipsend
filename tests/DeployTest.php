@@ -1383,9 +1383,11 @@ final class DeployTest extends TestCase
     {
         // A server being upgraded already has domains that send: the app writes them out before the first apply.
         $install = $this->read('deploy/install.sh');
-        $sync = strpos($install, 'php bin/kipsend senders:sync');
+        $warmup = strpos($install, "\napp_command warmup:status\n");
+        $sync = strpos($install, "\napp_command senders:sync\n");
+        $this->assertNotFalse($warmup);
         $this->assertNotFalse($sync);
-        $this->assertGreaterThan(strpos($install, 'php bin/kipsend warmup:status'), $sync);
+        $this->assertGreaterThan($warmup, $sync);
         $this->assertLessThan(strpos($install, "\n" . '"$LIBEXEC/apply"'), $sync); // the line that runs it
     }
 

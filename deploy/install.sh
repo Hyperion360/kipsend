@@ -100,6 +100,11 @@ env_as_app() { # env_as_app NAME
     printf '%s' "$v"
 }
 
+# One bin/kipsend command, as the app's user with the server's settings.
+app_command() { # app_command NAME
+    runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && php bin/kipsend $1 >/dev/null"
+}
+
 HELO_NAME=$(env_as_app KIPSEND_HELO_NAME)
 PUBLIC_HOST=$(env_as_app KIPSEND_PUBLIC_HOST)
 SEED_BOUNCE_DOMAINS=$(env_as_app KIPSEND_BOUNCE_DOMAINS)
@@ -413,11 +418,11 @@ install -m 0755 "$DEPLOY/bin/certbot-deploy-hook" /etc/letsencrypt/renewal-hooks
 # --- 5b. Database ------------------------------------------------------------------------------
 # Ahead of the services: php-fpm already serves the new files, and they need the new tables.
 step "Creating the databases"
-runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && php bin/kipsend warmup:status >/dev/null"
+app_command warmup:status
 note "migrations ran"
 # The domains port 587 may send as, written out now so the root helper can build Postfix's
 # tables from them in step 7: a server being upgraded already has domains that send.
-runuser -u kipsend -- bash -c "set -a; . '$ENV_DEST'; set +a; cd '$APP_DIR' && php bin/kipsend senders:sync >/dev/null"
+app_command senders:sync
 
 # --- 6. Postfix ----------------------------------------------------------------------
 step "Configuring Postfix"
