@@ -139,5 +139,9 @@ final class DomainsTest extends DashboardTestCase
         $this->assertStringContainsString('already on the list', (string) $list->register('dotted.example.org', 'bounce2.example.org'));
         // One dot is the DNS root. Two is a typing mistake.
         $this->assertStringContainsString('domain name', (string) $list->register('two.example.org..', null));
+        // Dropping the dot can leave a line break, which would slip a taken name past the overlap check.
+        $this->assertStringContainsString('domain name', (string) $list->register('shop.example.org', "example.com\n."));
+        $this->assertStringContainsString('domain name', (string) $list->register("shop.example.org\n.", null));
+        $this->assertFalse(\App\Dashboard\DomainList::validName("example.com\n"));
     }
 }
