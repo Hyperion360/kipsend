@@ -408,8 +408,15 @@ systemctl restart opendkim dovecot unbound fail2ban
 ```
 
 Port 587 sends only as your own domains. Before you update a server where a site sends by
-SMTP, check that the domain it sends as is added and active (`kipsend domain:list`). If
-it is not, its mail is refused after the update.
+SMTP, open Domains in the dashboard and check that the domain it sends as is Active. Where
+this server signs its own mail, that domain also needs an active DKIM key, listed on the
+domain's page. If either is missing, its mail is refused after the update.
+
+Unsubscribe records are now removed 30 days after the send. Some earlier builds kept them a
+year. If yours did, and you have sent mail with `unsubscribe: true`, add
+`KIPSEND_UNSUBSCRIBE_DAYS=365` to `/etc/kipsend/env` (or to the env file you pass to the
+update) before you update. Without it the daily task removes the older records, and their
+links stop working.
 
 Before any update, take a backup (above). Migrations only move forward. To roll back, stop
 the services, restore the databases from the backup, and install the previous release
@@ -564,9 +571,10 @@ socket at `/var/spool/postfix/private/auth` must exist.
 
 **Port 587 says "This server sends only as the domains added in Kipsend".** The envelope
 sender and the `From` header must each be at a domain that is added and active, and, when
-this server signs its own mail, has an active key. See `kipsend domain:list`. A change
-reaches Postfix within seconds. To rebuild the tables by hand, run `kipsend senders:sync`,
-then `systemctl start kipsend-apply`, and read `/etc/postfix/kipsend-senders`.
+this server signs its own mail, has an active key. Domains in the dashboard shows which
+domains are active, and each domain's page lists its keys. A change reaches Postfix within
+seconds. To rebuild the tables by hand, run `kipsend senders:sync`, then
+`systemctl start kipsend-apply`, and read `/etc/postfix/kipsend-senders`.
 
 ## Known Gaps
 

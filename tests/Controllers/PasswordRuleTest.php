@@ -50,4 +50,11 @@ final class PasswordRuleTest extends TestCase
     {
         $this->assertSame('Password must be at least 15 characters.', AuthController::passwordProblem('fourteen-chars', 'robin@example.test'));
     }
+
+    public function test_nothing_longer_than_1024_characters_is_examined(): void
+    {
+        $longest = implode('', array_map(static fn(int $i): string => hash('sha256', (string) $i), range(1, 16))); // 1024 characters
+        $this->assertNull(AuthController::passwordProblem($longest, 'robin@example.test'));
+        $this->assertSame('Password can be at most 1024 characters.', AuthController::passwordProblem($longest . 'x', 'robin@example.test'));
+    }
 }

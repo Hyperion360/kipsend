@@ -254,6 +254,13 @@ final class AuthControllerEdgeCasesTest extends TestCase
         $this->assertSame(1, (int) $this->db->one('SELECT COUNT(*) n FROM password_resets')['n']);
     }
 
+    public function test_confirm_refuses_an_overlong_password_even_without_a_working_link(): void
+    {
+        $r = $this->fresh()->postWithToken('/auth/confirm', ['token' => 'guessed', 'password' => str_repeat('a', 20000) . 'bcde']);
+        $this->assertSame(422, $r->status);
+        $this->assertStringContainsString('at most 1024 characters', $this->error($r));
+    }
+
     public function test_confirm_refuses_a_nul_byte_without_burning_the_link(): void
     {
         $c = $this->fresh();

@@ -9,6 +9,8 @@ final class AuthController
 {
     /** A password is the only factor here, and NIST SP 800-63B asks 15 characters of one. */
     public const MIN_PASSWORD = 15;
+    /** The repeated-chunk check takes quadratic time and runs before a reset link is checked, so the input is bounded. */
+    private const MAX_PASSWORD = 1024;
 
     /** Rows of keys and letters that people type straight through. */
     private const RUNS = ['abcdefghijklmnopqrstuvwxyz', '1234567890qwertyuiopasdfghjklzxcvbnm', '0123456789'];
@@ -22,6 +24,9 @@ final class AuthController
     {
         if (strlen($password) < self::MIN_PASSWORD) {
             return 'Password must be at least ' . self::MIN_PASSWORD . ' characters.';
+        }
+        if (strlen($password) > self::MAX_PASSWORD) {
+            return 'Password can be at most ' . self::MAX_PASSWORD . ' characters.';
         }
         $email = strtolower($email);
         $name = (string) strstr($email, '@', true);
