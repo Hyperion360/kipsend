@@ -127,6 +127,7 @@ final class AccessTest extends DashboardTestCase
             '.ks-details .ks-tablewrap tbody th { white-space: nowrap; }',
             'main.wide input[type=date] { height: 2.75rem; }',
             '.ks-tablewrap time { white-space: nowrap; }',
+            'textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--ks-accent);',
         ] as $rule) {
             $this->assertStringContainsString($rule, $css);
         }
