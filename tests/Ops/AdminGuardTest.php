@@ -66,6 +66,16 @@ final class AdminGuardTest extends TestCase
         }
     }
 
+    public function test_the_row_editor_refuses_a_password_that_hashing_would_throw_on(): void
+    {
+        foreach (['/admin/store/users', '/admin/update/users/3'] as $path) {
+            // In the middle: the field is trimmed, and trimming takes a NUL byte off either end.
+            $r = AdminGuard::refuse(new Request('POST', $path, [], ['password_hash' => "four unrelated\0words here"], []));
+            $this->assertSame(422, $r?->status, $path);
+            $this->assertStringContainsString('NUL byte', $r->body);
+        }
+    }
+
     public function test_no_row_view_shows_a_webhook_signing_secret(): void
     {
         foreach (['/admin/browse/webhooks', '/admin/data/webhooks', '/admin/confirmdelete/webhooks/1'] as $path) {

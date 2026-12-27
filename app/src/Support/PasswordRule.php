@@ -35,6 +35,10 @@ final class PasswordRule
             $long = str_repeat($run, intdiv(strlen($rest), strlen($run)) + 2);
             $guessable = $guessable || str_contains($long, $rest) || str_contains(strrev($long), $rest);
         }
-        return $guessable ? 'That password is too easy to guess. Use a few unrelated words.' : null;
+        if ($guessable) {
+            return 'That password is too easy to guess. Use a few unrelated words.';
+        }
+        // password_hash() throws on a NUL byte: a 500, not a form error.
+        return str_contains($password, "\0") ? 'Password cannot contain a NUL byte.' : null;
     }
 }
