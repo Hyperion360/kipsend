@@ -1,5 +1,6 @@
 <?php // app/src/Mail/BounceDomains.php
 namespace App\Mail;
+use App\Support\Tx;
 use Kip\Database;
 
 /**
@@ -19,6 +20,8 @@ final class BounceDomains
     /** @return array{path:string,count:int,skipped:int,changed:bool} */
     public function write(): array
     {
-        return DomainFile::write($this->dir, self::FILE, array_column($this->db->all('SELECT bounce_domain FROM domains'), 'bounce_domain'));
+        // Under the write lock, or an older list read by a slower run could replace a newer one.
+        return Tx::run($this->db, fn () => DomainFile::write($this->dir, self::FILE,
+            array_column($this->db->all('SELECT bounce_domain FROM domains'), 'bounce_domain')));
     }
 }

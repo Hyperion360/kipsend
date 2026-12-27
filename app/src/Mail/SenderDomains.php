@@ -1,5 +1,6 @@
 <?php // app/src/Mail/SenderDomains.php
 namespace App\Mail;
+use App\Support\Tx;
 use Kip\Database;
 
 /**
@@ -18,7 +19,10 @@ final class SenderDomains
     public function write(): array
     {
         $signed = $this->needsKey ? " AND EXISTS (SELECT 1 FROM dkim_keys k WHERE k.domain_id = d.id AND k.status = 'active')" : '';
-        $names = array_column($this->db->all("SELECT name FROM domains d WHERE d.status = 'active'$signed"), 'name');
-        return DomainFile::write($this->dir, self::FILE, $names);
+        // Read and written under the write lock, or a turn-off landing between the two is overwritten by the older list.
+        return Tx::run($this->db, function () use ($signed) {
+            $names = array_column($this->db->all("SELECT name FROM domains d WHERE d.status = 'active'$signed"), 'name');
+            return DomainFile::write($this->dir, self::FILE, $names);
+        });
     }
 }

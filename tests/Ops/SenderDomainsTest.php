@@ -1,9 +1,10 @@
 <?php // tests/Ops/SenderDomainsTest.php
 namespace App\Tests\Ops;
 use App\Dns\DkimKeys;
-use App\Mail\SenderDomains;
+use App\Mail\{BounceDomains, SenderDomains};
 use App\Ops\Services;
 use App\Tests\Dns\FakeZone;
+use Kip\Database;
 
 /** The domains a login on port 587 may send as: the app writes the list, the root helper applies it. */
 final class SenderDomainsTest extends OpsTestCase
@@ -34,6 +35,31 @@ final class SenderDomainsTest extends OpsTestCase
     }
 
     private function listed(): string { return (string) @file_get_contents($this->dir . '/' . SenderDomains::FILE); }
+
+    public function test_no_change_can_land_between_reading_a_domain_list_and_writing_it(): void
+    {
+        // A turn-off landing there was overwritten by the older list until the next hourly run.
+        $file = $this->spool . '/lock.sqlite';
+        $db = new Database('sqlite:' . $file);
+        foreach (glob(dirname(__DIR__, 2) . '/app/migrations/*.php') as $f) (require $f)->up($db);
+        $other = new \PDO('sqlite:' . $file);
+        $other->exec('PRAGMA busy_timeout = 0');
+        $change = "INSERT INTO domains (name, bounce_domain, status, created_at) VALUES ('%s.test','bounces.%s.test','active','2026-01-01 00:00:00')";
+
+        foreach ([new SenderDomains($db, $this->dir, false), new BounceDomains($db, $this->dir)] as $n => $list) {
+            $refused = null;
+            $db->onQuery(function (string $sql) use ($other, $change, $n, &$refused): void {
+                if (!str_contains($sql, 'FROM domains')) return;
+                try { $other->exec(sprintf($change, "during$n", "during$n")); $refused = false; }
+                catch (\PDOException) { $refused = true; }
+            });
+            $list->write();
+            $db->onQuery(static fn () => null);
+            $this->assertTrue($refused, $list::class);
+            // The lock is let go once the file is written.
+            $this->assertSame(1, $other->exec(sprintf($change, "after$n", "after$n")));
+        }
+    }
 
     public function test_the_hourly_job_lists_the_domains_that_are_on_and_have_a_key_signing(): void
     {
