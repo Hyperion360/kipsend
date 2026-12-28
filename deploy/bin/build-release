@@ -4,8 +4,8 @@
 #   deploy/bin/build-release                 # writes build/kipsend-<version>.tar.gz
 #   deploy/bin/build-release /some/folder    # writes it there instead
 #
-# It copies the app (honoring .gitignore, and without .git, research notes, tests, databases, node_modules and your
-# filled-in deploy/env), runs "composer install --no-dev --optimize-autoloader" on the copy,
+# It copies the app's own folders and files (honoring .gitignore, and without research notes, tests, databases,
+# node_modules and your filled-in deploy/env), runs "composer install --no-dev --optimize-autoloader" on the copy,
 # and packs the result with vendor/ included. The server then needs no Composer, Packagist
 # or git access: install.sh unpacks the tarball and installs it.
 # Needs: PHP 8.3+, Composer, rsync and tar on this machine, and network access for Composer
@@ -31,6 +31,8 @@ STAGE=$(mktemp -d "${TMPDIR:-/tmp}/kipsend-build.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/$NAME" "$OUT"
 
+# Only the entries named at the end ship. A checkout can also hold folders git is told to
+# ignore where rsync does not look (.git/info/exclude, a global ignore file): notes, worktrees.
 rsync -a \
     --exclude '.git' --exclude '.gitignore' --exclude 'vendor/' --exclude 'build/' \
     --exclude 'research/' --exclude 'docs/superpowers/' --exclude 'tests/' \
@@ -40,6 +42,9 @@ rsync -a \
     --exclude '.DS_Store' \
     --filter=':- .gitignore' \
     --exclude 'public/uploads/' --exclude '*.log' \
+    --include '/app' --include '/bin' --include '/config.php' --include '/composer.json' --include '/composer.lock' \
+    --include '/deploy' --include '/docs' --include '/public' --include '/LICENSE' --include '/README.md' \
+    --exclude '/*' \
     "$SRC/" "$STAGE/$NAME/"
 
 (cd "$STAGE/$NAME" && composer install --no-dev --optimize-autoloader --no-interaction --no-progress --quiet)

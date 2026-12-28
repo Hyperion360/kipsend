@@ -125,9 +125,10 @@ figures as hints.
    scp build/kipsend-*.tar.gz you@mail.example.com:
    ```
 
-   The builder copies the app without `.git`, `research/`, `docs/superpowers/`, `tests/`,
-   databases, `node_modules/` and your `deploy/env`, runs
-   `composer install --no-dev --optimize-autoloader` on the copy, and packs it with
+   The builder copies only the app's own folders and files, so anything else you keep at the
+   top of your checkout stays behind. It also leaves out `research/`, `docs/superpowers/`,
+   `tests/`, databases, `node_modules/` and your `deploy/env`. It runs
+   `composer install --no-dev --optimize-autoloader` on the copy and packs it with
    `vendor/` included. It needs PHP 8.3, Composer, rsync and tar on your machine, and
    network access for Composer to fetch the framework (free). Then on the server, as root:
 

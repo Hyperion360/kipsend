@@ -282,6 +282,56 @@ final class DeployTest extends TestCase
         return $out;
     }
 
+    /**
+     * A checkout can hold folders git is told to ignore outside .gitignore (.git/info/exclude,
+     * a global ignore file), which the copy does not read. Only the app's own entries ship.
+     */
+    public function testTheReleaseHoldsOnlyTheAppsOwnFiles(): void
+    {
+        $dir = sys_get_temp_dir() . '/kipsend-release-' . bin2hex(random_bytes(6));
+        $shipped = ['LICENSE', 'README.md', 'app/x.php', 'bin/kipsend', 'composer.json', 'composer.lock',
+            'config.php', 'deploy/bin/build-release', 'docs/deploy.md', 'public/index.php'];
+        $stray = ['.superpowers/s.md', '.worktrees/w/config.php', 'context/c.md', 'deploy/env', 'drafts/d.md',
+            'docs/superpowers/p.md', 'notes/n.md', 'scratch.txt', 'tests/T.php'];
+        foreach (array_merge($shipped, $stray, ['composer-stub/composer']) as $f) {
+            if (!is_dir(dirname("$dir/src/$f"))) mkdir(dirname("$dir/src/$f"), 0700, true);
+            file_put_contents("$dir/src/$f", 'x');
+        }
+        copy($this->root . '/deploy/bin/build-release', "$dir/src/deploy/bin/build-release");
+        // Stands in for Composer, which would need the network.
+        rename("$dir/src/composer-stub", "$dir/stub");
+        file_put_contents("$dir/stub/composer", "#!/bin/sh\nmkdir -p vendor/composer\necho '{}' >vendor/composer/installed.json\n");
+        chmod("$dir/stub/composer", 0700);
+
+        $log = $this->bash('PATH=' . escapeshellarg("$dir/stub:" . dirname(PHP_BINARY)) . ':$PATH bash '
+            . escapeshellarg("$dir/src/deploy/bin/build-release") . ' ' . escapeshellarg("$dir/out"));
+        $tar = glob("$dir/out/*.tar.gz");
+        $this->assertCount(1, $tar, $log);
+        $listed = explode("\n", trim($this->bash('tar -tzf ' . escapeshellarg($tar[0]))));
+        $this->remove($dir);
+
+        $files = [];
+        foreach ($listed as $entry) {
+            $entry = preg_replace('#^\./#', '', $entry);
+            if ($entry !== '' && !str_ends_with($entry, '/') && !str_starts_with($entry, 'vendor/')) $files[] = $entry;
+        }
+        $expected = array_merge($shipped, ['RELEASE']);
+        sort($expected);
+        sort($files);
+        $this->assertSame($expected, $files, $log);
+    }
+
+    /** The release builder names what ships, so a new top-level folder has to be added there. */
+    public function testEveryTrackedTopLevelEntryIsShippedOrDeliberatelyLeftOut(): void
+    {
+        $tracked = trim($this->bash('git -C ' . escapeshellarg($this->root) . ' ls-tree --name-only HEAD 2>/dev/null'));
+        if ($tracked === '' || str_starts_with($tracked, 'fatal:')) $this->markTestSkipped('not a git checkout');
+        $build = $this->read('deploy/bin/build-release');
+        foreach (array_diff(explode("\n", $tracked), ['.gitignore', 'phpunit.xml', 'tests']) as $name) {
+            $this->assertStringContainsString("--include '/$name'", $build, "build-release would leave $name out of the release");
+        }
+    }
+
     public function testTheReleaseBuilderExcludesPrivateMaterialAndInstallsWithoutDevPackages(): void
     {
         $b = $this->read('deploy/bin/build-release');
