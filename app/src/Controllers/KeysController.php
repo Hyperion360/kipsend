@@ -54,7 +54,7 @@ final class KeysController
     public function revoke(string $id = ''): mixed
     {
         if ($denied = $this->page->guard()) return $denied;
-        $this->keys->revoke((int) $id);
+        if (!$this->keys->revoke((int) $id)) return $this->gone();
         return $this->page->back('/keys', 'ok', 'The key was revoked. It stops working right away.');
     }
 
@@ -66,7 +66,8 @@ final class KeysController
         if ($limit === null) {
             return $this->page->back('/keys', 'error', 'The daily limit must be a whole number between 1 and ' . number_format(self::MAX_LIMIT) . '.');
         }
-        $this->db->query('UPDATE api_keys SET daily_limit = ? WHERE id = ? AND revoked_at IS NULL', [$limit, (int) $id]);
+        $changed = $this->db->query('UPDATE api_keys SET daily_limit = ? WHERE id = ? AND revoked_at IS NULL', [$limit, (int) $id])->rowCount();
+        if ($changed === 0) return $this->gone();
         return $this->page->back('/keys', 'ok', 'The daily limit is now ' . number_format($limit) . '.');
     }
 
@@ -78,8 +79,14 @@ final class KeysController
         $policy = $this->request->postStr('spam_policy');
         $min = $this->minScoreValue($this->request->postStr('spam_min_score'));
         if ($refused = $this->refusePolicy($policy, $min)) return $refused;
-        $this->db->query('UPDATE api_keys SET spam_policy = ?, spam_min_score = ? WHERE id = ? AND revoked_at IS NULL', [$policy, $min, (int) $id]);
+        $changed = $this->db->query('UPDATE api_keys SET spam_policy = ?, spam_min_score = ? WHERE id = ? AND revoked_at IS NULL', [$policy, $min, (int) $id])->rowCount();
+        if ($changed === 0) return $this->gone();
         return $this->page->back('/keys', 'ok', 'The content policy is now ' . $policy . ($policy === 'block' ? ', minimum score ' . $min : '') . '.');
+    }
+
+    private function gone(): mixed
+    {
+        return $this->page->back('/keys', 'error', 'That key does not exist or is already revoked, so nothing changed.');
     }
 
     /** The redirect for a policy or score we do not take, or null when both are good. */

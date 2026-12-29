@@ -61,6 +61,28 @@ final class KeysTest extends DashboardTestCase
         $this->assertStringNotContainsString('Near limit', $this->ok($this->admin->get('/keys')));
     }
 
+    public function test_changing_a_key_that_is_gone_says_so_instead_of_reporting_success(): void
+    {
+        (new \App\Mail\ApiKeys($this->db))->create('Old app', null, 10);
+        (new \App\Mail\ApiKeys($this->db))->revoke(1);
+        // Key 1 is revoked and key 99 was never there.
+        $changes = [
+            ['/keys/limit/1', ['daily_limit' => '500'], 'The daily limit is now'],
+            ['/keys/limit/99', ['daily_limit' => '500'], 'The daily limit is now'],
+            ['/keys/spam/1', ['spam_policy' => 'warn', 'spam_min_score' => '40'], 'The content policy is now'],
+            ['/keys/spam/99', ['spam_policy' => 'warn', 'spam_min_score' => '40'], 'The content policy is now'],
+            ['/keys/revoke/1', [], 'The key was revoked. It stops'],
+            ['/keys/revoke/99', [], 'The key was revoked. It stops'],
+        ];
+        foreach ($changes as [$path, $fields, $success]) {
+            $this->assertSame(302, $this->admin->postWithToken($path, $fields)->status, $path);
+            $list = $this->ok($this->admin->get('/keys'));
+            $this->assertStringNotContainsString($success, $list, $path);
+            $this->assertStringContainsString('That key does not exist or is already revoked, so nothing changed.', $list, $path);
+        }
+        $this->assertSame(10, (int) $this->db->one('SELECT daily_limit FROM api_keys')['daily_limit']);
+    }
+
     public function test_a_key_that_used_its_whole_limit_says_so_on_both_screens(): void
     {
         $this->key('Busy', null, 5);

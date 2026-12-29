@@ -51,8 +51,9 @@ final class ApiKeys
         return $row;
     }
 
-    public function revoke(int $id): void
+    /** False when there was no live key to revoke. */
+    public function revoke(int $id): bool
     {
-        $this->db->query('UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [gmdate('Y-m-d H:i:s'), $id]);
+        return $this->db->query('UPDATE api_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [gmdate('Y-m-d H:i:s'), $id])->rowCount() > 0;
     }
 }
