@@ -59,15 +59,21 @@ final class LogTailer
     private function noteCaughtUp(int $at, int $inode, int $size): void
     {
         if ($at - $this->notedAt < self::NOTE_EVERY_SECONDS) return;
-        $saved = $this->db->one('SELECT inode, offset FROM log_offsets WHERE path = ?', [$this->path]);
+        $saved = $this->saved();
         if ($saved === null || (int) $saved['inode'] !== $inode || (int) $saved['offset'] < $size) return;
         (new Settings($this->db))->set(self::CAUGHT_UP_KEY, (string) $at);
         $this->notedAt = $at;
     }
 
+    /** The resume point the processor stored, or null before the first line. */
+    private function saved(): ?array
+    {
+        return $this->db->one('SELECT inode, offset FROM log_offsets WHERE path = ?', [$this->path]);
+    }
+
     private function consume(int $inode, int $size): int
     {
-        $saved = $this->db->one('SELECT inode, offset FROM log_offsets WHERE path = ?', [$this->path]);
+        $saved = $this->saved();
         if ($saved === null) return $this->readFrom($this->path, $inode, 0);
         $savedInode = (int) $saved['inode'];
         $offset = (int) $saved['offset'];
