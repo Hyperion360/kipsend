@@ -85,7 +85,7 @@ final class SnsVerifierTest extends TestCase
         $this->assertFalse($this->verifier()->verify($m));
     }
 
-    /** @dataProvider hostileCertUrls */
+    #[\PHPUnit\Framework\Attributes\DataProvider('hostileCertUrls')]
     public function test_hostile_cert_urls_are_rejected_before_any_fetch(string $url): void
     {
         $fetched = false;

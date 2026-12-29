@@ -37,7 +37,6 @@ final class ProviderStoreCertTest extends OpsTestCase
         $this->assertNull((new ProviderStore($this->db, fn() => null))->cert(self::URL));
     }
 
-    /** @dataProvider hostile */
     #[\PHPUnit\Framework\Attributes\DataProvider('hostile')]
     public function test_an_untrusted_url_is_never_fetched_or_stored(string $url): void
     {
