@@ -13,13 +13,14 @@ $this->layout('layout');
     <caption class="ks-sr">Sending domains</caption>
     <thead><tr><th scope="col">Domain</th><th scope="col"><span class="ks-sr">Action</span></th><th scope="col">Status</th><th scope="col">DNS</th><th scope="col">Bounce domain</th><th scope="col" class="ks-num">Sent, 30 days</th><th scope="col">Added (UTC)</th></tr></thead>
     <tbody>
-      <?php foreach ($domains as $d): ?>
+      <?php foreach ($domains as $d):
+        $on = $d['status'] === 'active'; ?>
       <tr>
         <th scope="row" class="ks-wrap"><a href="/domains/show/<?= (int) $d['id'] ?>"><?= $this->e($d['name']) ?></a></th>
         <td>
-          <form method="post" action="/domains/<?= $d['status'] === 'active' ? 'deactivate' : 'activate' ?>/<?= (int) $d['id'] ?>">
+          <form method="post" action="/domains/<?= $on ? 'deactivate' : 'activate' ?>/<?= (int) $d['id'] ?>">
             <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-            <button class="<?= $d['status'] === 'active' ? 'ks-link-danger' : '' ?>" aria-label="<?= $d['status'] === 'active' ? 'Turn off' : 'Turn on' ?> <?= $this->e($d['name']) ?>"><?= $d['status'] === 'active' ? 'Turn Off' : 'Turn On' ?></button>
+            <button class="<?= $on ? 'ks-link-danger' : '' ?>" aria-label="<?= $on ? 'Turn off' : 'Turn on' ?> <?= $this->e($d['name']) ?>"><?= $on ? 'Turn Off' : 'Turn On' ?></button>
           </form>
         </td>
         <td><span class="ks-badge ks-badge--<?= Fmt::tone($d['status']) ?>"><?= $this->e(Fmt::domainState($d['status'])) ?></span></td>
