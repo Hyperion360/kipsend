@@ -726,6 +726,18 @@ final class DeployTest extends TestCase
         $this->assertSame('ok[2Jxbadend', $out);
     }
 
+    /** bash trims a pattern in quadratic time, so one long line from the app user could stall the root helper. */
+    public function testApplyScriptQuotesAVeryLongBadLineAtOnce(): void
+    {
+        $src = (string) file_get_contents($this->root . '/deploy/bin/kipsend-apply');
+        $this->assertSame(1, preg_match('/^short\(\) \{.*\}$/m', $src, $m), 'short() not found');
+        $script = $m[0] . "\nline=\$(head -c 200000 /dev/zero | tr '\\0' '@')\nshort \"\$line\"";
+        $start = microtime(true);
+        $out = (string) shell_exec('LANG=C.UTF-8 LC_ALL=C.UTF-8 bash -c ' . escapeshellarg($script));
+        $this->assertSame(str_repeat('@', 60), $out);
+        $this->assertLessThan(3.0, microtime(true) - $start);
+    }
+
     public function testOnlyTheMainSiteIsTheDefaultServer(): void
     {
         $main = $this->read('deploy/nginx/kipsend.conf');
