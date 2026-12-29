@@ -49,6 +49,28 @@ final class SuppressMapTest extends OpsTestCase
         $this->assertTrue(flock($lock, LOCK_EX | LOCK_NB), 'the lock is let go once the file is written');
     }
 
+    public function test_a_lock_file_left_by_a_run_as_root_does_not_stop_later_runs(): void
+    {
+        // Root's run makes the file root-owned and 0644: the app user can read it but not write it.
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) $this->markTestSkipped('root can write any file');
+        $this->add('a@dest.test');
+        mkdir($this->dir);
+        $path = $this->dir . '/.' . SuppressMap::FILE . '.lock';
+        touch($path);
+        chmod($path, 0444);
+        $probe = fopen($path, 'r');
+        $free = null;
+        $this->db->onQuery(function (string $sql) use ($probe, &$free): void {
+            if (!str_contains($sql, 'FROM suppressions')) return;
+            $free = flock($probe, LOCK_EX | LOCK_NB);
+            if ($free) flock($probe, LOCK_UN);
+        });
+        $count = $this->map()->write($this->stamp())['count'];
+        $this->db->onQuery(static fn () => null);
+        $this->assertSame(1, $count);
+        $this->assertFalse($free, 'it still takes the lock');
+    }
+
     public function test_it_writes_one_reject_line_per_active_address_sorted(): void
     {
         $this->add('zed@dest.test');
