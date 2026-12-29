@@ -40,6 +40,10 @@ final class SuppressMap
         $path = $this->path();
         $body = $path . '.body' . getmypid();
         $tmp = $path . '.tmp' . getmypid();
+        // One writer at a time, or an older list read by a slower run could replace a newer one.
+        // A file lock, not the database's write lock: reading a long list must not hold up sending.
+        $lock = fopen(dirname($path) . '/.' . self::FILE . '.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) throw new \RuntimeException("Cannot write $path.");
         try {
             $count = 0;
             $skipped = 0;
@@ -80,6 +84,7 @@ final class SuppressMap
         } finally {
             @unlink($body);
             @unlink($tmp);
+            fclose($lock);
         }
         return ['path' => $path, 'count' => $count, 'skipped' => $skipped, 'changed' => $changed];
     }

@@ -31,6 +31,24 @@ final class SuppressMapTest extends OpsTestCase
         $this->db->query("INSERT INTO suppressions (email, reason, source, created_at, expires_at) VALUES (?, 'hard_bounce', 't', ?, ?)", [strtolower($email), $this->stamp(), $expires]); // stored lowercased, as Suppressions does
     }
 
+    public function test_only_one_writer_works_on_the_list_at_a_time(): void
+    {
+        // Two runs at once could put the older list over the newer one.
+        $this->add('a@dest.test');
+        mkdir($this->dir);
+        $lock = fopen($this->dir . '/.' . SuppressMap::FILE . '.lock', 'c');
+        $free = null;
+        $this->db->onQuery(function (string $sql) use ($lock, &$free): void {
+            if (!str_contains($sql, 'FROM suppressions')) return;
+            $free = flock($lock, LOCK_EX | LOCK_NB);
+            if ($free) flock($lock, LOCK_UN);
+        });
+        $this->map()->write($this->stamp());
+        $this->db->onQuery(static fn () => null);
+        $this->assertFalse($free, 'another run could read the list meanwhile');
+        $this->assertTrue(flock($lock, LOCK_EX | LOCK_NB), 'the lock is let go once the file is written');
+    }
+
     public function test_it_writes_one_reject_line_per_active_address_sorted(): void
     {
         $this->add('zed@dest.test');
