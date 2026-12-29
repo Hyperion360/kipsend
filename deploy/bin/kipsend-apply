@@ -217,8 +217,9 @@ apply_suppress() {
     [[ -f $src ]] || return 0
     safe_cat "$src" >"$work/supp"
     # Each line is "address REJECT 5.7.1 Recipient suppressed by policy" (see SuppressMap.php).
+    # One '@' only: allowed on both sides of it, a long line of '@' takes quadratic time.
     local bad
-    bad=$(stray_lines -Pv '^(#.*)?$|^[\x21-\x7e]+@[\x21-\x7e]+ REJECT 5\.7\.1 Recipient suppressed by policy$' "$work/supp")
+    bad=$(stray_lines -Pv '^(#.*)?$|^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+ REJECT 5\.7\.1 Recipient suppressed by policy$' "$work/supp")
     [[ -z $bad ]] || { log "refusing kipsend-suppressed, unexpected line: $(short "$bad")"; return 1; }
     if [[ -f $dst ]] && cmp -s "$work/supp" "$dst" && [[ -f $dst.db ]]; then return 0; fi
     install -m 0644 -o root -g root "$work/supp" "$dst"

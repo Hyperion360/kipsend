@@ -90,6 +90,27 @@ final class DeployTest extends TestCase
         }
     }
 
+    /** config.php casts these with (int), which would read "1 year" as 1, so a typo stops the install. */
+    public function testASettingThatCountsSomethingMustBeAWholeNumber(): void
+    {
+        $env = tempnam(sys_get_temp_dir(), 'ks-env');
+        $script = 'set -euo pipefail; die() { echo REFUSED; exit 0; }; ENV_SRC=' . escapeshellarg($env) . "\n"
+            . $this->shellFunction('env_as_app') . $this->shellFunction('check_whole_numbers') . "check_whole_numbers\necho PASS";
+        try {
+            foreach (['KIPSEND_UNSUBSCRIBE_DAYS', 'KIPSEND_LOG_BATCH_PAUSE_MS'] as $name) {
+                $cases = ["$name=365" => 'PASS', "$name=\"365\"" => 'PASS', "$name=" => 'PASS', "#$name=1 year" => 'PASS',
+                    "$name=1 year" => 'REFUSED', "$name=365d" => 'REFUSED', "  $name=-5" => 'REFUSED', "$name=1.5" => 'REFUSED'];
+                foreach ($cases as $line => $expected) {
+                    file_put_contents($env, "KIP_DATA_DIR=/x\n$line\n");
+                    $this->assertSame("$expected\n", $this->bash($script), json_encode($line));
+                }
+            }
+        } finally {
+            unlink($env);
+        }
+        $this->assertMatchesRegularExpression('/^check_whole_numbers$/m', $this->read('deploy/install.sh'), 'the check is run');
+    }
+
     /** The app reads an indented line, so the installer has to refuse one as well. */
     public function testAnIndentedDevOnlySwitchIsRefusedToo(): void
     {
@@ -260,6 +281,23 @@ final class DeployTest extends TestCase
             $this->assertStringNotContainsString('rc=0', $out, $function);
         }
         $this->remove($dir);
+    }
+
+    /**
+     * The helper runs this pattern with grep -P, which macOS lacks; preg is the same PCRE2 engine.
+     * With '@' allowed on both sides, one long line of '@' cost a root process quadratic time.
+     */
+    public function testASuppressionLineHoldsExactlyOneAt(): void
+    {
+        $this->assertSame(1, preg_match("/stray_lines -Pv '([^']+)' \"\\\$work\/supp\"/", $this->read('deploy/bin/kipsend-apply'), $m));
+        $pattern = '~' . $m[1] . '~';
+        $action = ' REJECT 5.7.1 Recipient suppressed by policy';
+        foreach (['user@example.com', 'a+b.c_d?e!f@sub.example.co', '{x}~y@Example.COM'] as $address) {
+            $this->assertSame(1, preg_match($pattern, $address . $action), $address);
+        }
+        foreach (['a@b@example.com', '@@@', 'a@@example.com', 'no-at.example.com', '@example.com', 'a@'] as $address) {
+            $this->assertSame(0, preg_match($pattern, $address . $action), $address);
+        }
     }
 
     /** The root helper's own functions that the apply_* steps call. */
@@ -487,6 +525,26 @@ final class DeployTest extends TestCase
             '~^render "\$DEPLOY/postfix/main\.cf" .*\n(?:#.*\n)*rm -f /var/lib/kipsend-apply/postfix\.sha\n(?s:.*?)^"\$LIBEXEC/apply" ~m',
             $this->read('deploy/install.sh'),
         );
+    }
+
+    /** The installer migrates the database and writes the sender tables through this. */
+    public function testACommandTheInstallerRunsGetsTheServersSettingsAndStopsTheInstallWhenItFails(): void
+    {
+        $dir = sys_get_temp_dir() . '/ks-command-' . bin2hex(random_bytes(4));
+        mkdir("$dir/app", 0700, true);
+        // Quoted the way env.example says to quote anything with spaces, $ or #.
+        file_put_contents("$dir/env", "KIPSEND_HELO_NAME=mail.example.com\nKIPSEND_SECRET='a b;\$c #d'\n");
+        file_put_contents("$dir/php", "#!/usr/bin/env bash\nprintf '%s|' \"\$PWD\" \"\$*\" \"\$KIPSEND_HELO_NAME\" \"\$KIPSEND_SECRET\" >&2\necho dropped\n[[ \$2 != boom ]]\n");
+        chmod("$dir/php", 0755);
+        $out = $this->bash('set -euo pipefail; PATH=' . escapeshellarg($dir) . ':$PATH; ENV_DEST=' . escapeshellarg("$dir/env") . '; APP_DIR=' . escapeshellarg("$dir/app") . "\n"
+            . 'runuser() { echo "AS $2"; shift 3; "$@"; }' . "\n"
+            . $this->shellFunction('app_command') . "app_command senders:sync\necho\napp_command boom\necho REACHED");
+        array_map('unlink', ["$dir/env", "$dir/php"]);
+        rmdir("$dir/app");
+        rmdir($dir);
+
+        $settings = 'mail.example.com|a b;$c #d|';
+        $this->assertSame("AS kipsend\n$dir/app|bin/kipsend senders:sync|$settings\nAS kipsend\n$dir/app|bin/kipsend boom|$settings", $out);
     }
 
     /** main.cf as a re-run writes it, given the env line, the live relayhost and the live relay lines. */

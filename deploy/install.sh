@@ -150,11 +150,21 @@ mta_sts_max_age() { # mta_sts_max_age MODE
 MTA_STS_MODE=$(mta_sts_mode)
 MTA_STS_MAX_AGE=$(mta_sts_max_age "$MTA_STS_MODE")
 
+# config.php casts these to a number, which would read "1 year" as 1.
+check_whole_numbers() {
+    local n v
+    for n in KIPSEND_UNSUBSCRIBE_DAYS KIPSEND_LOG_BATCH_PAUSE_MS; do
+        v=$(env_as_app "$n")
+        [[ -z $v || $v =~ ^[0-9]+$ ]] || die "$n must be a whole number, or leave the line out"
+    done
+}
+
 host_re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 [[ $HELO_NAME =~ $host_re ]] || die "KIPSEND_HELO_NAME must be a lowercase host name"
 [[ $PUBLIC_HOST =~ $host_re ]] || die "KIPSEND_PUBLIC_HOST must be a lowercase host name"
 [[ $SERVER_IP =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "KIPSEND_SERVER_IP must be an IPv4 address"
 [[ -z $BIND_ADDRESS || $BIND_ADDRESS =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "KIPSEND_BIND_ADDRESS must be empty or an IPv4 address"
+check_whole_numbers
 [[ $SECRET =~ ^[0-9a-f]{64}$ ]] || die "KIPSEND_SECRET must be 64 hex characters (openssl rand -hex 32)"
 for d in $SEED_BOUNCE_DOMAINS; do [[ $d =~ $host_re ]] || die "bad bounce domain: $d"; done
 [[ $(env_as_app KIP_DATA_DIR) == "$DATA_DIR" ]] || die "KIP_DATA_DIR must be $DATA_DIR (the unit files assume it)"
