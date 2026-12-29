@@ -20,7 +20,8 @@ $request = Kip\Http\Request::fromGlobals(trustedProxy: $config['trusted_proxy'])
 if (preg_match('#^/v[-_]1(/|$)#', $request->path)) { (new Kip\Http\Response('Page not found', 404))->send(); ob_end_flush(); exit; }
 $session = App\Mail\ApiSession::for($request, Kip\Session::lazy(new Kip\SessionStarter($https, $config['session_cookie_samesite'] ?? 'Lax')));
 // The /admin row editor has none of the dashboard's checks, so it is closed for the tables that need them.
-if (($refused = App\Ops\AdminGuard::refuse($request)) !== null) { $refused->send(); ob_end_flush(); exit; }
+// A signed-out visitor is not told any of that: the app sends them to sign in.
+if (($refused = App\Ops\AdminGuard::refuse($request)) !== null && $session->get('user_id') !== null) { $refused->send(); ob_end_flush(); exit; }
 $app = new Kip\App($config, $session);
 $app->container->instance(App\Mail\Sendmail::class, new App\Mail\Sendmail($config['kipsend']['sendmail']));
 $app->container->instance(App\Provider\ProviderConfig::class, App\Provider\ProviderConfig::fromConfig($config['kipsend']));
@@ -41,6 +42,7 @@ $c->instance(App\Ops\Services::class, new App\Ops\Services($c->make(Kip\Database
 // The kernel parses a JSON body before the controller checks the key; no working key, no body.
 $request = App\Mail\ApiBody::forCaller($request, $c->make(App\Mail\ApiKeys::class));
 $response = App\Ops\AdminGuard::explain($request, $app->handle($request, $session));
+App\Ops\AdminGuard::resync($request, $response, $c->make(App\Ops\Services::class));
 App\Ops\NotFoundPage::show($request, $response, $c->make(Kip\View::class))->send();
 ob_end_flush();
 // Work queued with App::defer() runs after the response is out. Under PHP-FPM the

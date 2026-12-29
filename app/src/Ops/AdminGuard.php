@@ -39,6 +39,21 @@ final class AdminGuard
         return new Response('These tables are changed from the dashboard, which checks their values. The row editor is closed for them.', 403);
     }
 
+    /**
+     * A row deleted in the editor leaves the lists Postfix and OpenDKIM read naming it, and no
+     * scheduled job rewrites the signing tables. Call with the response that is going out.
+     */
+    public static function resync(Request $request, Response $response, Services $services): void
+    {
+        // Only a delete that happened redirects back to the table; a refusal or a sign-in does not.
+        if ($request->method !== 'POST' || preg_match('#^/admin/delete/(domains|dkim_keys)/#', $request->path, $m) !== 1
+            || ($response->headers['Location'] ?? null) !== "/admin/browse/{$m[1]}") return;
+        // The row is gone either way, so a list that cannot be written is logged, not reported as a failed delete.
+        foreach ([fn() => $services->dkim()->writeConfig(), $services->bounceDomainsSync(...), $services->senderDomainsSync(...)] as $sync) {
+            try { $sync(); } catch (\Throwable $e) { error_log('kipsend: ' . $e->getMessage()); }
+        }
+    }
+
     public static function explain(Request $request, Response $response): Response
     {
         if ($response->status !== 500 || $request->method !== 'POST' || !str_starts_with($request->path, '/admin/delete/')) return $response;
