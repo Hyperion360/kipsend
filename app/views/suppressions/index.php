@@ -29,16 +29,9 @@ $this->layout('layout');
       <tr>
         <th scope="row" class="ks-wrap ks-wrap--address"><?= str_replace('@', '<wbr>@', $this->e($r['email'])) // lets a long one part before the "@" ?>
           <?php if ($r['detail']): ?><br><small class="muted"><?= $this->e($r['detail']) ?></small><?php endif; ?></th>
-        <td><?php // Next to the address so the question stays on screen. No JavaScript here (CSP), so the second click is a disclosure. ?>
-          <details class="ks-details ks-details--danger">
-            <summary>Remove<span class="ks-sr"> <?= $this->e($r['email']) ?></span></summary>
-            <p>Mail to this address will be sent again.</p>
-            <form method="post" action="/suppressions/remove">
-              <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-              <input type="hidden" name="email" value="<?= $this->e($r['email']) ?>">
-              <button class="ks-link-danger">Yes, Remove<span class="ks-sr"> <?= $this->e($r['email']) ?></span></button>
-            </form>
-          </details>
+        <td><?php // Next to the address so the question stays on screen. ?>
+          <?= $this->render('_confirm', ['csrf' => $csrf, 'label' => 'Remove', 'about' => $r['email'], 'action' => '/suppressions/remove',
+              'fields' => ['email' => $r['email']], 'warning' => 'Mail to this address will be sent again.']) ?>
         </td>
         <td><span class="ks-badge ks-badge--<?= $r['reason'] === 'complaint' ? 'bad' : 'mute' ?>"><?= $this->e(Fmt::label($r['reason'])) ?></span></td>
         <td><?= $this->e($r['source']) ?></td>

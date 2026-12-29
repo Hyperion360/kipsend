@@ -20,15 +20,9 @@ $this->layout('layout');
       <tr<?= $revoked ? ' class="ks-dim"' : '' ?>>
         <th scope="row" class="ks-wrap"><?= $this->e($k['n']) ?></th>
         <td>
-          <?php if (!$revoked): // No JavaScript here (CSP), so the second click is a disclosure. ?>
-          <details class="ks-details ks-details--danger">
-            <summary>Revoke<span class="ks-sr"> <?= $this->e($k['n']) ?></span></summary>
-            <p>The app using <strong><?= $this->e($k['n']) ?></strong> stops sending at once. This cannot be undone.</p>
-            <form method="post" action="/keys/revoke/<?= (int) $k['id'] ?>">
-              <input type="hidden" name="_token" value="<?= $this->e($csrf) ?>">
-              <button class="ks-link-danger">Yes, Revoke<span class="ks-sr"> <?= $this->e($k['n']) ?></span></button>
-            </form>
-          </details>
+          <?php if (!$revoked): ?>
+          <?= $this->render('_confirm', ['csrf' => $csrf, 'label' => 'Revoke', 'about' => $k['n'], 'action' => '/keys/revoke/' . (int) $k['id'],
+              'warning' => 'The app using <strong>' . $this->e($k['n']) . '</strong> stops sending at once. This cannot be undone.']) ?>
           <?php endif; ?>
         </td>
         <td><code><?= $this->e($k['prefix']) ?></code></td>
