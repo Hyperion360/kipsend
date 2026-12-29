@@ -64,6 +64,14 @@ final class SuppressionsTest extends DashboardTestCase
         $this->assertSame('Yes, Remove ann@dest.test', $text('form/button'));
     }
 
+    /** A long address has to wrap on a phone; it should part before the "@", not in the middle of a word. */
+    public function test_a_long_address_in_the_table_can_wrap_before_the_at_sign(): void
+    {
+        (new Suppressions($this->db))->addPermanent('first.last@a-long-company-name.test', 'hard_bounce', 'log', '5.1.1', 'gone');
+        $body = $this->ok($this->admin->get('/suppressions'));
+        $this->assertStringContainsString('<th scope="row" class="ks-wrap ks-wrap--address">first.last<wbr>@a-long-company-name.test', $body);
+    }
+
     public function test_a_bad_address_is_refused(): void
     {
         $body = $this->flashAfter($this->admin->postWithToken('/suppressions/add', ['email' => 'not an email']));

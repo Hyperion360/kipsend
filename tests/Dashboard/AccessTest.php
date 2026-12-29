@@ -127,6 +127,9 @@ final class AccessTest extends DashboardTestCase
             '.ks-details .ks-tablewrap tbody th { white-space: nowrap; }',
             'main.wide input[type=date] { height: 2.75rem; }',
             '.ks-tablewrap time { white-space: nowrap; }',
+            // A phone: room for an address on one line, and the key forms on one line so rows stay short.
+            '.ks-wrap--address { min-width: clamp(10rem, 100vw - 12rem, 13rem); }',
+            '.ks-keys .ks-inline { flex-wrap: nowrap; }',
             'textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--ks-accent);',
         ] as $rule) {
             $this->assertStringContainsString($rule, $css);

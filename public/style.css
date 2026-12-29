@@ -263,6 +263,10 @@ main.wide input.ks-narrow { width: 6rem; flex: none; }
 .ks-menu { display: none; }
 @media (max-width: 40rem) {
   .ks-panel { padding: 1rem; }
+  /* An address gets room for one line while the button beside it stays on screen. */
+  .ks-wrap--address { min-width: clamp(10rem, 100vw - 12rem, 13rem); }
+  /* The keys table scrolls sideways here anyway, so its row forms stay on one line and the rows stay short. */
+  .ks-keys .ks-inline { flex-wrap: nowrap; }
   header { position: relative; }
   header nav { gap: .5rem 1rem; }
   .ks-links { display: none; }

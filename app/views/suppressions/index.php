@@ -27,7 +27,7 @@ $this->layout('layout');
       <?php foreach ($rows as $r):
         $lapsed = $r['expires_at'] !== null && $r['expires_at'] <= $now; ?>
       <tr>
-        <th scope="row" class="ks-wrap"><?= $this->e($r['email']) ?>
+        <th scope="row" class="ks-wrap ks-wrap--address"><?= str_replace('@', '<wbr>@', $this->e($r['email'])) // lets a long one part before the "@" ?>
           <?php if ($r['detail']): ?><br><small class="muted"><?= $this->e($r['detail']) ?></small><?php endif; ?></th>
         <td><?php // Next to the address so the question stays on screen. No JavaScript here (CSP), so the second click is a disclosure. ?>
           <details class="ks-details ks-details--danger">
