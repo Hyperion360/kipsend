@@ -102,9 +102,9 @@ final class BounceDomainsEdgeCasesTest extends OpsTestCase
     public function test_the_directory_is_created_with_its_parents_and_a_trailing_slash_is_harmless(): void
     {
         $b = new BounceDomains($this->db, $this->spool . '/x/y//');
-        $this->assertSame($this->spool . '/x/y/kipsend-bounce-domains', $b->path());
-        $b->write();
-        $this->assertFileExists($b->path());
+        $path = $b->write()['path'];
+        $this->assertSame($this->spool . '/x/y/kipsend-bounce-domains', $path);
+        $this->assertFileExists($path);
     }
 
     public function test_a_directory_that_cannot_be_created_is_reported(): void

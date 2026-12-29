@@ -15,8 +15,6 @@ final class BounceDomains
 
     public function __construct(private Database $db, private string $dir) {}
 
-    public function path(): string { return DomainFile::path($this->dir, self::FILE); }
-
     /** @return array{path:string,count:int,skipped:int,changed:bool} */
     public function write(): array
     {

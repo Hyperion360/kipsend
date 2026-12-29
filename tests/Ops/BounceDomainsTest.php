@@ -35,12 +35,12 @@ final class BounceDomainsTest extends OpsTestCase
     public function test_an_unchanged_list_leaves_the_file_alone(): void
     {
         $b = new BounceDomains($this->db, $this->dir);
-        $b->write();
-        $before = stat($b->path());
+        $path = $b->write()['path'];
+        $before = stat($path);
         clearstatcache();
         $w = $b->write();
         $this->assertFalse($w['changed']);
-        $this->assertSame($before['ino'], stat($b->path())['ino']);
+        $this->assertSame($before['ino'], stat($path)['ino']);
     }
 
     public function test_a_new_domain_changes_the_file(): void
@@ -48,8 +48,9 @@ final class BounceDomainsTest extends OpsTestCase
         $b = new BounceDomains($this->db, $this->dir);
         $b->write();
         $this->add('new.com', 'bounces.new.com');
-        $this->assertTrue($b->write()['changed']);
-        $this->assertStringContainsString("bounces.new.com\n", (string) file_get_contents($b->path()));
+        $w = $b->write();
+        $this->assertTrue($w['changed']);
+        $this->assertStringContainsString("bounces.new.com\n", (string) file_get_contents($w['path']));
     }
 
     public function test_unsafe_names_are_skipped_never_written(): void
